@@ -218,10 +218,11 @@ services:
       AC_DECISION_ENDPOINT: ${AC_DECISION_ENDPOINT}
       AC_DECISION_DEPLOYMENT: ${AC_DECISION_DEPLOYMENT}
       AC_DECISION_TIMEOUT_S: "8"
-      AC_DECISION_MIN_PROBABILITY: "0.80"
-      AC_DECISION_MIN_MARGIN: "0.15"
-      AC_DECISION_MAX_CALLS: "8"
+      AC_DECISION_MIN_PROBABILITY: ${AC_DECISION_MIN_PROBABILITY}
+      AC_DECISION_MIN_MARGIN: ${AC_DECISION_MIN_MARGIN}
+      AC_DECISION_MAX_CALLS: ${AC_DECISION_MAX_CALLS}
       AC_DECISION_RUBRIC: ${AC_DECISION_RUBRIC}
+      AC_DECISION_GUARDRAILS_MODE: ${AC_DECISION_GUARDRAILS_MODE}
 
       # Behaviour. The prompt variant is here rather than compiled in so that the
       # optimized/baseline pair the A/B measured is the pair a deploy can choose
@@ -231,6 +232,8 @@ services:
       AC_MAX_QUANTITY_PER_ITEM: ${AC_MAX_QUANTITY_PER_ITEM}
       AC_MAX_CART_LINES: ${AC_MAX_CART_LINES}
       AC_CONFIRMATION_TTL_S: ${AC_CONFIRMATION_TTL_S}
+      # Unset falls back to 120 s; keep it under the 240 s Container Apps request cap.
+      AC_REQUEST_TIMEOUT_S: ${AC_REQUEST_TIMEOUT_S}
     container:
       resources:
         cpu: "1.0"

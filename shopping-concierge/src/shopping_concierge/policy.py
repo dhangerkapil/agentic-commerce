@@ -1052,7 +1052,7 @@ VOID_GUARDRAILS = frozenset({VOID_GUARDRAIL, VOID_FAILED_GUARDRAIL})
 _GUARDRAIL_TEXT: dict[str, str] = {
     "decision_refused": "Decision-1 could not approve this step. No permission or confirmation was granted.",
     "decision_unavailable": "The decision service is unavailable. This step was stopped, not silently retried.",
-    "decision_abstained": "The routing decision was uncertain; clarification is required before a specialist acts.",
+    "decision_abstained": "The routing decision was uncertain, so the assistant chose the first step itself; every change is still checked.",
     "orchestration_refused": "A specialist boundary, route, session or shared call limit blocked this step.",
     "orchestration_timeout": "The specialist exceeded this turn's remaining time budget.",
     "confirmation_required": "Held for your confirmation before anything is ordered.",

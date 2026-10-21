@@ -30,7 +30,7 @@
       "value": "${COSMOS_ENDPOINT}"
     },
     "searchEndpoint": {
-      "value": "${SEARCH_ENDPOINT}"
+      "value": "${SEARCH_ENDPOINT=}"
     },
     "modelDeployment": {
       "value": "${AC_MODEL_DEPLOYMENT}"
@@ -55,6 +55,36 @@
     },
     "authAllowedClientIds": {
       "value": "${AC_AUTH_ALLOWED_CLIENT_IDS=}"
+    },
+    "multiAgent": {
+      "value": "${AC_SHOPPING_MULTI_AGENT=0}"
+    },
+    "decisionEnabled": {
+      "value": "${AC_DECISION_ENABLED=0}"
+    },
+    "decisionEndpoint": {
+      "value": "${AC_DECISION_ENDPOINT=}"
+    },
+    "decisionDeployment": {
+      "value": "${AC_DECISION_DEPLOYMENT=}"
+    },
+    "decisionRubric": {
+      "value": "${AC_DECISION_RUBRIC=baseline}"
+    },
+    "decisionMaxCalls": {
+      "value": "${AC_DECISION_MAX_CALLS=8}"
+    },
+    "decisionMinProbability": {
+      "value": "${AC_DECISION_MIN_PROBABILITY=0.80}"
+    },
+    "decisionMinMargin": {
+      "value": "${AC_DECISION_MIN_MARGIN=0.15}"
+    },
+    "decisionGuardrailsMode": {
+      "value": "${AC_DECISION_GUARDRAILS_MODE=off}"
+    },
+    "requestTimeoutS": {
+      "value": "${AC_REQUEST_TIMEOUT_S=120}"
     }
   }
 }

@@ -15,7 +15,8 @@
 .azure/
 # Foundry state stays local; these four manually authored datasets are test inputs.
 **/.foundry/*
-!**/.foundry/datasets/
+!/shopping-concierge/.foundry/datasets/
+!/travel-concierge/.foundry/datasets/
 **/.foundry/datasets/*
 !/shopping-concierge/.foundry/datasets/shopping-decision1-v1.jsonl
 !/shopping-concierge/.foundry/datasets/shopping-decision1-guardrails-v1.jsonl

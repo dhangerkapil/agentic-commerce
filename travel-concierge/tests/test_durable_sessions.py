@@ -625,6 +625,56 @@ async def test_an_unrelated_failure_is_not_treated_as_a_lost_thread(live):
     assert "conversation_thread_lost" not in names
 
 
+class _ClientFailure(Exception):
+    """The framework's client exception: no status of its own, the SDK error inside it."""
+
+
+def _wrapped(inner: Exception) -> _ClientFailure:
+    outer = _ClientFailure("service failed to complete the prompt", inner)
+    outer.__cause__ = inner
+    return outer
+
+
+async def test_a_thread_left_with_an_unanswered_tool_call_is_restarted_once(live):
+    """A turn halted mid-tool-call leaves a stored thread the service refuses forever.
+
+    Every later request on it is a ``400 No tool output found for function call``, so
+    without this the conversation is dead for the rest of the session. The error also
+    arrives wrapped in the framework's own exception, which carries no status; both
+    halves of the check have to be found inside it. No tool has run when it arrives, so
+    the no-replay guard still holds.
+    """
+    agent = _FakeAgent(
+        conversation_id="conv_fresh",
+        fail=_wrapped(_NotFound("No tool output found for function call call_abc123.", 400)),
+    )
+    await conversation.remember("trip-9", "traveller-a", "resp_orphaned")
+    _cold_replica()
+
+    ctx = telemetry.bind_session("trip-9", "traveller-a", "turn-1")
+    assert await planner.Concierge(agent=agent)._live_turn("book this trip", ctx) == "ok"
+
+    assert agent.resumed == ["resp_orphaned"]
+    assert agent.created == ["trip-9"], "the turn should have been retried on a new thread"
+    names = [e["name"] for e in telemetry.turn_events(ctx.turn_id, kinds=("guardrail",))]
+    assert "conversation_thread_lost" in names
+
+
+async def test_a_wrapped_unrelated_failure_is_still_not_a_lost_thread(live):
+    """Unwrapping must not loosen the rule: status and wording come from one error."""
+    agent = _FakeAgent(
+        conversation_id="conv_fresh",
+        fail=_wrapped(_NotFound("Invalid value for 'temperature'.", 400)),
+    )
+    await conversation.remember("trip-10", "traveller-a", "resp_old")
+    _cold_replica()
+
+    ctx = telemetry.bind_session("trip-10", "traveller-a", "turn-1")
+    with pytest.raises(_ClientFailure):
+        await planner.Concierge(agent=agent)._live_turn("carry on", ctx)
+    assert agent.created == [], "an unrelated 400 restarted the conversation"
+
+
 async def test_a_store_that_cannot_be_read_degrades_to_a_new_conversation(live, monkeypatch):
     """Losing the thread is bad. Failing the turn to announce it is worse.
 

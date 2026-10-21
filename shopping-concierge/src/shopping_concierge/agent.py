@@ -845,9 +845,15 @@ async def record_tool_selection(context: Any, call_next: Any) -> None:
     from_toolbox = name in _TOOLBOX_TOOLS
     from_skills = name in SKILL_TOOLS
     from .orchestration import DELEGATIONS
-    from_specialist = settings().multi_agent and name in DELEGATIONS
+    # Orchestration tools exist only in their composition: the delegations in multi-agent
+    # mode and Decision-1's ``rank_candidates`` when Decision is enabled. Name first, so
+    # the settings are consulted only for the names they govern.
+    from_specialist = name in DELEGATIONS and settings().multi_agent
+    from_decision = name == "rank_candidates" and settings().decision_enabled
     if from_specialist:
         source, fallback_capability = "specialist", "delegation"
+    elif from_decision:
+        source, fallback_capability = "decision", "ranking"
     elif from_toolbox:
         source, fallback_capability = "toolbox", "web_context"
     elif from_skills:
@@ -865,7 +871,7 @@ async def record_tool_selection(context: Any, call_next: Any) -> None:
         capability=tools.CAPABILITY.get(name, fallback_capability),
         source=source,
     ):
-        if name not in tools.REGISTRY and not from_toolbox and not from_skills and not from_specialist:
+        if name not in tools.REGISTRY and not (from_toolbox or from_skills or from_specialist or from_decision):
             telemetry.guardrail_event(
                 "unknown_tool_selected", action="recorded", tool=name,
                 detail="model requested a function this application does not publish",

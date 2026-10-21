@@ -77,7 +77,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-RG="${AZURE_RESOURCE_GROUP:?source the root .env first}"
+# The group holding the Cosmos account: COSMOS_RESOURCE_GROUP when the shared estate spans
+# more than one group, otherwise AZURE_RESOURCE_GROUP.
+RG="${COSMOS_RESOURCE_GROUP:-${AZURE_RESOURCE_GROUP:?source the root .env first}}"
 DATABASE="${DATABASE_OVERRIDE:-${COSMOS_DATABASE:-ac-$SOLUTION}}"
 
 # The runtime already refuses to run against another application's database: `host.serve`

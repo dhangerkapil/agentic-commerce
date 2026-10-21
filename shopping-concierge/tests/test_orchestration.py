@@ -301,7 +301,11 @@ async def test_actual_framework_coordinator_delegates_inventory_with_scoped_tool
     assert len({id(child) for child in ephemeral_sessions}) == len(ephemeral_sessions)
     assert len({child.session_id for child in ephemeral_sessions}) == len(ephemeral_sessions)
     assert len({id(child.state) for child in ephemeral_sessions}) == len(ephemeral_sessions)
-    assert len(child_clients[1].calls[0][0]) == len(child_clients[1].calls[2][0]) == 1
+    # The delegated task plus one server-built context note; never the coordinator's history.
+    for messages in (child_clients[1].calls[0][0], child_clients[1].calls[2][0]):
+        assert [message.role for message in messages] == ["user", "system"]
+        assert messages[0].text == f"Check {sku}, quantity 1."
+        assert messages[1].text.startswith("Server context for this step")
     assert all(options["store"] is False for _, options in child_clients[1].calls)
     assert all(options["parallel_tool_calls"] is False for _, options in root.calls + child_clients[1].calls)
     assert all(not client.calls for index, client in enumerate(child_clients) if index != 1)
