@@ -1,0 +1,95 @@
+import { useEffect, useRef, useState } from 'react'
+
+interface Props {
+  busy: boolean
+  /**
+   * A confirmation is outstanding and this browser does not know what became of it.
+   *
+   * Nothing may be sent in that state — not a rephrased confirmation, and not a
+   * question either, because the planner reads the words and this side cannot tell
+   * which reading it will take. `App.send` refuses these too; disabling the controls is
+   * the half that says so, rather than swallowing the message and looking broken.
+   */
+  locked: boolean
+  onSend: (text: string) => void
+  onStop: () => void
+}
+
+export function Composer({ busy, locked, onSend, onStop }: Props) {
+  const [text, setText] = useState('')
+  const box = useRef<HTMLTextAreaElement>(null)
+
+  // Grow with the message, up to the cap in the stylesheet. Reset to `auto` first or
+  // the height only ever ratchets upwards as text is deleted.
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 168)}px`
+  }, [text])
+
+  // Not while locked: the one control that does anything then is the check in the
+  // dialog above, and pulling focus down here would steer the traveller to the box
+  // that is refusing them.
+  useEffect(() => {
+    if (!busy && !locked) box.current?.focus()
+  }, [busy, locked])
+
+  function send() {
+    const t = text.trim()
+    if (!t || busy || locked) return
+    onSend(t)
+    setText('')
+  }
+
+  return (
+    <div className="composer">
+      <div className="composer-row">
+        <label className="sr-only" htmlFor="composer-input">Message the travel concierge</label>
+        <textarea
+          id="composer-input"
+          ref={box}
+          value={text}
+          disabled={busy || locked}
+          placeholder={locked
+            ? 'Paused until we know what happened to your last confirmation…'
+            : 'Where would you like to go? Add dates, budget and who is travelling…'}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter sends; Shift+Enter is a newline. A multi-line brief — "5 days,
+            // two adults, under $4,000" on separate lines — is a normal thing to
+            // type here, so the newline has to remain reachable.
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              send()
+            }
+          }}
+        />
+        {/* The Stop title used to say the server stops the work. It says no such thing:
+            this closes the connection, and work the planner has already dispatched
+            carries on without anyone listening to it. */}
+        {busy ? (
+          <button className="btn btn-danger" onClick={onStop} title="Stop listening to this turn. Work the concierge has already started is not withdrawn.">
+            Stop
+          </button>
+        ) : (
+          <button
+            className="btn"
+            onClick={send}
+            disabled={locked || !text.trim()}
+            title={locked ? 'Paused until the outstanding confirmation is settled.' : undefined}
+          >
+            Send
+          </button>
+        )}
+      </div>
+
+      <p className="composer-hint">
+        {locked
+          ? 'Paused: a confirmation is outstanding and this page does not know what became of it. '
+            + 'Use the check above — it only reads your trip back, and books nothing.'
+          : 'Enter to send · Shift+Enter for a new line · nothing is booked without your explicit confirmation'}
+      </p>
+    </div>
+  )
+}

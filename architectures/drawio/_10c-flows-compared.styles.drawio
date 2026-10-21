@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="Both flows compared" id="both-flows-compared">
+    <mxGraphModel dx="1900" dy="900" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1900" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="What is identical in both flows, and the one thing that is not" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="14" width="1400" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="Two products, two vocabularies, one set of controls. The only structural difference between the flows is the number of retrieval corpora and their trust levels." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="54" width="1840" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="tbl" value="" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="100" width="1840" height="620" as="geometry" />
+        </mxCell>
+        <mxCell id="th-0" value="Concern" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tbl">
+          <mxGeometry x="24" y="22" width="240" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="th-1" value="Travel" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tbl">
+          <mxGeometry x="280" y="22" width="740" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="th-2" value="Shopping" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tbl">
+          <mxGeometry x="1040" y="22" width="760" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-0k" value="Identity" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="24" y="52" width="240" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-0t" value="x-client-user-id, bound by middleware, never a tool argument" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="280" y="52" width="740" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-0s" value="same" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="1040" y="52" width="760" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-1k" value="Constraints" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="24" y="108" width="240" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-1t" value="loaded from profiles before planning" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="280" y="108" width="740" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-1s" value="same" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="1040" y="108" width="760" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-2k" value="Untrusted text" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="24" y="164" width="240" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-2t" value="contained in discovery_agent; summary only to the concierge" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="280" y="164" width="740" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-2s" value="contained in product_agent; candidate set only to the concierge" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="1040" y="164" width="760" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-3k" value="Price authority" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="24" y="220" width="240" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-3t" value="the retrieval index, resolved by the tool" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="280" y="220" width="740" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-3s" value="same" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="1040" y="220" width="760" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-4k" value="State writes" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="24" y="276" width="240" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-4t" value="point write on partition /userId, returned AS WRITTEN" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="280" y="276" width="740" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-4s" value="same" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="1040" y="276" width="760" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-5k" value="Gate" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="24" y="332" width="240" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-5t" value="recompute, quote, confirm, compare, commit, delete the token" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="280" y="332" width="740" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-5s" value="same" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="1040" y="332" width="760" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-6k" value="Commit" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="24" y="388" width="240" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-6t" value="SIMULATED  -  no airline, no payment, no PNR" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="280" y="388" width="740" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-6s" value="SIMULATED  -  no processor exists" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="1040" y="388" width="760" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-7k" value="Telemetry" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="24" y="444" width="240" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-7t" value="every span carries ac.solution and gen_ai.conversation.id" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="280" y="444" width="740" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-7s" value="same" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="1040" y="444" width="760" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-8k" value="Transcript" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="24" y="500" width="240" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-8t" value="written by the BFF, not by the agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="280" y="500" width="740" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-8s" value="same" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="1040" y="500" width="760" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-9k" value="Retrieval corpora" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="24" y="556" width="240" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-9t" value="ONE: ac-travel-offers-idx, supplier-authored" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="280" y="556" width="740" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr-9s" value="TWO: catalog (trusted) and reviews (untrusted)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tbl">
+          <mxGeometry x="1040" y="556" width="760" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="omit" value="DELIBERATELY OMITTED FROM BOTH SEQUENCES.   Model failover - a 429 on any chat call inserts a retry-or-move step; drawing it would add a branch to every model call and obscure the flow. It is per-call and invisible to everything except ac.model_actual, and view 03b has it.   Streaming token mechanics - one arrow stands for the Responses event sequence.   Error paths other than the gate refusal - tool failures surface to the planner and are handled there; there is no separate error subsystem to draw.   Cold start - toolbox resolution and skill loading happen once per container, not per turn; view 03 has that sequence.   Authentication round trips - collapsed into the bearer token at step 2; view 06 has the full chain." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="30" y="740" width="1840" height="130" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

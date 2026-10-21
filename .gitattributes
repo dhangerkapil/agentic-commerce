@@ -1,0 +1,62 @@
+# Attributes for this repository.
+#
+# The working tree this was authored in is mixed: 78 of the 362 files that ship carry
+# CRLF — every diagram, both READMEs, the blog and the validation report — and the rest
+# carry LF. Nobody chose that. It is what a Windows checkout produces when files are
+# created months apart by different editors, and it is invisible until the day someone
+# opens a pull request and the diff is the whole file. Normalising 78 files by hand
+# would fix today's tree and nothing about tomorrow's, because the next editor to touch
+# a file decides its line endings all over again.
+#
+# These rules move the decision off the editor and into the repository, which is the
+# only place it can be made once.
+
+# --- line endings -------------------------------------------------------------------
+# Store every text file with LF and check it out with LF, on every platform. `text=auto`
+# is what lets Git decide which files are text at all, by inspecting content rather than
+# by trusting the extension list below to be complete; `eol=lf` then applies to all of
+# them. Windows editors have handled LF for years, and the alternative — `eol=crlf` —
+# would hand CRLF to the shell scripts under `scripts/` and to both `Dockerfile`s, where
+# a trailing CR becomes part of the command and the container fails to start.
+* text=auto eol=lf
+
+# The Docker build copies these in and runs them, so their line endings are not a
+# presentation choice. Stated explicitly rather than left to content detection: a file
+# that is mostly base64 or mostly non-ASCII can be classified as binary by heuristic,
+# and the failure it produces — `/bin/sh^M: bad interpreter` — names the wrong cause.
+*.sh    text eol=lf
+Dockerfile      text eol=lf
+Dockerfile.*    text eol=lf
+
+# --- binary -------------------------------------------------------------------------
+# Never normalised, never diffed as text. `text=auto` would leave most of these alone
+# on content inspection anyway; the point of naming them is that a single one guessed
+# wrong is a corrupted deliverable — a `.pptx` or an `.mp4` with its CR bytes rewritten
+# does not open, and the damage is done at commit time rather than at review time.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.ico   binary
+*.pdf   binary
+*.pptx  binary
+*.mp4   binary
+*.woff  binary
+*.woff2 binary
+
+# --- generated ----------------------------------------------------------------------
+# Renders, not sources. Every file in `architectures/img/` is produced from the
+# `.drawio` of the same name under `architectures/drawio/` by the draw.io CLI — the exact
+# invocation is in the docstring of `architectures/check_exports.py`, which is also what
+# fails the build when a render is older than the source it came from. Reviewing a render
+# therefore means reviewing the same change twice, and these are the files carrying
+# draw.io's base64 icon payloads, which is what makes them both enormous and meaningless
+# in a diff. Same for `architectures/icons/`, which `_extract_icons.py` writes.
+#
+# `linguist-generated` collapses them on GitHub by default and keeps them out of the
+# language statistics. It does not exclude them from the repository and does not stop
+# anyone opening one.
+#
+# The authored `.drawio` beside each is deliberately *not* marked: it is the source, it
+# is what the contamination suites scan for leaked names, and its diff is the change.
+architectures/img/**    linguist-generated=true
+architectures/icons/**  linguist-generated=true

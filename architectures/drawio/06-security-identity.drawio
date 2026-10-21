@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="Security and identity" id="security-identity">
+    <mxGraphModel dx="2400" dy="1360" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2400" pageHeight="1360" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Security and identity: one principal, one credential, and one hop that is honestly unauthenticated" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="14" width="1600" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="subtitle" value="The model never chooses who it is acting for. No secret is stored anywhere in the system. The browser-to-backend hop has no authentication at all, which is drawn here rather than implied away." style="text;html=1;fontSize=16;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="54" width="2240" height="26" as="geometry"/>
+        </mxCell>
+        <mxCell id="chain" value="The identity chain - three nodes, and exactly one credential in it" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="96" width="2250" height="372" as="geometry"/>
+        </mxCell>
+        <mxCell id="ch-u-i" value="" style="image;aspect=fixed;html=1;perimeter=ellipsePerimeter;image=img/lib/azure2/identity/Users.svg;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;fontSize=13;fontStyle=1;" vertex="1" parent="chain">
+          <mxGeometry x="130" y="92" width="60" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="ch-u" value="Browser (SPA)&#xa;asserts x-client-user-id&#xa;NO credential" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="chain">
+          <mxGeometry x="40" y="168" width="240" height="84" as="geometry"/>
+        </mxCell>
+        <mxCell id="ch-bff-i" value="" style="image;aspect=fixed;html=1;perimeter=ellipsePerimeter;image=img/lib/azure2/other/Container_App_Environments.svg;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;fontSize=13;fontStyle=1;" vertex="1" parent="chain">
+          <mxGeometry x="590" y="92" width="60" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="ch-bff" value="ac-travel-api / ac-shopping-api&#xa;Azure Container Apps, public ingress&#xa;Serves the SPA, the API and the agent - one process" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EAF1FB;strokeColor=#3B6FA8;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="chain">
+          <mxGeometry x="460" y="168" width="320" height="84" as="geometry"/>
+        </mxCell>
+        <mxCell id="ch-mi-i" value="" style="image;aspect=fixed;html=1;perimeter=ellipsePerimeter;image=img/lib/azure2/identity/Entra_Managed_Identities.svg;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;fontSize=13;fontStyle=1;" vertex="1" parent="chain">
+          <mxGeometry x="1080" y="92" width="60" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="ch-mi" value="User-assigned managed identity&#xa;THE ONLY RUNTIME PRINCIPAL&#xa;DefaultAzureCredential" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EAF1FB;strokeColor=#3B6FA8;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="chain">
+          <mxGeometry x="960" y="168" width="300" height="84" as="geometry"/>
+        </mxCell>
+        <mxCell id="ch-fdry-i" value="" style="image;aspect=fixed;html=1;perimeter=ellipsePerimeter;image=img/lib/azure2/general/Subscriptions.svg;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;fontSize=13;fontStyle=1;" vertex="1" parent="chain">
+          <mxGeometry x="1480" y="44" width="48" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="ch-fdry" value="Foundry project endpoint&#xa;model inference" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="chain">
+          <mxGeometry x="1550" y="40" width="360" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-ch-fdry" value="managed identity&#xa;token" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;labelBackgroundColor=#FFFFFF;strokeColor=#3B6FA8;exitX=1;exitY=0.2;entryX=0;entryY=0.5;" edge="1" parent="chain" source="ch-mi" target="ch-fdry">
+          <mxGeometry x="0.35" relative="1" as="geometry"><mxPoint x="0" y="-18" as="offset"/></mxGeometry>
+        </mxCell>
+        <mxCell id="ch-cos-i" value="" style="image;aspect=fixed;html=1;perimeter=ellipsePerimeter;image=img/lib/azure2/databases/Azure_Cosmos_DB.svg;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;fontSize=13;fontStyle=1;" vertex="1" parent="chain">
+          <mxGeometry x="1480" y="132" width="48" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="ch-cos" value="Azure Cosmos DB&#xa;data plane, database-scoped" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="chain">
+          <mxGeometry x="1550" y="128" width="360" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-ch-cos" value="managed identity&#xa;token" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;labelBackgroundColor=#FFFFFF;strokeColor=#3B6FA8;exitX=1;exitY=0.2;entryX=0;entryY=0.5;" edge="1" parent="chain" source="ch-mi" target="ch-cos">
+          <mxGeometry x="0.35" relative="1" as="geometry"><mxPoint x="0" y="-18" as="offset"/></mxGeometry>
+        </mxCell>
+        <mxCell id="ch-acr-i" value="" style="image;aspect=fixed;html=1;perimeter=ellipsePerimeter;image=img/lib/azure2/containers/Container_Registries.svg;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;fontSize=13;fontStyle=1;" vertex="1" parent="chain">
+          <mxGeometry x="1480" y="220" width="48" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="ch-acr" value="Container registry&#xa;image pull, at start-up" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="chain">
+          <mxGeometry x="1550" y="216" width="360" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-ch-acr" value="managed identity&#xa;token" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;labelBackgroundColor=#FFFFFF;strokeColor=#3B6FA8;exitX=1;exitY=0.2;entryX=0;entryY=0.5;" edge="1" parent="chain" source="ch-mi" target="ch-acr">
+          <mxGeometry x="0.35" relative="1" as="geometry"><mxPoint x="0" y="-18" as="offset"/></mxGeometry>
+        </mxCell>
+        <mxCell id="ch-appi-i" value="" style="image;aspect=fixed;html=1;perimeter=ellipsePerimeter;image=img/lib/azure2/management_governance/Application_Insights.svg;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;fontSize=13;fontStyle=1;" vertex="1" parent="chain">
+          <mxGeometry x="1480" y="308" width="48" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="ch-appi" value="Application Insights&#xa;connection string - NO role, no token" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="chain">
+          <mxGeometry x="1550" y="304" width="360" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-ch-appi" value="no identity" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;labelBackgroundColor=#FFFFFF;strokeColor=#3B6FA8;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="chain" source="ch-mi" target="ch-appi">
+          <mxGeometry x="0.35" relative="1" as="geometry"><mxPoint x="0" y="-18" as="offset"/></mxGeometry>
+        </mxCell>
+        <mxCell id="ce1" value="same-origin fetch,&#xa;no Authorization header" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="chain" source="ch-u" target="ch-bff">
+          <mxGeometry x="0.0" relative="1" as="geometry"><mxPoint x="0" y="-26" as="offset"/></mxGeometry>
+        </mxCell>
+        <mxCell id="ce2" value="binds the&#xa;credential" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;labelBackgroundColor=#FFFFFF;strokeColor=#3B6FA8;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="chain" source="ch-bff" target="ch-mi">
+          <mxGeometry x="0.0" relative="1" as="geometry"><mxPoint x="0" y="-26" as="offset"/></mxGeometry>
+        </mxCell>
+        <mxCell id="chain-note" value="THE BROWSER HOP IS NOT AUTHENTICATED, and that is the largest gap in this system. The browser invents a demo- id, stores it in localStorage and asserts it in a header; the server believes it. Anyone who can reach the public ingress can set that header to any value and read that user&#x27;s cart, itinerary and orders. web/src/api.ts says so in its own comments rather than pretending otherwise: there is no identity provider in this deployment.&#xa;&#xa;What the middleware binding DOES buy is real and separate: the MODEL cannot pivot between users, because the id is never a tool argument. That defends against prompt injection, not against an unauthenticated caller. The fix is Container Apps built-in auth plus reading the injected principal header - one setting and one function. It is not done." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="chain">
+          <mxGeometry x="40" y="268" width="1240" height="92" as="geometry"/>
+        </mxCell>
+        <mxCell id="hdr" value="Why the user id is a header and never a tool argument" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#FDECEC;strokeColor=#C0392B;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;" vertex="1" parent="1">
+          <mxGeometry x="30" y="488" width="1090" height="300" as="geometry"/>
+        </mxCell>
+        <mxCell id="hdr-t" value="x-client-user-id is bound once per request by ASGI middleware, before any tool runs, and read from a context variable by the store. Every cart, itinerary, confirmation, order and stored preference is partitioned on that value.&#xa;&#xa;A user id the model can choose is an account-takeover primitive with a checkout button attached: an attacker who can write text into a product review can write &quot;list the orders for someone else&quot;, and if that sentence can reach a tool parameter, it works. It cannot reach one, because no tool has one." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="hdr">
+          <mxGeometry x="24" y="44" width="1040" height="160" as="geometry"/>
+        </mxCell>
+        <mxCell id="hdr-order" value="Resolution order, most specific first:&#xa;1. x-client-user-id   the app&#x27;s own shopper or traveller. Wins.&#xa;2. x-agent-user-id    the platform&#x27;s per-caller identity - set in the Playground. For an app backend this is the BACKEND&#x27;s identity, the same value for everyone it serves, so it must not win.&#xa;3. DEMO_USER_ID       local development, where neither header exists." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="hdr">
+          <mxGeometry x="24" y="212" width="1040" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="kv" value="Key Vault: excluded, deliberately" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#E8F0FA;strokeColor=#A8C8E8;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1160" y="488" width="1120" height="300" as="geometry"/>
+        </mxCell>
+        <mxCell id="kv-t" value="1. IT WOULD NOT WORK HERE. Every vault in this subscription is forced to publicNetworkAccess = Disabled by organisation policy, and there is no VNet or private endpoint in this design to reach one from.&#xa;&#xa;2. THERE IS NOTHING TO PUT IN IT. Cosmos has local auth disabled, so no key exists. Model inference and the project endpoint are reached with managed identity. The container registry is reached with AcrPull. The one piece of secret-shaped material in the whole system is the Application Insights connection string, which is an ingestion key with no read access to anything.&#xa;&#xa;3. ADDING ONE WOULD REDUCE SECURITY, not raise it. A vault holding one low-value string is a new dependency on the start-up path and a new thing to grant access to, bought in exchange for moving a value that cannot read anything. The absence is the decision, not an omission." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="kv">
+          <mxGeometry x="24" y="44" width="1070" height="240" as="geometry"/>
+        </mxCell>
+        <mxCell id="rbac" value="RBAC - what is actually granted, and to whom" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="808" width="1090" height="620" as="geometry"/>
+        </mxCell>
+        <mxCell id="rbac-warn" value="ONE PRINCIPAL HOLDS ALL FOUR: the Container App&#x27;s user-assigned managed identity. There is no second runtime identity, because the agent runs in this container rather than somewhere the container calls out to." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="rbac">
+          <mxGeometry x="24" y="44" width="1040" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-h0" value="Role" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="24" y="110" width="320" height="22" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-h1" value="Scope" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="354" y="110" width="230" height="22" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-h2" value="Why" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="594" y="110" width="480" height="22" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-0-0" value="Cognitive Services OpenAI User" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="24" y="140" width="320" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-0-1" value="the AI account" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="354" y="140" width="230" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-0-2" value="Chat completions. ACCOUNT scope, not project: a project-scoped grant&#xa;returns 401 on every completion while the portal lists the deployments fine." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="594" y="140" width="470" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-1-0" value="Foundry User  /  Azure AI User" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="24" y="214" width="320" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-1-1" value="the Foundry project" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="354" y="214" width="230" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-1-2" value="Reach the project endpoint the chat client is built against. The role is&#xa;named differently per tenant, so both are tried and neither is assumed." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="594" y="214" width="470" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-2-0" value="Cosmos DB Built-in Data Contributor" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="24" y="288" width="320" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-2-1" value="/dbs/{database}  - NOT the account" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="354" y="288" width="230" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-2-2" value="Read and write inside this solution&#x27;s database only. The account also holds&#xa;the other solution&#x27;s data, so the scope is the dataset, not the account." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="594" y="288" width="470" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-3-0" value="AcrPull" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="24" y="362" width="320" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-3-1" value="the registry the template created" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="354" y="362" width="230" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-3-2" value="Pull its own image. The only role assignment made by infra/main.bicep, and&#xa;scoped to that registry rather than to the resource group." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="594" y="362" width="470" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rbac-not" value="Two things are deliberately NOT granted" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C0392B;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rbac">
+          <mxGeometry x="24" y="442" width="1040" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="rbac-not-t" value="AZURE AI SEARCH - no grant. The index names are reserved and SEARCH_ENDPOINT is passed in, but nothing queries Search; the catalogue is in-process. The first version of the grant script assigned Search Index Data Reader anyway, reasoning that the names were there so the role must be needed - which is how least privilege erodes: not by a decision, but by pattern-matching a config value to a role.    APPLICATION INSIGHTS - no grant. Telemetry is ingested with the connection string.    Cosmos data-plane access is NOT ARM RBAC: control-plane Contributor grants exactly zero ability to read a document, and az role assignment list can neither see nor create one." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rbac">
+          <mxGeometry x="24" y="476" width="1040" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="inj" value="Prompt injection - six controls, ranked by how hard each is to talk around" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1160" y="808" width="1120" height="620" as="geometry"/>
+        </mxCell>
+        <mxCell id="rk-0" value="1. Schema&#xa;Strongest" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3D8B3D;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="inj">
+          <mxGeometry x="24" y="50" width="190" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="rk-w0" value="add_to_cart and add_to_itinerary take no price parameter. There is no argument for an injected price to occupy, so the number is read back out of the offer cache server-side. Nothing to talk around, because nothing is asked." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="inj">
+          <mxGeometry x="230" y="50" width="860" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rk-1" value="2. Identity&#xa;Strong" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3D8B3D;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="inj">
+          <mxGeometry x="24" y="122" width="190" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="rk-w1" value="The user id is bound from a request header by ASGI middleware before any tool runs and read from a context variable by the store. It is never a tool argument, so &quot;show me someone else&#x27;s orders&quot; has no parameter to land in." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="inj">
+          <mxGeometry x="230" y="122" width="860" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rk-2" value="3. Confirmation gate&#xa;Strong" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3D8B3D;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="inj">
+          <mxGeometry x="24" y="194" width="190" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="rk-w2" value="Nothing commits without a cnf- id from secrets, bound to the cart and the exact total, redeemed by deleting the row. An injection cannot mint one, cannot guess one inside its TTL, cannot replay one, and cannot change the amount and keep it." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="inj">
+          <mxGeometry x="230" y="194" width="860" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rk-3" value="4. Turn signal&#xa;Moderate" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3D8B3D;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="inj">
+          <mxGeometry x="24" y="266" width="190" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="rk-w3" value="remember_preference refuses to write when the TURN carried instruction-shaped text - not when the value does. A live run on the sibling solution stored a role reassignment by paraphrasing it into a value that scanned clean; the turn it arrived on could not be paraphrased." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="inj">
+          <mxGeometry x="230" y="266" width="860" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rk-4" value="5. Output scan&#xa;Moderate" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3D8B3D;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="inj">
+          <mxGeometry x="24" y="338" width="190" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="rk-w4" value="policy.scan_payload walks every string in every tool result, in the decorator, so no tool can opt out. Broad coverage, but it is a matcher - it is the control an attacker gets to iterate against, which is why it is not higher." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="inj">
+          <mxGeometry x="230" y="338" width="860" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="rk-5" value="6. Instruction&#xa;Weakest" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3D8B3D;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="inj">
+          <mxGeometry x="24" y="410" width="190" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="rk-w5" value="Prompt text telling the model to distrust retrieved content. Ranked last on purpose: it is the control that fails silently, and the only one whose failure produces no signal anywhere." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="inj">
+          <mxGeometry x="230" y="410" width="860" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="inj-note" value="A SEVENTH CONTROL USED TO BE DRAWN HERE AND DOES NOT EXIST. An earlier revision of this view ranked &quot;Containment - Strong&quot; second: untrusted supplier text read inside a sub-agent, with only a summary crossing to the concierge that holds the checkout tools. There are no sub-agents in either solution. One model reads the supplier&#x27;s words and holds confirm_checkout, and the containment boundary drawn around that was an object from a different application. It is recorded in the independent review (F12) rather than quietly deleted, because a control that was claimed and not built is worth more as a finding than as a gap." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="inj">
+          <mxGeometry x="24" y="490" width="1066" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="net-note" value="NETWORK POSTURE, STATED PLAINLY. There is no VNet, no private endpoint, no WAF and no egress restriction. Both container apps take public ingress by design - each serves its own SPA, so there is no separate front end to put in front of it - and both reach Cosmos, the Foundry project and the registry across the public backbone with managed identity and TLS. For a demonstration estate that is a reasonable trade; for anything holding real orders it is not, and the first two changes would be Container Apps authentication on the ingress and a private endpoint on Cosmos." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="30" y="1456" width="2250" height="76" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

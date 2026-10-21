@@ -1,0 +1,814 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import * as api from './api'
+import type { ActivityEvent, Config, FeedbackReceipt, Message, TurnResult } from './types'
+import type { AuthFailure, Interrupted } from './auth'
+import {
+  classify, noteInterrupted, rememberSignedIn, signIn, signOut, takeInterrupted,
+} from './auth'
+import { humanise } from './format'
+import { AuthGate } from './components/AuthGate'
+import type { OutcomeState } from './components/Recovery'
+import { LockedBar, OutcomeUnknown, ResumedNotice } from './components/Recovery'
+import { Header } from './components/Header'
+import { Conversation } from './components/Conversation'
+import { Composer } from './components/Composer'
+import { ItineraryPanel } from './components/ItineraryPanel'
+import { ConfirmationGate, BookingConfirmed } from './components/Transaction'
+import { RunDetails } from './components/RunDetails'
+import { KpiDrawer } from './components/KpiDrawer'
+
+export default function App() {
+  const [config, setConfig] = useState<Config | null>(null)
+  const [auth, setAuth] = useState<api.AuthInfo | null>(null)
+  /**
+   * Which refusal is in the way, or `''` when nothing is. See `auth.ts`.
+   *
+   * This is the credential fact and nothing else. It used to double as the visibility of
+   * the dialog that reports it, which meant *Keep reading* — a request to move a panel
+   * out of the way — also erased the app's only record that the session had lapsed. The
+   * header read that record, so dismissing the warning put the account chip back and
+   * took away the way to sign in again, over a credential that had already stopped
+   * working. One fact, one state; the dialog gets its own.
+   */
+  const [gate, setGate] = useState<AuthFailure | ''>('')
+  const [gateDetail, setGateDetail] = useState('')
+  /** Whether the explanation is on screen. Dismissal changes this and only this. */
+  const [gateOpen, setGateOpen] = useState(false)
+  /** Bumped to run the boot sequence again — what *Try again* is wired to. */
+  const [attempt, setAttempt] = useState(0)
+  const [session, setSession] = useState(api.sessionId)
+
+  const [messages, setMessages] = useState<Message[]>([])
+  const [activity, setActivity] = useState<ActivityEvent[]>([])
+  const [activityNotice, setActivityNotice] = useState('')
+  const [last, setLast] = useState<TurnResult | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [kpiOpen, setKpiOpen] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
+
+  /**
+   * A confirmation whose answer never came back, and what the server later said.
+   *
+   * Null in the ordinary case. Non-null suppresses the confirmation gate, because the
+   * one thing that must not happen while this is open is a second one-click Confirm over
+   * a trip that may already be booked.
+   */
+  const [outcome, setOutcome] = useState<OutcomeState | null>(null)
+  const [outcomeDetail, setOutcomeDetail] = useState('')
+  /** What the sign-in navigation interrupted, read back once on the way in. */
+  const [resumed, setResumed] = useState<Interrupted | null>(null)
+
+  // Which turns this traveller has already rated, as `"<turn>:<metric>"`. Held here and
+  // seeded from the server on reconnect rather than inside the control, so a reload does
+  // not ask somebody the same question twice — which reads as the system not having
+  // listened the first time.
+  const [rated, setRated] = useState<Set<string>>(() => new Set())
+
+  const abort = useRef<(() => void) | null>(null)
+
+  // What the turn currently in flight is, for the one caller that is outside the turn's
+  // own closure. `Stop` aborts this browser's read; it does not reach into the server
+  // and un-do work already dispatched, so whether stopping is safe to describe as
+  // "nothing happened" depends on what was in flight when it was pressed.
+  const inFlight = useRef<{ confirming: boolean; accepted: boolean } | null>(null)
+
+  // ---- boot ---------------------------------------------------------------------
+
+  /**
+   * Two calls, in this order, and the order is the fix.
+   *
+   * `/api/auth` is public; `/api/config` is not. Asking the protected one first — which
+   * is what this did — means the only thing a refused browser ever learns is that it
+   * was refused. Asking the public one first means that by the time a 401 arrives, the
+   * app already knows whether there is a sign-in to offer, where it is, and whether
+   * this browser has used it before. Every sentence on the gate screen depends on
+   * knowing that before the failure rather than after it.
+   */
+  useEffect(() => {
+    let live = true
+    void (async () => {
+      let info: api.AuthInfo
+      try {
+        info = await api.getAuth()
+      } catch (err) {
+        // The public endpoint is unreachable, so nothing can be said about identity.
+        // This is the honest "the API is not answering" case and the only one that is.
+        if (!live) return
+        setAuth(null)
+        setGate('unavailable')
+        setGateDetail(api.failureOf(err).message)
+        setGateOpen(true)
+        return
+      }
+      if (!live) return
+      setAuth(info)
+      if (info.signed_in) rememberSignedIn()
+
+      try {
+        const c = await api.getConfig()
+        if (!live) return
+        setConfig(c)
+        setGate('')
+        setGateDetail('')
+        setGateOpen(false)
+      } catch (err) {
+        if (!live) return
+        const f = api.failureOf(err)
+        setGate(classify(f.status, f.code, info))
+        setGateDetail(f.message)
+        setGateOpen(true)
+      }
+    })()
+    return () => { live = false }
+  }, [attempt])
+
+  /**
+   * Whatever this browser was in the middle of when it left for the identity provider.
+   *
+   * Read once, on the way back in, and cleared by the read. It restores nothing — see
+   * `noteInterrupted` — it exists so the app can say what did not come back instead of
+   * the expiry screen's old promise that everything would.
+   */
+  useEffect(() => { setResumed(takeInterrupted()) }, [])
+
+  /**
+   * A request that failed because of who the caller is, rather than what they asked.
+   *
+   * Returns whether it took responsibility, so a caller can fall back to its own error
+   * handling for everything else. Deliberately only 401 and 403: a failed turn is not a
+   * reason to put a sign-in screen in front of somebody, and a sign-in screen is not a
+   * way to report that the planner broke.
+   */
+  const recover = useCallback((status: number, code: string, detail: string): boolean => {
+    if (!auth || (status !== 401 && status !== 403)) return false
+    setGate(classify(status, code, auth))
+    setGateDetail(detail)
+    // A fresh refusal opens the explanation even if an earlier one was dismissed: this
+    // is a request that just failed, not the standing reminder about one that did.
+    setGateOpen(true)
+    return true
+  }, [auth])
+
+  const closeKpi = useCallback(() => setKpiOpen(false), [])
+
+  // Reconnect: a reload must not lose the trip. The conversation transcript is not
+  // persisted — the server holds the agent thread, not a chat log — so what comes back
+  // is the itinerary and the session's activity, which is the state that matters.
+  // Activity can exist without an itinerary, so restore it independently.
+  useEffect(() => {
+    if (!config) return
+    let live = true
+    api.getSession(session)
+      .then((s) => {
+        if (!live) return
+        setActivity(s.activity ?? [])
+        setActivityNotice(s.activity_notice ?? '')
+        const itinerary = s.itinerary
+        if (!itinerary) return
+        // `metrics: null` and `restored`, rather than a block of zeros. Nothing here
+        // was measured — there was no turn — and a zero duration beside a zero token
+        // count is indistinguishable on screen from a turn that really did run fast and
+        // free. The panel that reads this says "restored" because this says so.
+        setLast((prev) => prev ?? ({
+          reply: '', session_id: session, turn_id: '', trace_id: '', span_id: '',
+          mode: config.mode, simulated: true, error: '',
+          itinerary, tool_calls: [], guardrails: [],
+          metrics: null, restored: true,
+          booking: null, pending_confirmation: null,
+        } as TurnResult))
+        setMessages((m) => m.length ? m : [{
+          id: 'resume',
+          role: 'concierge',
+          text: itinerary.status === 'booked'
+            ? `Welcome back — your trip to ${itinerary.destination ?? 'your destination'} is booked. ` +
+              'Review the saved itinerary, or start a new conversation to plan another trip.'
+            : `Welcome back — I still have your trip to ${itinerary.destination ?? 'your destination'} ` +
+              `open with ${itinerary.item_count} item${itinerary.item_count === 1 ? '' : 's'}. ` +
+              `Ask me to change anything, or say "show me the day-by-day plan".`,
+        }])
+      })
+      .catch((err) => {
+        // No prior session is the normal case, not an error — a 404 means there is
+        // nothing to restore. A 401 here is not that: it means the sign-in lapsed
+        // between the boot call and this one, and swallowing it is how a page ends up
+        // looking empty rather than locked.
+        if (!live) return
+        const f = api.failureOf(err)
+        recover(f.status, f.code, f.message)
+      })
+    return () => { live = false }
+  }, [config, session, recover])
+
+  // Ratings already given in this session, so the controls come back marked. Separate
+  // from the reconnect above because it must run even when there is no itinerary to
+  // restore: a traveller who rated three answers and booked nothing still rated three
+  // answers.
+  useEffect(() => {
+    if (!config) return
+    let live = true
+    api.getFeedback(session)
+      .then((s) => { if (live) setRated(new Set(s.rated_turns ?? [])) })
+      .catch((err) => {
+        // Ratings are additive; failing to read them back loses nothing — unless the
+        // reason is the credential, which loses everything else too.
+        if (!live) return
+        const f = api.failureOf(err)
+        recover(f.status, f.code, f.message)
+      })
+    return () => { live = false }
+  }, [config, session, recover])
+
+  // ---- sending ------------------------------------------------------------------
+
+  /**
+   * Whether a confirmation is still an open question.
+   *
+   * `booked` is the one state that closes it, because it is a positive record of the
+   * thing having happened. Every other state leaves a request that may yet commit —
+   * including `undetermined`, which is the absence of a record and not a record of
+   * absence.
+   *
+   * While this is true, *no* turn may be sent. Not a rephrased confirmation, and not a
+   * question either: the planner decides from the words what a turn means, so this side
+   * cannot pick out the ones that are safe. "Yes, confirm the booking" typed into the
+   * composer reaches the same tool as the Confirm button that is hidden for this reason.
+   */
+  const unsettled = outcome !== null && outcome !== 'booked'
+
+  const send = useCallback((text: string) => {
+    if (busy) return
+    // Nothing goes out while the outcome of a confirmation is unknown. Hiding the
+    // Confirm button and refusing to dismiss the dialog closed two routes to a second
+    // request; this is the third and most ordinary one — type the sentence and press
+    // Send. Every caller of `send` passes through here, which is why the refusal lives
+    // in the function and not on the controls. The composer is disabled too, so for
+    // anyone using a mouse this is a backstop rather than the thing they meet.
+    if (unsettled) return
+    // Locked means the next request is already known to fail. Sending it anyway would
+    // spend a round trip to arrive back at the sentence the gate is there to say, and
+    // would leave a dead turn in the transcript on the way. Re-open the explanation
+    // instead: this is what the composer and both confirmation buttons do once a
+    // credential has lapsed and the dialog has been dismissed.
+    if (gate) { setGateOpen(true); return }
+    setError('')
+
+    // Captured before the turn goes out, because `last` will have moved on by the time
+    // anything fails. Any turn sent while a confirmation is outstanding might be the one
+    // that commits — the planner decides from the words, and this side cannot know which
+    // reading it took — so all of them are treated as capable of booking.
+    const confirming = !!last?.pending_confirmation?.awaiting_user_confirmation
+    let accepted = false
+    inFlight.current = { confirming, accepted }
+
+    const turnKey = Math.random().toString(36).slice(2)
+    setMessages((m) => [
+      ...m,
+      { id: `u-${turnKey}`, role: 'traveller', text },
+      { id: `a-${turnKey}`, role: 'concierge', text: '', pending: true },
+    ])
+    // Cleared per turn: this panel answers "what is the agent doing *now*". The full
+    // history of a turn stays available on the server at /api/turn/{id}/trace.
+    setActivity([])
+    setActivityNotice('')
+    setBusy(true)
+
+    abort.current = api.streamTurn(text, session, {
+      onAccepted: (d) => {
+        // The planner has the turn. From here on, a failure to hear back is a failure
+        // to hear — not evidence that nothing happened.
+        accepted = true
+        if (inFlight.current) inFlight.current.accepted = true
+        // The server is authoritative on the session id: the first turn of a fresh
+        // conversation may be assigned one here rather than by the browser.
+        if (d.session_id && d.session_id !== session) setSession(d.session_id)
+      },
+      onActivity: (e) => setActivity((a) => [...a, e]),
+      onDone: (r) => {
+        setLast(r)
+        setMessages((m) => m.map((msg) =>
+          msg.id === `a-${turnKey}`
+            ? { ...msg, text: r.reply, pending: false, result: r, failed: !!r.error }
+            : msg
+        ))
+        setBusy(false)
+        abort.current = null
+        inFlight.current = null
+      },
+      onError: (f) => {
+        // A turn refused for want of a credential is not a failed turn. It gets the
+        // gate — which can say "sign in again and your trip is still here" — and not
+        // an error bar that reads as the concierge having broken.
+        const identity = recover(f.status, f.code, f.message)
+
+        // This turn was answering a confirmation, so it might have booked. The question
+        // is whether anything here amounts to the server saying it did not.
+        //
+        // Exactly one thing does: a refusal in the 4xx range. That is the server
+        // declining to act — unauthorised, malformed, rejected — and a request it
+        // refused to act on booked nothing. A credential failure is one of those, and is
+        // already on its way to the gate.
+        //
+        // Everything else is silence. This used to also require `accepted`, so a
+        // confirmation that went out and never came back at all was reported as "nothing
+        // was booked" — the one direction the mistake matters, because never hearing the
+        // acknowledgement is not hearing a refusal. The request may have been read,
+        // planned and committed with only the reply lost. The same held for a 5xx and for
+        // a turn accepted with no stream to read: both say the server was reached and
+        // neither says what it did.
+        //
+        // `phase` is the second half of that, and without it the rule was still wrong in
+        // the same direction. A status does not only arrive from the HTTP response — the
+        // server can put one on an error frame, mid-turn, long after it accepted the work
+        // — and a 409 arriving that way was read as a refusal and answered with "nothing
+        // was booked". A refusal is a refusal only if the server declined *before* it
+        // started: that is what `request` means. A 4xx that turns up while it is working
+        // is a report from inside the turn and settles nothing.
+        //
+        // `identity` is no longer part of this. A sign-in that lapses mid-turn produces a
+        // streamed 401, and treating it as a refusal was the same error wearing a
+        // different hat: the credential expiring tells you nothing about what the turn had
+        // already done. A *pre-execution* 401 still short-circuits, because then the
+        // request never ran — and either way the gate is raised above.
+        const refusedOutright = f.phase === 'request' && f.status >= 400 && f.status < 500
+        const unresolved = confirming && !refusedOutright
+
+        if (unresolved) {
+          setOutcome('unknown')
+          setOutcomeDetail(f.message)
+        } else if (!identity) {
+          setError(describe(f.message))
+        }
+
+        setMessages((m) => m.map((x) =>
+          x.id === `a-${turnKey}`
+            ? {
+                ...x, pending: false, failed: true,
+                text: unresolved
+                  // No claim either way, in either wording. The block above is where the
+                  // question gets answered, and it is answered by asking the server.
+                  // Whether the acknowledgement arrived changes how far the request is
+                  // known to have got, not what may be said about the trip.
+                  ? accepted
+                    ? 'The concierge took that confirmation and then the reply was lost, '
+                      + 'so I cannot tell you from here what happened to it.'
+                    : 'That confirmation went out and nothing came back, not even an '
+                      + 'acknowledgement, so I cannot tell you from here whether it arrived.'
+                  // Safe to say: a booking is only ever made by a turn answering a
+                  // confirmation, and either this turn was not one or the server refused
+                  // to act on it.
+                  : 'That turn did not complete. Nothing was booked — try again, or rephrase.',
+              }
+            : x
+        ))
+        setBusy(false)
+        abort.current = null
+        inFlight.current = null
+      },
+    })
+  }, [busy, gate, last, session, recover, unsettled])
+
+  /**
+   * Cancel the turn in flight.
+   *
+   * Stop cancels *this browser's read*. The planner is not asked to put anything back,
+   * and a tool call already running does not stop running because the socket went away.
+   * So "Stopped. Nothing was booked." is only true of a turn the planner never confirmed
+   * taking, or one that was not answering a confirmation — and for anything else it is
+   * the same unsupported claim the lost-reply path was corrected for, reached by a
+   * button instead of by a dropped connection. The stream suppresses aborts deliberately
+   * (`AbortError` is the caller's own doing), so nothing else reports this turn: what is
+   * said here is all the traveller gets.
+   */
+  const stop = useCallback(() => {
+    const turn = inFlight.current
+    inFlight.current = null
+    abort.current?.()
+    abort.current = null
+    setBusy(false)
+
+    // Same rule as a lost reply, and for the same reason. This used to require that the
+    // planner had acknowledged the turn before Stop would admit to not knowing, which
+    // made the quietest case — pressed while the request was still on its way out — the
+    // one that claimed the most. Stop does not reach the server and withdraw anything,
+    // so once a confirmation has been dispatched this browser cannot say it did not
+    // book, however little came back. Whether the acknowledgement arrived only changes
+    // how far it is known to have got.
+    const unresolved = !!turn?.confirming
+    if (unresolved) {
+      setOutcome('unknown')
+      setOutcomeDetail(turn?.accepted
+        ? 'You stopped the turn after the concierge had taken it.'
+        : 'You stopped the turn after that confirmation had been sent.')
+    }
+    setMessages((m) => m.map((x) =>
+      x.pending
+        ? {
+            ...x, pending: false, failed: true,
+            text: unresolved
+              ? turn?.accepted
+                ? 'Stopped listening. The concierge had already taken that confirmation, '
+                  + 'so this browser cannot tell you what became of it.'
+                : 'Stopped listening. That confirmation had already gone out, so this '
+                  + 'browser cannot tell you whether it reached the concierge.'
+              : 'Stopped. Nothing was booked.',
+          }
+        : x
+    ))
+  }, [])
+
+  /**
+   * Ask the server what it actually did.
+   *
+   * The one authority on whether a trip was booked is the trip, and it is one GET away:
+   * the booking tool sets `status` to `booked` on the stored itinerary, and that is what
+   * `/api/session` reports. So the question the lost reply left open gets answered by
+   * the side that knows, rather than guessed by the side that does not.
+   *
+   * A booked trip also clears the stale confirmation, because the thing it was asking
+   * about has already happened and re-offering it would invite a second one.
+   *
+   * Only in that direction. A trip that is *not* booked is not an answer: the request
+   * whose reply was lost may still be in flight, and while it is, the stored trip is a
+   * draft — exactly what it would be if the request had never arrived. Reading a draft
+   * and announcing "nothing was booked, you can confirm again" is therefore a guess
+   * made at the one moment it is most likely to be wrong and most expensive to be wrong
+   * about, because the answer it invites is a second booking. Nothing the server exposes
+   * reports "this turn finished and committed nothing", so that conclusion is not
+   * available here at all and the state stays undetermined until a positive record says
+   * otherwise.
+   */
+  const checkOutcome = useCallback(async () => {
+    setOutcome('checking')
+    setOutcomeDetail('')
+    try {
+      // Two layers, because they protect different things and one of them used to be
+      // missing.
+      //
+      // `api.getSession` compares the returned id with the one asked for and throws
+      // before returning, so a reply about another session never reaches the merge below
+      // and the catch turns it into `unreadable` with the check still offered. That is
+      // what protects the *display*: this conjunct bound only the decision, so a
+      // mismatched reply left the conversation correctly locked and undetermined while
+      // quietly replacing the itinerary on screen with the trip it had answered about.
+      //
+      // The conjunct stays all the same. It is what makes a positive record terminal
+      // *for this session*, and a terminal conclusion is the one thing here that unlocks
+      // the conversation. Correlating that to the session is not the boundary's job.
+      const s = await api.getSession(session)
+      const mine = s.session_id === session
+      const booked = mine && s.itinerary?.status === 'booked'
+      setLast((p) => (p ? {
+        ...p,
+        // Same predicate, both uses. It used to govern only `booked`, and the asymmetry
+        // was the defect: the panel renders from here, so a record that was not good
+        // enough to conclude from was still good enough to show.
+        itinerary: mine ? (s.itinerary ?? p.itinerary) : p.itinerary,
+        pending_confirmation: booked ? null : p.pending_confirmation,
+      } : p))
+      setOutcome(booked ? 'booked' : 'undetermined')
+    } catch (err) {
+      const f = api.failureOf(err)
+      // Still unknown, and now for a second reason. The gate is raised as well when the
+      // reason is the credential, because that is a different thing to fix.
+      recover(f.status, f.code, f.message)
+      setOutcome('unreadable')
+      setOutcomeDetail(f.message)
+    }
+  }, [session, recover])
+
+  /**
+   * Record one judgement.
+   *
+   * The rating is sent on its own request and is never batched into the next turn:
+   * feedback that only reaches the server if the conversation continues is feedback you
+   * systematically lose from the people who gave up.
+   */
+  const rate = useCallback(
+    async (input: { turnId: string; metric: string; score: number; comment?: string }) => {
+      let receipt: FeedbackReceipt
+      try {
+        receipt = await api.sendFeedback({ ...input, sessionId: session })
+      } catch (err) {
+        // A thumb refused for want of a credential was the one request in the app that
+        // reported an expired session as a red line under a rating control. It is the
+        // same lapse as everywhere else and gets the same screen — and is still rethrown,
+        // because the control shows its own inline failure and must keep doing so.
+        const f = api.failureOf(err)
+        recover(f.status, f.code, f.message)
+        throw err
+      }
+      setRated((prev) => new Set(prev).add(`${input.turnId}:${input.metric}`))
+      // The annotation is a telemetry event like any other, so it belongs in the live
+      // feed beside the tool calls — which is also how a demo shows, rather than
+      // asserts, that a thumb reaches the trace.
+      setActivity((a) => [...a, {
+        kind: 'feedback',
+        name: input.metric,
+        turn_id: input.turnId,
+        score: receipt.score,
+        label: receipt.label,
+        scale: receipt.scale,
+        source: 'end_user',
+        actor: 'human',
+        correlated: receipt.correlated,
+      }])
+      return receipt
+    },
+    [session, recover],
+  )
+
+  const reset = useCallback(async () => {
+    abort.current?.()
+    abort.current = null
+    await api.resetSession(session).catch((err) => {
+      // A new id is enough on its own, so this never blocks the reset. But a refusal
+      // *here* is the server saying the credential has gone, and swallowing it left
+      // somebody with a blank conversation and no explanation for why the next thing
+      // they typed would also fail.
+      const f = api.failureOf(err)
+      recover(f.status, f.code, f.message)
+    })
+    setSession(api.newSession())
+    setMessages([])
+    setActivity([])
+    setActivityNotice('')
+    setLast(null)
+    setRated(new Set())
+    setError('')
+    setBusy(false)
+    setOutcome(null)
+    setOutcomeDetail('')
+  }, [session, recover])
+
+  // ---- identity -----------------------------------------------------------------
+
+  /**
+   * Leave for the identity provider, and leave a note about what was on screen.
+   *
+   * Signing in is a full-page navigation, so everything in memory goes: the transcript
+   * and any confirmation waiting for an answer. The session id survives and the server
+   * gives the trip back, but it holds neither of those two — a pending confirmation is
+   * produced by a turn and never stored — so nothing can bring them back.
+   *
+   * The note is a flag and a count and never any content. It exists so the app on the
+   * other side can say what is missing, which is what the expiry screen used to promise
+   * would not be.
+   */
+  const beginSignIn = useCallback(() => {
+    noteInterrupted({
+      awaitingConfirmation: !!last?.pending_confirmation?.awaiting_user_confirmation,
+      messages: messages.length,
+    })
+    signIn(auth)
+  }, [auth, last, messages.length])
+
+  const endSession = useCallback(() => {
+    abort.current?.()
+    abort.current = null
+    // The tab's session id goes with the sign-out, not after it: the next person at
+    // this browser must not inherit the id of the conversation the last one was having.
+    signOut(auth, () => { api.newSession() })
+  }, [auth])
+
+  /** Run the boot sequence again, from `/api/auth` down. */
+  const retry = useCallback(() => {
+    setGate('')
+    setGateDetail('')
+    setGateOpen(false)
+    setAttempt((n) => n + 1)
+  }, [])
+
+  /**
+   * Leave somebody else's trip and start one of your own.
+   *
+   * *Back to my own trips* used to be wired to `retry`, which re-ran the boot sequence
+   * against the same session id — the one the server had just refused. It came back 403,
+   * the same screen appeared, and the button offered itself again: a loop with no exit
+   * that never once asked for anything this traveller was allowed to have.
+   *
+   * A new id is the exit, and it is the whole fix. Nothing is sent about the old session
+   * on the way out — in particular not the DELETE that `New conversation` sends, because
+   * a reset aimed at an id that has just been refused is an attempt to destroy a stranger's
+   * thread, and being refused is not a reason to try.
+   */
+  const startFresh = useCallback(() => {
+    abort.current?.()
+    abort.current = null
+    setSession(api.newSession())
+    setMessages([])
+    setActivity([])
+    setActivityNotice('')
+    setLast(null)
+    setRated(new Set())
+    setError('')
+    setBusy(false)
+    setOutcome(null)
+    setOutcomeDetail('')
+    setGate('')
+    setGateDetail('')
+    setGateOpen(false)
+    // Only when the refusal arrived before the app finished loading: there is no app
+    // behind the gate to go back to, and clearing it would leave a spinner. When config
+    // did load, booting again would re-fetch it, hand back a new object, and make the
+    // reconnect effect read the new session twice for no reason.
+    if (!config) setAttempt((n) => n + 1)
+  }, [config])
+
+  // ---- render -------------------------------------------------------------------
+
+  // Nothing has loaded and something is in the way: the gate is the whole screen,
+  // because there is no app behind it to protect.
+  if (gate && !config) {
+    return (
+      <AuthGate
+        kind={gate}
+        detail={gateDetail}
+        auth={auth}
+        onSignIn={beginSignIn}
+        onRetry={retry}
+        onOwn={startFresh}
+      />
+    )
+  }
+
+  if (!config) {
+    return <div className="boot"><div className="spinner" /><p>Starting the travel concierge…</p></div>
+  }
+
+  const stage = currentStage(activity)
+  const itinerary = last?.itinerary ?? null
+
+  return (
+    <div className="app">
+      <Header
+        config={config}
+        auth={auth}
+        locked={gate === 'anonymous' || gate === 'expired'}
+        busy={busy}
+        onSignIn={beginSignIn}
+        onSignOut={endSession}
+        onDetails={() => setDetailsOpen(true)}
+        onReset={reset}
+      />
+
+      {/*
+        The sandbox banner that used to sit here said, at full width and in its own
+        colour, what the "Demo data" chip in the header says in two words — and the
+        confirmation gate says a third time, in the one place it actually changes what
+        somebody is about to do. Three statements of one fact do not make it three times
+        clearer; they make the screen look like a warning about itself. One chip, and
+        the sentence in full at the moment of consent.
+      */}
+      {/* The standing half of a dismissed refusal. The dialog can be put away; the fact
+          that the concierge will not take instructions cannot, because the composer is
+          still on screen and still looks willing. */}
+      {gate && !gateOpen && (
+        <LockedBar kind={gate} onExplain={() => setGateOpen(true)} />
+      )}
+
+      {error && (
+        <div className="error-bar" role="alert">
+          <span aria-hidden="true">✕</span>
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div className="workspace">
+        <div className="col">
+          <section className="panel grow">
+            <div className="panel-head">
+              <h2>Conversation</h2>
+              <div className="spacer" />
+              {busy && stage && (
+                <span className="chip">
+                  <span className="dot dot-warn dot-pulse" />
+                  {stage}
+                </span>
+              )}
+            </div>
+
+            <Conversation
+              messages={messages}
+              busy={busy}
+              currentStage={stage}
+              rubric={config.feedback ?? []}
+              rated={rated}
+              starters={config.suggestions ?? []}
+              onStart={send}
+              onRate={rate}
+            />
+
+            {resumed && (
+              <ResumedNotice note={resumed} onDismiss={() => setResumed(null)} />
+            )}
+
+            {outcome && (
+              <OutcomeUnknown
+                state={outcome}
+                detail={outcomeDetail}
+                onCheck={() => { void checkOutcome() }}
+                onDismiss={() => {
+                  // Only from `booked`. `outcome` is the one piece of state suppressing
+                  // the Confirm button, so clearing it over a question that is still
+                  // open is the replay this whole path exists to prevent. The dialog
+                  // offers no such control any more; this is here so that putting one
+                  // back cannot reach that outcome by accident.
+                  if (outcome === 'booked') { setOutcome(null); setOutcomeDetail('') }
+                }}
+              />
+            )}
+
+            {/* Suppressed while an outcome is unresolved, and that is the point of
+                keeping `outcome` as state at all. The pending confirmation is still in
+                `last` — the failed turn never replaced it — so without this the screen
+                that has just admitted it does not know whether the trip was booked would
+                sit above a one-click Confirm for the same trip. */}
+            {!outcome && last?.pending_confirmation?.awaiting_user_confirmation && (
+              <ConfirmationGate
+                pending={last.pending_confirmation}
+                busy={busy}
+                onConfirm={() => send('Yes, confirm the booking.')}
+                onCancel={() => send('Not yet — hold off on booking.')}
+              />
+            )}
+
+            {last?.booking?.confirmed && <BookingConfirmed booking={last.booking} />}
+
+            {/* The starters used to sit here. They are in the empty conversation panel
+                now — see `Conversation` for why the position is not cosmetic.
+
+                `locked` is the same rule the hidden Confirm button obeys. Suppressing
+                that button closed the one-click route to a second confirmation and left
+                the obvious one open: typing the same sentence here. `send` refuses it
+                either way, but a control that silently eats the message is its own kind
+                of lie, so the composer says why it is paused. */}
+            <Composer busy={busy} locked={unsettled} onSend={send} onStop={stop} />
+          </section>
+        </div>
+
+        <div className="col col-trip">
+          <ItineraryPanel itinerary={itinerary} />
+        </div>
+
+      </div>
+
+      {detailsOpen && (
+        <RunDetails
+          config={config}
+          session={session}
+          last={last}
+          activity={activity}
+          activityNotice={activityNotice}
+          busy={busy}
+          onKpi={() => { setDetailsOpen(false); setKpiOpen(true) }}
+          onClose={() => setDetailsOpen(false)}
+        />
+      )}
+
+      {kpiOpen && <KpiDrawer onClose={closeKpi} onRecover={recover} />}
+
+      {/* Over the app rather than instead of it. The trip on screen is still this
+          traveller's and is still readable; what has lapsed is permission to change it.
+          Dismissing closes this and nothing else — the refusal itself stays in `gate`,
+          the header stays locked, and the bar at the top says so. */}
+      {gate && gateOpen && (
+        <AuthGate
+          kind={gate}
+          detail={gateDetail}
+          auth={auth}
+          onSignIn={beginSignIn}
+          onRetry={retry}
+          onOwn={startFresh}
+          overlay
+          onDismiss={() => setGateOpen(false)}
+        />
+      )}
+    </div>
+  )
+}
+
+/**
+ * The stage label shown next to the spinner.
+ *
+ * Taken from the most recent event rather than from the last `stage` event, because a
+ * tool call is the more informative thing to report while it is happening: "Searching
+ * flights" tells a viewer more than "Planning", and it is what they are waiting for.
+ */
+function currentStage(events: ActivityEvent[]): string {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]
+    if (e.kind === 'tool') return humanise(e.name)
+    if (e.kind === 'stage') return humanise(e.name)
+  }
+  return 'Thinking'
+}
+
+/** Turn a wire-level failure into something a person can act on. */
+function describe(msg: string): string {
+  if (msg === 'timeout') return 'The turn took too long and was stopped. Nothing was booked.'
+  if (/Failed to fetch|NetworkError|network error/i.test(msg)) {
+    return 'Lost the connection to the API. Check that it is still running, then try again.'
+  }
+  return `The turn failed: ${msg}`
+}

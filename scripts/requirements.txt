@@ -1,0 +1,66 @@
+# Authoring toolchain — diagrams, deck and demo videos.
+#
+#   pip install -r scripts/requirements.txt
+#
+# Nothing here is needed to RUN either solution. Both applications install from their
+# own `pyproject.toml` and neither imports anything below. This file exists because the
+# artefacts in `architectures/`, `presentations/` and `blog/media/` are committed, and a
+# committed artefact nobody else can regenerate is a dead end the moment it needs a fix.
+#
+# Pinned to the versions the committed artefacts were actually produced with.
+
+# Frame composition for the demo videos, and image embedding in the deck.
+pillow==12.3.0
+
+# The ffmpeg binary, as a Python package. `build_demo_video.py` pipes raw RGB frames to
+# it and asks this for the executable path, so there is no system ffmpeg to install and
+# no PATH to arrange. It was imported for a long time without being declared anywhere,
+# which is exactly the failure this file exists to stop.
+imageio-ffmpeg==0.6.0
+
+# The deck. `presentations/build_deck.py` writes it; `check_deck.py` reads it back and
+# validates it against the diagram exports.
+python-pptx==1.0.2
+
+# Narration. `narrate.py` calls Azure AI Speech over REST and authenticates with
+# DefaultAzureCredential — no key, consistent with the rest of the project.
+requests==2.34.2
+azure-identity==1.25.3
+
+
+# ---------------------------------------------------------------------------------
+# Not installable from here
+# ---------------------------------------------------------------------------------
+# Three things the toolchain shells out to. Each is optional in the sense that only the
+# step needing it fails, and each is checked for rather than assumed:
+#
+#   draw.io Desktop    Renders `architectures/drawio/*.drawio` to PNG and SVG. Invoke
+#                      the executable directly; the `drawio` PATH shim does not accept
+#                      the export flags on Windows. `architectures/check_exports.py`
+#                      verifies every export is current with its source.
+#
+#   PowerPoint         Only for the optional PDF of the deck, via COM on Windows. The
+#                      `.pptx` and its `.txt` sidecar are built without it, and the
+#                      sidecar is what the contamination suites actually scan.
+#
+#   Azure AI Speech    Narration audio, and the only source of beat timing: each beat's
+#                      on-screen duration is the length of its own synthesized clip
+#                      (`build_demo_video.py:330`). Needs a Speech resource and a region;
+#                      see `narrate.py` for the two variables.
+#
+#                      There is no silent mode, and an earlier version of this note said
+#                      there was. The narrator is constructed before any frame is drawn
+#                      (`build_demo_video.py:474`), and `_required` / `_account_and_region`
+#                      in `narrate.py` exit naming the one variable that is missing — all
+#                      four of SPEECH_ACCOUNT (or FOUNDRY_PROJECT_ENDPOINT), SPEECH_REGION
+#                      (or AZURE_LOCATION), AZURE_SUBSCRIPTION_ID and AZURE_RESOURCE_GROUP.
+#                      So the build stops before encoding rather than producing a film with
+#                      invented pacing, which is the useful behaviour: timing derived from a
+#                      words-per-minute guess would not match narration added later.
+#
+# System fonts are the fourth, and this one does still degrade. `build_demo_video.py`
+# looks for Segoe UI, then Arial, then Consolas, and otherwise takes Pillow's default
+# bitmap font, which ignores the requested size. It warns once per family on stderr and
+# then renders anyway, so an unattended build on a host without these fonts produces a
+# complete film with unreadable captions. The warning is the only signal; a readable
+# render on such a host has not been demonstrated.

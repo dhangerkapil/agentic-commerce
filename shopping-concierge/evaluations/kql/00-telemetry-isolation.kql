@@ -1,0 +1,64 @@
+// Telemetry isolation — prove this solution is separable inside a shared component.
+//
+// Run this FIRST, before trusting any other query in this folder.
+//
+// Application Insights is a shared Azure resource here: the Travel Concierge, this
+// Shopping Concierge, and whatever else the subscription points at the same component
+// all land in the same tables. Every other query in this pack filters on ac.solution
+// and would silently return another workload's numbers if that dimension were absent,
+// misspelled, or reused. This query is the one that checks, by showing all three
+// isolation dimensions crossed against each other instead of filtering on them.
+//
+// The three dimensions, and why there are three:
+//
+//   1. cloud_RoleName        <- OTEL_SERVICE_NAME, via the OTel Resource.
+//                               "shopping-concierge-api" / "travel-concierge-api". Set by the
+//                               container template AND defaulted to the same value in
+//                               config.py, so a local run and a deployed one agree.
+//                               Infrastructure-level: set once at process start.
+//   2. ac.solution           <- an explicit span/event attribute set by the
+//                               application on every span and every annotation.
+//                               "shopping" / "travel". Application-level: survives a
+//                               deployment that forgot to set the service name.
+//   3. application_Version   <- OTel SERVICE_VERSION, prefixed per solution:
+//                               "ac-shopping@..." / "ac-travel@...". Build-level:
+//                               distinguishes two versions of the SAME solution, which
+//                               is what the optimization loop needs.
+//
+// A single dimension would be enough on a good day. Three exist because each fails
+// differently: a role name is reusable by anyone, an application attribute is absent if
+// instrumentation did not initialise, and a version prefix is the only one that can
+// tell yesterday's build from today's. Crossed, a disagreement is visible. ANDed
+// together in a filter, a disagreement is an empty result set that looks like "no
+// traffic" — which is why this query deliberately does not AND them.
+//
+// DO NOT FILTER THE ROLE NAME WITH A PREFIX MATCH. At least one workload in this
+// component exports under a role name that is a strict prefix of another's, so
+// `cloud_RoleName startswith "..."` quietly sweeps in records from a workload that
+// merely shares a naming stem — and the result looks like ordinary traffic rather than
+// like a broken filter. ac.solution is an exact match on a value this application sets
+// itself, which is why it is the dimension every other query in this pack filters on.
+//
+// WHAT GOOD LOOKS LIKE: every row for this solution shows the same role name, the same
+// ac.solution value, and a version starting "ac-shopping@". Rows for other solutions
+// appear as separate groups. If one solution's name shows up under two role names, or
+// two solutions share one, isolation is broken and the KPI numbers downstream are
+// mixing workloads.
+
+let Window = 7d;
+union
+    (dependencies | where timestamp > ago(Window) | project timestamp, cloud_RoleName, application_Version, customDimensions, Table = "dependencies"),
+    (customEvents | where timestamp > ago(Window) | project timestamp, cloud_RoleName, application_Version, customDimensions, Table = "customEvents"),
+    (requests    | where timestamp > ago(Window) | project timestamp, cloud_RoleName, application_Version, customDimensions, Table = "requests")
+| extend Solution = tostring(customDimensions["ac.solution"])
+| where isnotempty(Solution) or cloud_RoleName has "concierge"
+| summarize
+    Records      = count(),
+    FirstSeen    = min(timestamp),
+    LastSeen     = max(timestamp),
+    Tables       = make_set(Table)
+  by
+    RoleName        = cloud_RoleName,
+    Solution,
+    VersionPrefix   = tostring(split(application_Version, "@")[0])
+| order by Solution asc, RoleName asc, VersionPrefix asc

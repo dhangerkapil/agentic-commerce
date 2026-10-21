@@ -1,0 +1,57 @@
+# Travel Concierge — the Foundry-hosted agent image.
+#
+# Built and deployed by `azd deploy` from the `travel-agent` service in azure.yaml,
+# which registers the result as a new immutable version of `travel-concierge-agent`
+# and routes Responses-protocol traffic to it.
+#
+# The API image is `Dockerfile`. See the header there for why the two are separate
+# files rather than two targets of one file.
+#
+# ## What is deliberately absent
+#
+# No node stage and no web/dist. This process speaks the Responses protocol to the
+# platform; it has no browser on the other end, and a React bundle in the image would
+# be an attack surface and a pull latency with no user.
+#
+# No AC_API_HOST or AC_API_PORT, and no PORT. The platform sets PORT for hosted
+# containers, and pinning it here is how a container passes its own health check and
+# still receives no traffic.
+#
+# No APPLICATIONINSIGHTS_CONNECTION_STRING, here or in azure.yaml. The platform injects
+# it; declaring it is rejected at deploy time. `host.py::_assert_not_reserved` logs the
+# runtime half of that message and `scripts/check_name_collisions.py` catches the
+# azure.yaml half before a deploy is attempted.
+
+FROM python:3.12-slim AS base
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+
+# pyproject first so that editing a tool does not reinstall azure-identity.
+COPY pyproject.toml README.md ./
+COPY src/ ./src/
+
+# Editable, matching the API image. This process does not serve the SPA so the path
+# relationship that forces `-e` there does not bind here — but an agent whose package
+# resolves from a different location than the API's would make a traceback from one
+# image misleading when read against the other, and the install is no more expensive.
+RUN pip install -e .
+
+RUN useradd --create-home --uid 10001 app && chown -R app:app /app
+USER app
+
+# The only path the application writes. Redirected because the filesystem above is
+# owned by root and the process is not.
+ENV AC_TELEMETRY_DIR=/tmp/ac-telemetry
+
+# Documentation for a human, not a binding — `host.py` reads PORT, then AC_HOST_PORT.
+EXPOSE 8088
+
+# Must stay equal to `startupCommand` in azure.yaml: `azd ai agent run` uses that value
+# locally while the container uses this one, and a drift between them is a bug that
+# only appears in the environment you did not test in.
+CMD ["travel-host"]

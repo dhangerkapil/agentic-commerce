@@ -1,0 +1,63 @@
+// Every failing judgement, newest first, with enough context to open the trace.
+//
+// This is the working queue, not a metric. One row per thumbs-down (or a rating below
+// its threshold), carrying the trace and span ids so the Foundry portal's trace detail
+// page is one click away, plus the prompt variant and execution mode so a run of
+// failures can be attributed to a build rather than investigated one at a time.
+//
+// Source: "Annotate traces with human feedback" on Microsoft Learn ("Find traces with
+// negative feedback"), with the same two corrections as 01 and 02, and generalised from
+// `Score == 0.0` to a threshold comparison.
+//
+// Why the threshold rather than a literal zero: the Learn sample hard-codes 0.0, which
+// is correct for thumbs but silently drops every failing five-point rating, since the
+// lowest possible score there is 1.0 and the failing range is 1.0-2.0. Reading the
+// threshold out of internal_properties makes one query cover both scales and keeps
+// working if a scale is ever retuned.
+//
+// Explanations are free text typed by a person into a browser. They are sanitised on
+// the way in (see feedback._clean_comment), which is why some rows read
+// "[removed: instruction-like content]" — that is the sanitiser working, not a data
+// error, and it means this column is safe to render in a dashboard.
+
+let Window = 30d;
+let Solution = "shopping";
+customEvents
+| where timestamp > ago(Window)
+| where name == "gen_ai.evaluation.result"
+| where tostring(customDimensions["ac.solution"]) == Solution
+| extend
+    EvalName    = tostring(customDimensions["gen_ai.evaluation.name"]),
+    Score       = todouble(customDimensions["gen_ai.evaluation.score.value"]),
+    Label       = tostring(customDimensions["gen_ai.evaluation.score.label"]),
+    Source      = tostring(customDimensions["microsoft.gen_ai.human_evaluation.source"]),
+    ActorType   = tostring(customDimensions["microsoft.gen_ai.evaluation.actor.type"]),
+    Explanation = tostring(customDimensions["gen_ai.evaluation.explanation"]),
+    Session     = tostring(customDimensions["gen_ai.conversation.id"]),
+    AgentName   = tostring(customDimensions["gen_ai.agent.name"]),
+    Variant     = tostring(customDimensions["microsoft.gen_ai.evaluation.tags.prompt_variant"]),
+    Mode        = tostring(customDimensions["microsoft.gen_ai.evaluation.tags.execution_mode"]),
+    Internal    = parse_json(tostring(customDimensions["internal_properties"])),
+    TraceId     = operation_Id,
+    SpanId      = operation_ParentId
+| extend
+    EvalType    = tostring(Internal["gen_ai.evaluation.type"]),
+    Threshold   = todouble(Internal["gen_ai.evaluation.threshold"]),
+    MaxScore    = todouble(Internal["gen_ai.evaluation.max_value"]),
+    AgentVer    = tostring(Internal["gen_ai.agent.version"])
+| where Score < Threshold
+| project
+    timestamp,
+    EvalName,
+    ScoreOutOf = strcat(tostring(Score), " / ", tostring(MaxScore)),
+    Label,
+    Judge      = iff(ActorType == "automated", "automated", Source),
+    Explanation,
+    TraceId,
+    SpanId,
+    Session,
+    Variant,
+    Mode,
+    AgentName,
+    AgentVer
+| order by timestamp desc

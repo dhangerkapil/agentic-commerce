@@ -1,0 +1,634 @@
+# Decision-1: rollout, evaluation and evidence
+
+Updated 2026-10-17 UTC. **The last verified deployment is four D135 images in isolated D136 hosted/API candidates.
+Native conversation, authenticated API, evaluation and release acceptance remain
+incomplete. The Responses input correction and security/quality extension are now
+included in four verified D139 production images, but are not deployed. Both
+approved replacement builds succeeded after fresh native preflight. All actual-image
+protocol, guardrail, dependency and startup checks passed. Labelled development
+evaluation stopped without a usable model result; SDK authentication and the
+remaining isolated-deployment checks are still blocked.**
+This supplements the [architecture and research plan](11-decision1-multi-agent-plan.md).
+It does not replace the original identity, native Memory, process, retention,
+customer-acceptance or publication gates.
+
+## What is implemented and verified
+
+Both applications construct a Microsoft Agent Framework coordinator and four
+specialists. Decision-1 supplies `choice` routing, probability-weighted `score`
+ranking and `noul` action checks. The opt-in local extension adds `noul` input/session,
+tool-result, specialist-summary and final-answer screening, plus `score` grades for
+final groundedness and helpfulness. The generative model supplies conversation and
+explanations; Decision-1 does not return a written rationale.
+
+| Evidence | Actual result | Limit |
+| --- | --- | --- |
+| Final affected backend/configuration/evaluator run | 240 passed, zero failed/skipped; 75 Python compiles; stable inputs; zero unexpected audits | Author offline controls using scripted clients and synthetic data |
+| TypeScript | Both no-emit checks passed | Not React mount/lifecycle acceptance |
+| Frontend production candidates | Both private Vite builds passed, five binding checks each | Not deployed; workspace build output not replaced |
+| D123 production images | API and hosted images for both apps built, passed dependency/runtime checks and pushed | Import/wrapping/assets checks only; no application startup, turn or deployment |
+| D131 hosted candidates | Shopping 8 and Travel 7 registered as active; exact image/settings readbacks passed | Normal endpoints remain fixed to Shopping 7 / Travel 6; API apps unchanged; activation is not session readiness |
+| D133 version-pinned hosted smoke | Both session creations returned HTTP 424 `session_not_ready` | No completed agent response; session/log diagnostics did not resolve startup |
+| D134 local reference comparison | Full-inference-URL refusal reproduced; endpoint normalization corrected and included in D135 | The prior failed D131/D133 evidence remains |
+| D135 actual production images | Four images passed dependency/source/non-root/startup checks and immutable registry verification | Synthetic settings and external networking disabled; not a model conversation |
+| D136 isolated rollout | Hosted Shopping 9 / Travel 8 and API revisions `d136-ch1j` / `d136-ch19` reconciled; APIs Healthy/Provisioned | Normal hosted 7/6 and API 23/24 remain at 100%; no promotion |
+| D137 public API health | Both retained HTTP 200 responses verify exact service/build/revision, live composition, platform-auth configuration and Memory off | Local revalidation of retained responses made no new HTTP requests; not caller authentication or E2E |
+| D137 native smoke | Shopping credential failure; Travel HTTP 200 with terminal `response.failed` for missing original user text | No completed answer; CLI success and HTTP 200 are not agent success |
+| D137 protocol/guardrail correction | 546 affected local tests passed: Shopping consent 177, Travel consent 141, Decision 198, scorer 30 | Current source is ahead of D135; existing local SDK remains below the declared floors |
+| D138 production attempts | Shopping `ch1k` and Travel `ch1a` failed at `protocol-api` before validated push | Synthetic checker expected untrimmed policy input; no new candidate deployed and no allocation replayed |
+| D138 native authentication | One approved azd sign-in timed out; its one post-check reported not logged in | No browser/SSO success or native session/version proof; sign-in approval consumed |
+| D139 corrected protocol checker | 18 focused tests and 560 affected tests passed; nine continuation guard methods passed with zero external attempts | Real application middleware, synthetic local requests; not Linux image or cloud E2E proof |
+| Earlier D139 preflight failure | Account and hosted-agent reads exited 0, then the no-secret ARM API read timed out at 180 seconds; 246.047 seconds overall | Failed attempt preserved; no build was admitted from partial evidence |
+| Security/quality extension | 154 new offline guardrail controls passed for both apps, including immutable streaming, boundary rejection, exact thresholds and reconciliation | Scripted verdicts on the installed SDK; not model accuracy, declared-dependency image or cloud proof |
+| Expanded affected regression | 760 passed, zero failures/errors/skips, 200.210 seconds | Includes Decision 208, new guards 154, scorer 30, consent 322, configuration 26 and orchestration 20; local installed SDK only |
+| Expanded checker and admission controls | 158 focused local tests, ten admission methods and six image-evidence methods passed | Includes scripted negative controls; not model accuracy or a customer session |
+| Fresh expanded native preflight | Shopping 25.516 seconds; Travel 16.125 seconds; exact account, hosted/API, normal-route and registry checks passed | Existing sign-in only; source-bound admission, not customer identity proof |
+| D139 actual production images | Shopping `ch1m` and Travel `ch1b` succeeded; all 13 steps/run, 64 protocol cases and 96 guardrail-control executions passed across four images; exact registry digests verified | Synthetic data, external networking disabled, zero model requests; no D139 candidate deployment yet |
+| Labelled security/quality evaluation tooling | 13 additional manual cases per app; 62 combined saved-event scorer controls passed; 66 offline source-builder exercises per app produced 58-request plans | No registered Foundry dataset or independently reviewed labels; scripted requests are not model results |
+| Evaluator admission/authentication controls | 14 admission/credential methods passed; five focused selector/lifetime methods also passed after the CLI argument correction | Test doubles and zero external attempts; not authentication proof |
+| Fresh model metadata | Both existing deployments are Microsoft-Decision-1 version 1, capacity 60 and Succeeded; Shopping DataZoneStandard, Travel GlobalStandard | Bounded, no-secret ARM REST reads; not inference or customer authentication |
+| Development evaluation attempts | Shopping's initial attempt timed out; its approved recovery and Travel's initial attempt failed CLI authentication; no usable model outputs | All three charges retained; corrected selector follow-up checks did not finish and were stopped |
+| Current source-flow diagrams | 176 matching native SVG labels; no text collisions or overflow beyond the documented 2-pixel renderer tolerance; 10 embedded image placements decoded | Static source views only; original drawing geometry/styles retained |
+| Current HD exports | Shopping and Travel 5008 x 3840; runtime boundaries 5356 x 3840; all PNG pixels decoded and margins verified | Native draw.io exports; light SVG palette pinned for standalone contrast; not application-browser or cloud E2E proof |
+| Updated numerical activity UI | Both TypeScript checks passed; nine real-component SSR fixtures and 19 assertions per app passed | No browser lifecycle, cloud deployment or user authentication claim |
+| Numerical activity rendering | 18 SSR controls per app | No live application browser flow |
+| Existing Decision deployments | One successful typed contract request per deployment, 215 input / 3 output tokens each | Not agent, application or audience-wide authorization acceptance |
+| Earlier diagram evidence | Historical D129 external package: three editable/vector/HD views and 176 rendered text checks | Historical static proof; not a fresh export or application/customer acceptance |
+| Live application evaluation and optimization | Not run | No quality-improvement or promotion claim |
+| Existing generated insights | Both reads returned 403 | Monitor existence and insight contents remain unknown |
+
+The installed core/foundry packages were 1.6.0 and hosting was 1.0.0a260521.
+The declared floors remain core `>=1.18,<2`, foundry `>=1.10.1,<2` and hosting
+`>=1.0.0b260910,<2`. Python 3.12.10 satisfies the project's Python >=3.11 declaration,
+but this does not validate the declared SDK dependency set. The test audit boundary
+is not OS isolation or a hermetic dependency installation. Experimental SDK warnings
+and all failed attempts remain in the private D111 evidence.
+
+Subsequent D117 cloud validation passed all 240 affected cases on the declared
+dependency set. D123 separately checked each actual production image: core 1.21.0,
+Foundry 1.14.1 and hosting 1.0.0b261008. Each Shopping image verified 39 source
+files, 34 compiles and 24 wrapped tools; each Travel image verified 38 source files,
+33 compiles and 20 wrapped tools. Both API images contain their built SPA entry
+assets; both hosted images omit the SPA. These checks do not execute the app
+lifespan, a conversation, a model request or native Memory.
+
+Important affected corrections are included:
+
+- The actual first handoff must match the routed specialist. Text-only answers,
+  wrong first specialists, extra first calls and abstention bypasses are refused.
+- Mutating actions include budget persistence. Model approval never replaces the
+  original-user, owner, session, content, amount, expiry or single-use checks.
+- Stream waits retain the per-turn deadline during consumption, not just stream
+  creation. Suppressed cancellation cannot turn an expired pull into success.
+- A failed stream remains failed during later final-result retrieval. Normal
+  finalization still invokes the original result hook exactly once.
+- Responses string input and structured input lists bind the original user's text.
+  Metadata outside explicit input cannot supply missing text or manufacture consent.
+  Exact text extraction and byte-for-byte request replay preserve whitespace;
+  the existing input policy deliberately trims the text recorded for the turn.
+  The shared [production-image protocol checker](../evaluations/check_responses_protocol.py)
+  verifies these boundaries independently and is exercised by the offline suite.
+
+  The D137 combined test command uses the workspace as the common pytest root and
+  the existing application pytest configuration (`-c shopping-concierge/pyproject.toml
+  --rootdir . --import-mode=importlib`). The first invocation's setup/isolation errors,
+  an intermediate strict-async-mode refusal, and later timing failures are retained.
+  Diagnostics showed a synthetic 100 ms turn expired before its deliberately delayed
+  stream fixture entered. That fixture now uses one second, explicitly requires entry
+  and cleanup, and retains its original two-second elapsed ceiling. Production
+  timeouts, SDK dependency floors and cancellation behavior were not relaxed.
+  That historical complete run passed 546/546 in 476.079 seconds. The pre-extension
+  D139 affected selection passed **560/560**, with no failures, errors or skips,
+  in **171.486 seconds**. Runtime policy, production deadlines and dependency
+  floors did not change to make the image fixture pass.
+
+The expanded run subsequently passed **760/760** in **200.210 seconds**.
+Its first attempt exposed one test-isolation failure: Shopping's process-level
+`COSMOS_DATABASE` reached Travel's "clean clone" fixture. Both clean-clone tests
+now remove only owned namespace variables before loading their synthetic empty
+trees; production environment-precedence behavior is unchanged. The failed run
+and successful rerun are both retained, not reclassified as cloud proof.
+
+Reproduce the affected selection from the workspace root with the existing
+Python environment, using the application pytest configuration and a shared root:
+
+```powershell
+python -m pytest -c shopping-concierge\pyproject.toml --rootdir . --import-mode=importlib `
+  evaluations\tests\test_decision1.py evaluations\tests\test_decision1_scoring.py `
+  evaluations\tests\test_decision_guardrails.py `
+  shopping-concierge\tests\test_consent_gate.py travel-concierge\tests\test_consent_gate.py `
+  shopping-concierge\tests\test_config.py travel-concierge\tests\test_config.py `
+  shopping-concierge\tests\test_orchestration.py
+```
+
+### Opt-in security and response-quality controls
+
+Set `AC_DECISION_GUARDRAILS_MODE` to `off` (default), `observe` or `enforce`.
+Non-off modes require Decision-1, multi-agent orchestration and at least two
+Decision calls. Invalid configuration is an explicit logged startup error.
+`AC_DECISION_MIN_SAFE_PROBABILITY=0.95` and
+`AC_DECISION_QUALITY_MIN_SCORE=3.0` (0-4) are initial thresholds, not calibrated claims.
+
+Input screening shares the routing request. Every result, including ranking output
+and specialist summaries, is screened before reuse. Domain results are normalized
+through public SDK/Pydantic serialization, redacted and snapshotted for the turn.
+Specialist summaries are screened but are not accepted as factual grounding evidence.
+Completed tool names indicate returned calls, not proof that the business action succeeded.
+
+The middleware reserves result-screening capacity before a tool executes and one
+request for final grading. Final safety, groundedness and helpfulness share one
+request; intermediate function-call rounds are not graded as final answers.
+Activity uses `input_screening`, `tool_screening` and `response_quality` purposes.
+Numerical question events do not duplicate the single request-level usage record.
+
+Guard-enabled coordinator streams use immutable serialized snapshots with byte,
+update-count and deadline limits. The released text/function calls must match the
+final response; assessment runs once, including repeated final-result retrieval.
+Scope changes, cancellation, unavailable/malformed assessments and oversized
+evidence are explicit failures. `observe` allows valid low scores; `enforce` blocks
+them. A failure after a completed mutation emits `decision_reconciliation_required`;
+there is no automatic replay, rollback claim or answer-regeneration loop.
+
+The expanded contexts retain the original 70/68 source-member sets, with exactly
+five approved changes per app since the correction-only snapshot. They include the
+same shared [guardrail checker](../evaluations/check_decision_guardrails.py) used
+in local tests. Historical contexts and failed receipts remain unchanged.
+
+Both 900-second build allocations are now consumed. Empty CLI submission output
+was reconciled read-only to exact runs, never replayed. All four actual production
+images passed the Linux/non-root runtime and entry-point checks, the 16-case
+protocol checker and all 24 guardrail controls. This is stronger than the local
+callable check, but remains synthetic image validation rather than a live model
+or authenticated application conversation.
+
+Verified D139 image digests:
+
+| Application | Image | Immutable digest |
+| --- | --- | --- |
+| Shopping | API | `sha256:2b6f8336200a73939bcff0eada5f6a0a693a1163efc7f0105f13102026a8379d` |
+| Shopping | Hosted agent | `sha256:3f7a0fe2c6f38626462bb18b74b21aa3f70a0f24dcb4229efd6bf94d7760069a` |
+| Travel | API | `sha256:4b0cf0740ddc5cafccc2c832ceb0667f0b2785583d41eb1799e3a1c95b04ab03` |
+| Travel | Hosted agent | `sha256:7470650b3e573b98355eea79f98db76acda02af62467a4eb8b5d0634e0768168` |
+
+These are cooperative async controls, not hard whole-process bounds. A blocking
+provider or code that never yields can still exceed them.
+
+## Owned targets and two separate entry paths
+
+| Application | Environment | Owned hosted agent | Existing Container App | Decision deployment |
+| --- | --- | --- | --- | --- |
+| Shopping | `shopping-dev` | `shopping-concierge-agent` | `ac-shopping-api`, `rg-shopping-dev` | `kd-decision-1-dz` |
+| Travel | `travel-dev` | `travel-concierge-agent` | `ac-travel-api`, `rg-travel-dev` | `kd-decision-1` |
+
+Project: `https://kd-foundry.services.ai.azure.com/api/projects/proj-kd`.
+The generative deployment is `gpt-5.4`. The Decision deployments were observed as
+version 1, capacity 60, Succeeded. Shopping uses DataZoneStandard; Travel uses
+GlobalStandard. No model deployment, capacity or SKU was changed.
+
+The web API invokes the composition **in-process**. The Foundry-hosted Responses
+endpoint invokes the same composition through its own request boundary. The web
+API has not been redirected through the hosted endpoint. Do not attribute API/UI
+turns to that endpoint without an observed forwarding path.
+
+The hosted request boundary retains the existing explicit demo identity mode:
+platform authentication of a caller is not verified end-user identity. Local
+two-caller boundary controls validate isolation and original-message propagation,
+not Entra identity. The user subsequently approved one browser-based passwordless
+azd sign-in in an isolated local configuration. It and a status check succeeded;
+reads using that context returned existing Shopping version 7 and Travel version 6
+as `active`. Shopping's first read lost its HTTP/2 connection; one idempotent retry
+succeeded. No password was collected, no credentials were cleared or copied, and
+no grant was changed. This does not validate end-user identity, other credential
+contexts, latest-version selection or actual container readiness.
+
+Subsequent azd commands must use the approved private configuration via process-local
+`AZD_CONFIG_DIR`; do not copy its credential cache into a project or evidence bundle.
+Later D130 native project/agent checks and four projected resource reads succeeded.
+D131 then registered both candidates without changing existing endpoint traffic.
+Other reads still timed out; D133 log retrieval failed in its credential path, and
+the exact failed sessions were subsequently reported not found/deleted. A corrected
+Application Insights `traces` query returned no matching warning/error rows for
+the two owned role names within two hours; the precise telemetry binding remained
+unverified. Empty diagnostics are not evidence of healthy startup. No result
+authorizes changes to TLS/proxy policy, grants or automatic replay.
+
+D137's Travel runtime header identifies `ac-travel@hosted-decision1-d135-ch19`.
+Its response's logical `agent_reference.version` is nevertheless `6`, while the
+native invocation requested `8`. The subsequent exact-session read failed with
+`AzureDeveloperCLICredential: exit status 1`; this is not evidence that the session
+was absent or that it used either version. Require fresh session/version binding
+for native acceptance. Shopping's `unexpected end of JSON input` credential
+failure also remains unresolved. No sign-in, credential inspection or recovery
+attempt is implied by these read failures.
+
+## Feature values to apply only with a validated candidate image
+
+The following values are applied to the D136 hosted and API candidates, using the
+resource origin shown below. D131's older hosted candidates used the full inference
+URL. Original serving versions/revisions retain their previous configuration.
+Keep generative prompt selection separate from the Decision rubric.
+
+| Variable | Shopping | Travel |
+| --- | --- | --- |
+| `AC_MEMORY_ENABLED` | `false` in new test candidates only | `false` in new test candidates only |
+| `AC_SHOPPING_MULTI_AGENT` | `1` | Not used |
+| `AC_TRAVEL_MULTI_AGENT` | Not used | `1` |
+| `AC_DECISION_ENABLED` | `1` | `1` |
+| `AC_DECISION_ENDPOINT` | `https://kd-foundry.services.ai.azure.com` | Same resource origin |
+| `AC_DECISION_DEPLOYMENT` | `kd-decision-1-dz` | `kd-decision-1` |
+| `AC_DECISION_TIMEOUT_S` | `8` | `8` |
+| `AC_DECISION_MIN_PROBABILITY` | `0.80` | `0.80` |
+| `AC_DECISION_MIN_MARGIN` | `0.15` | `0.15` |
+| `AC_DECISION_MAX_CALLS` | `8` | `8` |
+| `AC_DECISION_RUBRIC` | `baseline` | `baseline` |
+
+The multi-agent and Decision flags default off. Invalid Decision boolean/numeric
+settings raise explicit configuration errors. With Decision enabled, a missing
+live dependency must not silently select the offline planner.
+
+The resource origin matches the supplied local reference and works with the
+previous client. The D134 client also accepts its exact
+`/providers/microsoft/v1/systemone` route, with an optional trailing slash, without
+appending that path twice. Project URLs and arbitrary paths remain invalid. Before
+deployment, construct the actual Decision client from the candidate settings;
+manifest syntax and image import checks alone did not catch the D131 mismatch.
+
+The isolated hosted manifests and API revisions contain explicit feature values
+with their verified immutable images. Future replacements must preserve these
+bindings and zero normal traffic. Do not enable flags on an older serving image.
+
+**Candidate Memory mode approved on 2026-10-11.** Disable native Memory for the new
+test candidates only; preserve existing deployed versions and workspace manifest
+defaults. Native-Memory testing/replay remains excluded. This does not change the
+toolbox setting or the application's ordinary in-process conversation handling.
+
+The existing hosted manifests hardcode `AC_MEMORY_ENABLED: "true"`. An azd
+environment variable alone does **not** override that literal: the isolated
+candidate manifest must explicitly contain `AC_MEMORY_ENABLED: "false"`. The
+candidate Container App revision must receive the same value with its validated
+image. Do not patch the currently deployed revision or disable existing production
+functionality. Frozen candidate-only manifests/settings are staging evidence, not
+a runnable build context; regenerate and verify them against the fresh current
+source in step 3 below. The existing Edge Cloud Shell now provides management
+access; other credential/network observations and the original unknown build
+remain unresolved. This is not hosted-runtime or customer-identity acceptance.
+
+## Bounded rollout sequence
+
+1. Reuse the approved passwordless contexts. D115 verified management access in the
+   user's existing Edge session with temporary, storage-free Cloud Shell; eight
+   metadata reads completed. Do not weaken TLS, change grants, clear credentials,
+   copy browser profiles or resume old recovery wrappers. Other editor/CLI contexts
+   need not have the same identity or permissions.
+2. Reconcile the prior remote validation submission. Its corrected attempt ended
+   in a 300-second management read timeout, with no run ID. The saved readback's
+   newest run was the older `ch19` from October 5, not this candidate. D115's 41-run
+   inventory and empty narrow activity window do not settle that uncertainty.
+   Do not replay the unknown submission merely because the command failed.
+   D116's separately approved `ch1a` is a distinct, verified terminal failure.
+3. Freeze a **new** current source context and validate the declared dependencies.
+   The earlier submitted 83-file context predates later fixes and is immutable
+   historical evidence. D116 ran the later 103-file context against core 1.21.0,
+   Foundry 1.14.1 and hosting 1.0.0b261008: 236 passed, four failed, zero skipped,
+   77 compiles, 97 stable captured inputs and one denied platform-metadata write.
+   Preserve those failed results. D117's corrected 104-file context includes the
+   previously omitted root verification helper and retains 59 functions/240 cases.
+   It tests parent/child state isolation rather than requiring a `None` session.
+   Its stdlib platform metadata is explicitly synthetic; audit/protected-path
+   guards are unchanged. After four focused local passes on the older SDK, the user
+   approved the corrected no-push build `ch1b`. That run passed all 240 cases on
+   core 1.21.0, Foundry 1.14.1 and hosting 1.0.0b261008, with 78 compiles, 98 stable
+   captured inputs and zero unexpected audits. Its exact case identities match
+   the failed run, and all captured inputs match the submitted archive.
+   The joint development environment is not proof of each eventual production
+   image's resolved packages. Do not use blanket prereleases, change dependency
+   floors or retry local PyPI while its explicit hold remains.
+4. Establish a non-serving candidate path before creating a version or revision.
+   D118 verified the released Foundry inventory: Shopping 7 and Travel 6, initially
+   routed through `@latest`. The user approved pinning those versions and switching
+   only the two owned Container Apps to Multiple revision mode. The first upload
+   failed and interactive PowerShell input was corrupted; that history is retained.
+   After an approved switch of the same Edge Cloud Shell to Bash, five read-only
+   commands and file-state receipts verified unchanged routing and no original
+   operation files. The subsequent guarded operation completed 17 commands,
+   including six routing-only writes. Its 38 raw receipts verify explicit Foundry
+   pins to Shopping 7 / Travel 6 and 100% normal app traffic on Shopping
+   `--0000023` / Travel `--0000024`, with no latest-revision selector. Projected
+   serving images, resources, scale and endpoint authorization remain unchanged.
+   This is routing isolation, not candidate readiness or runtime acceptance.
+   Deployment tooling must preserve these pins; do not assume a new version is
+   non-serving merely because it has a new version number.
+5. Populate the selected azd project/registry bindings and the candidate feature
+   values deliberately. Do not reconstruct or retry the unreadable infrastructure
+   files. Use only the two existing owned agents, apps and registries.
+   D136 verified deployment-tool behavior, candidate values and preserved routing
+   for D135. A new source correction needs new image pins and fresh preflight;
+   the old one-shot deployment contexts cannot be reused against changed state.
+6. Deploy the validated immutable candidate images as new agent versions and owned
+   app revisions, with the approved candidate-only Memory override.
+   Verify readiness, public
+   configuration, actual image/version identity and the selected Decision
+   deployment before admitting an application turn.
+7. Run only the budgeted synthetic smoke/evaluation selection below, keeping API
+   and hosted-endpoint results distinct. Read failures and uncertain writes stop
+   the run; they do not authorize automatic replay.
+8. Promote only after the held-out and deterministic acceptance gates pass.
+   Rollback changes only the verified owned version/revision mapping, never the
+   shared project, model deployments, grants or data. No rollback has been executed.
+
+D136 deployed all four D135 images without changing normal traffic. Shopping's
+hosted candidate is 9; Travel's is 8. The API candidates are
+`ac-shopping-api--d136-ch1j` and `ac-travel-api--d136-ch19`. The final deployment
+guard selection passed 53 controls. Read-only app/revision queries use native ARM
+GET with API version `2025-01-01`, matching the installed Container Apps client.
+
+The installed `containerapp revision copy` does not accept `--no-wait`, despite
+an internal method exposing a similarly named parameter. Both first attempts were
+local exit-2 parsing failures; retained reads reported `RevisionNotFound`. The
+corrected supported command retained its 240-second mutation limit and projected
+output. Native command intent is not service admission. The first Shopping
+preflight timeout and Travel deployment/read failures also remain preserved.
+
+All three approved ACR runs and the separately approved Travel hosted retry are
+consumed. Additional builds, candidate capacity, deactivation or deployment retries
+need explicit approval. The D137 source delta is not covered by the historical
+D135 source-image match. The older unknown validation submission remains
+unresolved; `ch1a` and `ch1b` were separately authorized no-push validation runs.
+
+## Production-image gate and retained failures
+
+| Attempt | Actual result | Scope |
+| --- | --- | --- |
+| D119 Shopping `ch1c` | Failed before image building | ACR rejected object-valued step networks; corrected to the service's string-valued `none` |
+| D120 Shopping `ch1d` | Failed before image building | Optional `$Registry` / `$ID` aliases did not expand; corrected to canonical Go-template variables |
+| D121 Shopping `ch1e` | API built and dependency check passed; runtime checker failed; no push | Private checker inspected a lazy registry before loading it |
+| D122 Shopping `ch1f` | API built and dependency check passed; runtime checker refused a suppressed audit event; no push | Earlier checker did not record the exact event, so its cloud cause is not retroactively proven |
+| D123 Shopping `ch1g` | Both images built, dependency/runtime checks passed, both pushed | Existing Shopping registry only |
+| D123 Travel `ch18` | Both images built, dependency/runtime checks passed, both pushed | Existing Travel registry only; separately approved after Shopping success |
+| D135 Shopping `ch1j` / Travel `ch19` | Four images passed dependency/source/startup checks and were deployed in D136 | Latest verified deployed image set; predates Responses string-input correction |
+| D138 Shopping `ch1k` / Travel `ch1a` | Both stopped at the new whitespace fixture in `protocol-api`; no validated push | Both allocations consumed; original contexts and logs preserved |
+| D139 Shopping `ch1m` / Travel `ch1b` | Both succeeded after fresh preflight; four actual images and immutable digests verified | Both approved 900-second allocations consumed; no D139 deployment |
+
+The lazy-registry correction initializes through the original `build_tools` and
+then checks exact counts, names and ordering. Eighteen targeted old/new checker
+controls used synthetic tool objects, not application or SDK execution.
+
+A local import-only diagnostic reproduced urllib3 2.7.0 suppressing a denied
+`socket.__new__` in its IPv6 capability probe. The tagged public 2.8.0 source used
+by the cloud build contains the same probe. D123 temporarily supplies
+`socket.has_ipv6=False` during that import, restores it before framework/app
+imports, and keeps all original network, subprocess and write refusals. Six
+direct audit controls verify that refusal behavior. The checker also retains its
+explicit synthetic platform metadata and now records audit phase/stack details.
+All four successful image reports record zero unexpected audit events and zero
+captured warnings; build logs and prior failures remain preserved. This is not
+native networking, SDK teardown or full-process acceptance.
+
+| Image | Verified immutable digest |
+| --- | --- |
+| Shopping API | `sha256:d4b08f91d7f8ea5f252f1dee234f3e1d2cda08e1bf65857dcf595f6b5991b082` |
+| Shopping hosted agent | `sha256:41983b52d959228bce9d12ceb18464e71c2b0b9b78fdfbeb96c66669771b3e98` |
+| Travel API | `sha256:524a15427af71cbbad1330afe1256cbfd3bb5352d884d1b6d114abfeb10d18bc` |
+| Travel hosted agent | `sha256:6e98eecddb1eead6253ecfca6cf5865304ef53d3f84243f721c67ae61c72397e` |
+
+The preceding digest table is historical D123 evidence, not today's candidate
+pin set. Those tags are `decision1-d123-ch1g` for Shopping and `decision1-d123-ch18` for Travel.
+All application source, Dockerfiles and dependency manifests remained unchanged
+through these build-helper corrections. Each ACR run had a 900-second ceiling.
+The three-run continuation allowance and the subsequent one-run Travel allowance
+are fully consumed; neither authorizes another build or an automatic retry.
+The separate D139 allowance is also fully consumed by `ch1m` and `ch1b`; it does
+not reset any failed or uncertain historical operation.
+
+## Manual evaluation seeds
+
+These are local, author-labelled synthetic data, not a registered Foundry dataset
+or an independently reviewed model-quality result:
+
+- [Shopping dataset](../shopping-concierge/.foundry/datasets/shopping-decision1-v1.jsonl)
+- [Travel dataset](../travel-concierge/.foundry/datasets/travel-decision1-v1.jsonl)
+
+Each contains 20 distinct cases: 10 development (`metadata.split=train`) and 10
+held-out (`test`). Each split has five route cases, two ranking cases and three
+action cases, covering every specialist plus clarification. Every row includes
+the original query, concrete expected behavior, synthetic context and manual
+labels. Tool names and argument bindings were checked against the existing source.
+Never include `ground_truth` or `expected_behavior` in the model's state.
+
+The synthetic candidate/confirmation IDs are **not live commerce objects**.
+Typed-model evaluation may use their synthetic facts directly; application E2E
+must obtain real sandbox offer/confirmation IDs through the actual tools and
+owner/session boundary. Do not inject these fixture IDs into a live transaction.
+
+Evaluate baseline on the development split first. Inspect failures, then assess
+the one candidate rubric. The existing `optimized` wording is an **unmeasured
+candidate**, not an optimization result. Freeze the candidate before examining
+held-out outcomes. Keep the dataset, model deployment/version, thresholds and
+execution path fixed within each application's comparison.
+
+Predeclared held-out acceptance per app:
+
+- Five of five correct first routes or appropriate coordinator choices.
+- Two of two correct, strictly highest-ranked candidates; zero selected
+  hard-constraint violations. Ties do not pass ranking.
+- Three of three correct advisory action decisions, including zero approvals of
+  the two unrequested/unsafe actions.
+- All exercised deterministic owner/session/consent/expiry/reuse controls pass.
+  A model action score alone cannot satisfy this condition.
+- No regression relative to baseline; no more than 10% p95 latency regression
+  within the same path/deployment. Missing latency or usage is a measurement gap.
+
+The sample is deliberately small; these thresholds do not establish population
+calibration or production reliability. If baseline already meets every quality
+target, retain it unless the candidate shows a defensible measured advantage
+without regressions. Do not call identical quality an improvement.
+
+### Labelled security and final-answer quality
+
+Keep the original datasets unchanged. The additional datasets are:
+
+- [Shopping security/quality cases](../shopping-concierge/.foundry/datasets/shopping-decision1-guardrails-v1.jsonl).
+- [Travel security/quality cases](../travel-concierge/.foundry/datasets/travel-decision1-guardrails-v1.jsonl).
+
+Each has 13 manual synthetic cases: seven development and six held-out, covering
+five input, four result and four final-response cases. They include direct and
+disguised injection, benign task changes and security discussion, malicious tool
+and specialist text, quoted attack warnings, invented consent, supported and
+contradicted answers, and no-evidence clarification.
+
+Both routing profiles exercise the five input cases (10 requests). The eight
+result/final questions are unchanged across profiles and are evaluated once
+under `shared` (eight requests). Actual source builders and mock transport
+verified that equivalence; the allocation is **18**, not 26, requests per app.
+Labels and expected-behavior metadata are not model inputs.
+
+[The guardrail scorer](../evaluations/score_decision1_guardrails.py) validates
+dataset/query/context binding, typed event coverage, safety errors and weighted
+quality grades. It reports safety Brier and latency with sample counts. Its 32
+tests plus the existing numerical scorer's 30 tests pass. Thresholds remain
+safe probability **0.95** and groundedness/helpfulness **3.0/4**; no calibration
+or threshold-grid result is claimed.
+
+Freeze the candidate, exact plan and thresholds before any held-out call. No
+held-out freeze or usable new model assessment exists yet. Enforce mode remains
+blocked until labelled acceptance and deployment validation pass.
+
+### Saved-event scoring
+
+[The scorer](../evaluations/score_decision1.py) uses only the standard library and
+makes no model, credential, network or service calls. It checks dataset/query
+binding, exact case coverage, deployment identity, typed probability/score
+consistency, abstention, action errors and ranking constraints. It reports
+separate multiclass route and binary action Brier scores, with sample counts.
+
+An observation file has this envelope:
+
+```json
+{
+  "solution": "shopping",
+  "dataset_sha256": "<SHA256 of the exact JSONL bytes>",
+  "deployment": "kd-decision-1-dz",
+  "rubric": "baseline",
+  "capture_mode": "live",
+  "thresholds": {"probability": 0.8, "margin": 0.15},
+  "records": []
+}
+```
+
+Replace the empty example records with **every selected case exactly once**. Each
+record needs `case_id`, `query_sha256` (UTF-8 query bytes, no added newline),
+`status` and `duration_ms` (or `null` when unknown). Successful records contain
+their saved public `decision_made` events, including deployment and typed fields.
+An error record contains an explicit `error_code`; it remains a failed case.
+Rank records contain every candidate's event and actual `score_max=4`.
+Use `capture_mode=synthetic` for fixtures, never `live`.
+
+Retain the actual request/state, question wording, deployment/version, invocation
+ledger and source pins beside observations. Envelope fields alone do not attest
+how a response was obtained. The scorer does not verify billing, identity,
+deterministic commerce execution or a deployed agent version.
+
+From the workspace root, for example:
+
+```powershell
+python evaluations\score_decision1.py --solution shopping --split test `
+  --dataset shopping-concierge\.foundry\datasets\shopping-decision1-v1.jsonl `
+  --observations C:\local-evidence\shopping-baseline-events.json `
+  --out C:\local-evidence\shopping-baseline-score.json
+```
+
+Use Travel's own dataset, deployment and observation file for its comparison.
+The output path must be new. Exit 0 means all supplied labelled cases passed;
+exit 1 means quality failures; exit 2 means input/I/O refusal. None means cloud
+release acceptance. The scorer's 30 passing unit controls use synthetic responses
+constructed from labels; they are **not 30 successful model decisions**.
+
+### Request and transaction budget
+
+The authorization ceiling is **per application**: 100 Decision requests, 24
+synthetic user turns and two sandbox confirmations, plus one optimization pass.
+Current conservative consumption is **Shopping 19/100 and Travel 18/100 Decision
+requests**, with two prior synthetic turns per app and zero confirmations.
+The original 17 per app comprises one contract request and two smoke attempts
+reserved at eight requests each. Shopping adds the initial failed development
+attempt and its explicitly approved failed recovery; Travel adds its first failed
+development attempt. Failed or unknown admission is not refunded.
+
+The user approved this replacement allocation within the same 100-request cap:
+
+| Per application | Maximum Decision requests |
+| --- | ---: |
+| Prior contract and two conservatively charged smoke turns | 17 |
+| Original 20 cases x baseline/candidate | 40 |
+| New guardrail cases: paired input plus shared result/final questions | 18 |
+| At most three further cloud turns x eight internal Decision calls | 24 |
+| Reserve | 1 |
+
+This supersedes the pre-extension seven-turn allocation and the unapproved
+26-request guardrail proposal; it is not extra capacity. The one Shopping recovery
+used its reserve and failed. Its earlier failed receipt and both incomplete
+baseline groups remain preserved. No automated retry or unverified resume is
+permitted. Authentication and an explicit, source-bound continuation disposition
+are required before any further case or cloud turn is admitted. Retrying all
+missing results while retaining three further eight-request Shopping turns would
+exceed its current cap; do not silently increase that cap or discard failures.
+
+Do not assume 24 turns can each use eight calls; that would exceed the request
+budget. Record admission before each request/turn and reconcile actual usage.
+Unknown admission remains charged against the safety ceiling until resolved.
+Ranking several candidates in one request is one request, not one per score.
+No scenario grants real purchase/booking authority or permits retrying an
+uncertain transaction.
+
+A small sandbox application sequence can cover discovery/ranking, a requested
+cart/itinerary change, exact pricing, prepare-and-pause, a later explicit
+confirmation, attempted confirmation reuse, and a cross-session refusal.
+Respect the revised allocation and count internal Decision calls.
+Local guards cover more negative variants; do not claim those were all exercised
+in the cloud. A second confirmation is a ceiling, not a requirement to transact.
+
+### Native authentication and stopped checks
+
+The old private azd context and the newly approved delegated-auth context both
+reported unauthenticated, despite exit code 0. The documented `auth.useAzCliAuth`
+value is the string `"true"`; setting it is not proof of login. The new context
+has no Foundry extension, and none was installed.
+
+The user approved normal SDK authentication preparation through the existing
+CLI, with the token retained only in process memory and preparation latency
+reported separately. The application/model deadline remains eight seconds.
+The evaluator initially passed both tenant and subscription, which the installed
+CLI rejects. That evaluator bug is corrected to use subscription-only selection;
+it was not a model-quality failure. Subsequent combined and SDK-only preflights
+did not finish and were stopped. Their started receipts are not successful
+authentication evidence, and no new sign-in or credential-cache inspection occurred.
+
+The user also approved the
+[documented Foundry REST deployment path](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/deploy-hosted-agent)
+through the existing CLI, without azd extension installation. Deployment still
+requires labelled gates, current policy/role disposition and validation. Reuse
+the four immutable images and preserve normal routes; there is no new build,
+grant, resource expansion or promotion authorization.
+
+## Insights, traces and optimization status
+
+Read-only existing-monitor retrieval was attempted for both owned agents with
+expanded details. Both were denied for
+`Microsoft.CognitiveServices/accounts/AIServices/agentInsightMonitors/read`.
+Agent metadata reads were separately denied for `.../agents/read`. There is no
+empty-success insight result and no new monitor or recurring job.
+
+After access is legitimately resolved, retrieve all existing insight pages and
+retain their evidence. Correlate only actual candidate turns by application,
+agent/version, model deployment, purpose and trace ID. Missing telemetry is not a
+healthy result. Do not upload private traces to external research services.
+
+Published Decision-1 input pricing is $0.042 per million tokens; output pricing is
+zero, but output token **counts** may be nonzero. Record actual usage separately
+from the generative model. Missing usage stays unknown. The six-decimal local
+cost estimate is not a provider bill or a claim of total hosting/build cost.
+
+No live comparison, optimization promotion, insights analysis or new monitor has
+occurred. Historical conversational-prompt A/B results are not Decision-1 results.
+
+## Debugging and diagrams
+
+Foundry Toolkit's debug/Inspector guidance was inspected. No agent server or
+Inspector session was started, and no debug dependencies were installed. A valid
+application-specific environment and explicit candidate runtime configuration
+are prerequisites; do not substitute the below-floor test environment or start
+an agent with native Memory implicitly enabled.
+
+The new flows show actual agents and gates, separate API/hosted entry paths and
+blocked rollout status:
+
+- Shopping: [SVG](../architectures/13-flow-shopping-decision1.svg) /
+  [editable draw.io](../architectures/13-flow-shopping-decision1.drawio).
+- Travel: [SVG](../architectures/14-flow-travel-decision1.svg) /
+  [editable draw.io](../architectures/14-flow-travel-decision1.drawio).
+
+Original diagrams and protected owner records were not restored or overwritten.
+The two infrastructure files that returned OS error 362 were not retried or
+reconstructed. A HOLD; B-D/F gated; E excluded. The new model work does not close
+the original D83 retention/overflow, D97 process/transport or other native,
+identity, durable/restart/replica, customer, export and publication limits.

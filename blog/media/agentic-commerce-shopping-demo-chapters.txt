@@ -1,0 +1,23 @@
+00:00  Shopping Concierge
+00:32  Three constraints, and two of them aren’t on any spec sheet
+01:06  The request path
+01:42  The offer cache, unchanged, in a second domain
+02:09  A different domain, the same shape of problem
+02:22  One tool call, five candidates, ranked
+02:38  Retrieval is grounded and visible
+02:54  A ranked list is easy. Explaining the tradeoff is not.
+03:13  Every review body is untrusted input
+03:45  The cart is state the agent maintains
+03:59  The same gate, the other domain
+04:19  And the gate is in the telemetry too
+04:35  Confirmed, priced, and written down
+04:45  A separate database, in a shared account
+05:11  Telemetry that can tell two agents apart
+05:35  Feedback closes the loop here as well
+05:56  The same loop, the same harness
+06:25  Both arms scored 100%. The comparison printed “=”.
+06:56  It had been computing the counts all along
+07:21  Thirteen fabricated objects belonged to a different application
+08:16  Two agents, two KPI sets, one platform
+08:38  Independently deployable, and not yet deployed
+09:13  Seven things

@@ -1,0 +1,1069 @@
+/*
+ * Travel Concierge — visual system.
+ *
+ * Fluent 2, light. Every colour below is a Microsoft design-system value rather than a
+ * chosen one: the neutral ramp, the brand blue, and the four MessageBar tints are the
+ * same ones the Azure portal and Teams use. The point is that nobody should have to
+ * form an opinion about the colours — a reviewer looks at this and sees a Microsoft
+ * product, not a theme.
+ *
+ * Sibling to the Shopping Concierge stylesheet, deliberately: the two share a structural
+ * language (panels, chips, feed rows, the drawer) so a reviewer who has read one can
+ * read the other. They no longer differ by accent. A Microsoft-standard surface has one
+ * brand colour, and two screenshots in a deck are already told apart by their title and
+ * by their column count — three here, four there — which is a stronger signal than hue
+ * and survives being printed in greyscale.
+ *
+ * Written for a projector as much as a laptop: the type scale is a step larger than a
+ * dense internal tool would use, contrast is held above 4.5:1 on every text colour
+ * (#616161 is the lightest that appears anywhere, at 5.9:1 on white), and nothing
+ * important is signalled by hue alone — status carries a shape or a word as well as a
+ * colour, because a red/green dot is invisible to a fair number of the people any demo
+ * of this will be shown to, and washes out on a bad projector besides.
+ *
+ * Weights run heavier than Fluent's defaults for the same reason: solid, blocky type
+ * reads at distance where a 400-weight label simply disappears.
+ */
+
+:root {
+  /* Fluent 2 neutral ramp. --bg is the canvas; --panel is the content surface. */
+  --bg: #f5f5f5;
+  --bg-raised: #ffffff;
+  --bg-sunken: #fafafa;
+  --panel: #ffffff;
+  --panel-2: #fafafa;
+  --line: #d1d1d1;
+  --line-soft: #e0e0e0;
+
+  --ink: #242424;
+  --ink-2: #424242;
+  --ink-3: #616161;
+
+  /* colorBrandBackground / Hover. The accent-ink is what sits on top of a filled
+     accent surface, so it is white rather than the near-black used everywhere else. */
+  --accent: #0f6cbd;
+  --accent-2: #115ea3;
+  --accent-ink: #ffffff;
+  --accent-bg: #ebf3fc;
+  --accent-line: #b4d6fa;
+
+  /* Status, and the MessageBar tint that goes with each. The foreground values are the
+     dark ends of the Fluent palettes so they can be used as text; the -bg values are the
+     tints, which never carry text on their own. */
+  --ok: #0e700e;
+  --ok-bg: #f1faf1;
+  --ok-line: #9fd89f;
+
+  --warn: #b35900;
+  --warn-bg: #fff4ce;
+  --warn-line: #f2c661;
+  /* Small amber text (11-12px chips, guardrail names) sits ON --warn-bg, not on
+     white, so --warn loses roughly half its contrast there. This darker step keeps
+     those labels at ~8:1 on the tint without introducing a second amber hue. */
+  --warn-ink: #6b3400;
+
+  --danger: #c50f1f;
+  --danger-bg: #fdf3f4;
+  --danger-line: #f1bbbc;
+
+  --info: #0f6cbd;
+
+  /* Fluent radii: 6px cards, 4px controls. Squarer than the previous system on purpose
+     — rounded corners read as consumer, and this is a line-of-business tool. */
+  --radius: 6px;
+  --radius-sm: 4px;
+  --shadow: 0 2px 4px rgba(0, 0, 0, 0.08), 0 0 2px rgba(0, 0, 0, 0.06);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.07), 0 0 1px rgba(0, 0, 0, 0.05);
+
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, textarea { font: inherit; color: inherit; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #c8c8c8; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: #a6a6a6; background-clip: content-box; }
+
+/* ---------------------------------------------------------------- app shell ---- */
+
+/* Header, then any banner that happens to be showing, then the workspace taking the
+ * rest of the viewport.
+ *
+ * Said as flex rather than as `grid-template-rows: auto auto 1fr auto`, because that
+ * template encoded a child count — and the count changed. It was header, disclaimer
+ * banner, workspace, trace footer. When the banner and the footer moved into the
+ * "Demo data" chip and the Details drawer, the workspace slid up into a row declared
+ * `auto`, sized itself to its content, and left a third of a 1760×990 screen empty
+ * below the panels. Nothing about that is visible in a diff of the components.
+ *
+ * Flex asks the question the layout actually has — which child absorbs the slack —
+ * instead of asking which position it sits in. */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
+}
+
+/* Banners keep their own height; only the workspace gives ground. Without this a short
+   viewport squeezes the header instead of scrolling the panels. */
+.app > .header, .app > .error-bar { flex: none; }
+
+.workspace {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.9fr);
+  gap: 14px;
+  padding: 0 18px 12px;
+  min-height: 0;
+}
+
+/* One column, and the layout stops being a viewport-height dashboard.
+ *
+ * This used to be `.col-trip { display: none }`, which on a narrow window or a phone
+ * removed the itinerary, the item list and the running total — and left the
+ * confirmation gate as the only place a number appeared. Asking someone to approve a
+ * booking whose contents the layout has just hidden is the wrong thing to do at any
+ * width. The conversation and trip stack here and the document scrolls.
+ *
+ * Releasing the 100% height chain on html/body/#root is what makes stacking work at
+ * all: stacked panels cannot share one viewport height, and without this the inner
+ * panels each grow their own scrollbar. */
+@media (max-width: 1040px) {
+  html, body, #root { height: auto; min-height: 100%; }
+
+  .app { height: auto; min-height: 100%; }
+
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: 18px;
+  }
+
+  /* Tall enough to hold a real exchange without the composer walking up the screen,
+     short enough that the trip panel below it is discoverable by scrolling rather
+     than by chance. */
+  .col > .panel.grow { min-height: 60vh; }
+
+  .col { gap: 12px; }
+}
+
+/* Phone. The panels keep their structure and lose their margins — a card inset inside
+   a 360px viewport spends a tenth of the width on gutters. */
+@media (max-width: 640px) {
+  .workspace { padding: 0 10px 14px; gap: 10px; }
+  .col > .panel.grow { min-height: 66vh; }
+}
+
+.col { display: flex; flex-direction: column; min-height: 0; gap: 14px; }
+.drawer-body .col-activity-panel { max-height: 50vh; }
+
+/* ------------------------------------------------------------------- header ---- */
+
+/* A white command bar over the grey canvas, which is the Fluent shell pattern. The
+   hairline is what separates it — no shadow, because a shadow under a full-width bar
+   reads as a floating dialog. */
+/* `flex-wrap` here is load-bearing, not cosmetic. The header is one line of brand, four
+   chips and two buttons that together need roughly 800px and refuse to shrink below it.
+   A non-wrapping line that wide becomes the min-content width of the whole page grid, so
+   on a phone it was not the header that broke — it was every panel, the sandbox banner
+   and the composer, all pushed off the right edge of a document the viewport could not
+   contain. Wrapping costs nothing at desktop widths, where nothing wraps. */
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px;
+  background: #ffffff;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+.brand-mark {
+  width: 36px; height: 36px;
+  display: grid; place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-ink);
+  flex: none;
+}
+
+.brand-text h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.brand-text p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.header-spacer { flex: 1; }
+
+/* Wraps internally too, so the chip row's own min-content is one chip rather than six.
+   Matches the Shopping header, which already did this. */
+.header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* -------------------------------------------------------------------- chips ---- */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: #ffffff;
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.chip strong { color: var(--ink); font-weight: 600; }
+.chip-mono { font-family: var(--mono); font-size: 11.5px; }
+.chip-sim { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-ink); }
+.chip-live { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok); }
+.chip-offline { border-color: var(--accent-line); background: var(--accent-bg); color: var(--accent-2); }
+
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.dot-ok { background: var(--ok); }
+.dot-warn { background: var(--warn); }
+.dot-danger { background: var(--danger); }
+.dot-idle { background: #a6a6a6; }
+
+.dot-pulse { animation: pulse 1.15s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+/* ------------------------------------------------------------------ banners ---- */
+
+/* Fluent MessageBar, warning intent. Flat tint, hairline, near-black text — the tint
+   carries the intent and the text stays readable, rather than both being amber. */
+.disclaimer {
+  margin: 12px 20px;
+  padding: 9px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--ink);
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+/* ------------------------------------------------------------------- panels ---- */
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 15px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--panel-2);
+  flex: none;
+}
+
+.panel-head h2 {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  /* Without this the trailing chips squeeze the heading until it wraps to four
+     stacked words. The chips are the flexible part; the title is not. */
+  white-space: nowrap;
+  flex: none;
+}
+
+.panel-head { flex-wrap: wrap; row-gap: 6px; }
+
+.panel-head .spacer { flex: 1; }
+
+.panel-body { overflow-y: auto; padding: 14px 15px; min-height: 0; }
+.panel-body.flush { padding: 0; }
+.panel.grow { flex: 1; }
+
+.empty {
+  padding: 26px 18px;
+  text-align: center;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+/* The conversation's own empty state, which is the only one that gets centred. This
+   panel is the tallest thing on the page, and a line of help text pinned to the top of
+   half a screen of white reads like a rendering fault rather than an invitation. The
+   measure is capped because the panel is also the widest thing on the page. */
+.conversation-empty { display: grid; place-items: center; }
+.conversation-empty .empty { max-width: 46ch; line-height: 1.65; }
+
+/* What that empty state now holds: one sentence about what to type, then the starters.
+   They used to be a row of chips above the composer, and moving them is not a visual
+   preference — `Conversation` has the reason. The measure matches `.empty` above so the
+   two states line up at the same width.
+
+   A `<ul>` rather than a row of buttons, because three alternative ways to begin *are* a
+   list: it is how they read, and it is what lets a screen reader announce "list, 3
+   items" and step through them, instead of presenting three unrelated controls that
+   happen to be adjacent. */
+.starters { max-width: 46ch; padding: 26px 18px; }
+
+.starters-lead {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.starters-label {
+  margin: 18px 0 8px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.starter-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+/* Full width and left-aligned, so a starter that wraps to two lines still reads as one
+   tappable thing. The chips they replaced were sized to their text, which on a phone
+   produced a ragged block of three different widths, none of them comfortably large
+   enough to hit. */
+.starter {
+  width: 100%;
+  padding: 10px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: #ffffff;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s, color 0.14s, background 0.14s;
+}
+.starter:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-2); background: var(--accent-bg); }
+.starter:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ------------------------------------------------------------ conversation ---- */
+
+.messages { display: flex; flex-direction: column; gap: 14px; padding: 16px 16px 6px; }
+
+.msg { display: flex; gap: 11px; max-width: 100%; }
+.msg-traveller { flex-direction: row-reverse; }
+
+.avatar {
+  width: 28px; height: 28px; flex: none;
+  border-radius: var(--radius-sm);
+  display: grid; place-items: center;
+  font-size: 12px; font-weight: 700;
+  margin-top: 2px;
+}
+.avatar-concierge { background: var(--accent); color: var(--accent-ink); }
+.avatar-traveller { background: #e0e0e0; color: var(--ink-2); }
+
+.bubble {
+  padding: 11px 14px;
+  border-radius: var(--radius);
+  max-width: min(74ch, 86%);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 14.5px;
+}
+
+/* The concierge's reply is parsed into real elements, so `pre-wrap` would double the
+   spacing the parser already produced. The traveller's bubble keeps it. */
+.bubble-concierge { white-space: normal; }
+
+.md-p { margin: 0 0 9px; }
+.md-p:last-child { margin-bottom: 0; }
+.md-h { margin: 12px 0 5px; font-weight: 700; font-size: 13px; letter-spacing: 0.01em; color: var(--ink); }
+.md-h:first-child { margin-top: 0; }
+.md-ul { margin: 0 0 9px; padding-left: 18px; }
+.md-ul:last-child { margin-bottom: 0; }
+.md-ul li { margin: 0 0 3px; }
+.md-code {
+  font-family: var(--mono); font-size: 12.5px;
+  background: #f0f0f0; border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm); padding: 0 5px;
+}
+.bubble-concierge strong { color: var(--ink); font-weight: 700; }
+
+/* Teams' arrangement: the incoming message is neutral, the outgoing one is a brand
+   tint. Both carry near-black text, so neither depends on a light-on-dark inversion
+   that would have to be re-checked for contrast on its own. */
+.bubble-concierge {
+  background: #f5f5f5;
+  border: 1px solid var(--line-soft);
+  border-top-left-radius: 2px;
+  color: var(--ink);
+}
+
+.bubble-traveller {
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-line);
+  border-top-right-radius: 2px;
+  color: var(--ink);
+}
+
+.bubble-failed { border-color: var(--danger-line); background: var(--danger-bg); color: var(--ink); }
+
+.msg-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-left: 39px;
+}
+.msg-meta.right { padding-left: 0; padding-right: 39px; justify-content: flex-end; }
+
+.thinking { display: inline-flex; gap: 4px; align-items: center; padding: 4px 2px; }
+.thinking span {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: #a6a6a6;
+  animation: bounce 1.15s ease-in-out infinite;
+}
+.thinking span:nth-child(2) { animation-delay: 0.16s; }
+.thinking span:nth-child(3) { animation-delay: 0.32s; }
+@keyframes bounce { 0%, 80%, 100% { transform: translateY(0); opacity: 0.45; } 40% { transform: translateY(-4px); opacity: 1; } }
+
+/* --------------------------------------------------------- human feedback ---- */
+
+/*
+ * Aligned with the message meta row above it and deliberately quiet. A feedback
+ * control that competes with the answer gets clicked by accident, and an accidental
+ * rating is worse than no rating: it looks like data.
+ */
+.feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 5px;
+  padding-left: 39px;
+  min-height: 22px;
+}
+
+.feedback-q { font-size: 11.5px; color: var(--ink-3); }
+
+.feedback-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 25px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: #ffffff;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: color 0.14s, border-color 0.14s, background 0.14s;
+}
+.feedback-btn:hover:not(:disabled) {
+  color: var(--accent-2);
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+.feedback-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.feedback-comment {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  max-width: 46ch;
+}
+.feedback-comment textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: #ffffff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+.feedback-comment textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  outline: none;
+}
+.feedback-actions { display: flex; gap: 7px; }
+
+.feedback-note { font-size: 11.5px; color: var(--ink-3); }
+.feedback-error { font-size: 11.5px; color: var(--danger); }
+
+.feedback-more {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.feedback-more:hover { color: var(--accent-2); }
+
+.stars { display: inline-flex; align-items: center; gap: 3px; }
+.star {
+  background: none;
+  border: none;
+  padding: 0 1px;
+  font-size: 15px;
+  line-height: 1;
+  /* The unlit stars are the click targets for every rating the user has not yet
+     given, so they have to clear the 3:1 floor for non-text controls. The dark
+     theme's light grey was ~1.6:1 on white — visible there, invisible here. */
+  color: #8a8a8a;
+  cursor: pointer;
+  transition: color 0.1s;
+}
+.star-lit { color: var(--warn); }
+.star:disabled { cursor: not-allowed; opacity: 0.5; }
+
+.btn-sm { padding: 5px 12px; border-radius: var(--radius-sm); font-size: 12.5px; font-weight: 600; }
+
+.chip-ok { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok); }
+.chip-warn { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-ink); }
+
+/* --------------------------------------------------------------- composer ---- */
+
+.composer { border-top: 1px solid var(--line-soft); padding: 12px 15px; flex: none; background: var(--panel-2); }
+
+/* `.suggestions`/`.suggestion` were here. They are `.starter` in the conversation's
+   empty state now — the rules moved with them rather than being left behind as dead
+   selectors that the next person has to prove nothing uses. */
+
+.composer-row { display: flex; gap: 9px; align-items: flex-end; }
+
+.composer textarea {
+  flex: 1;
+  resize: none;
+  min-height: 46px;
+  max-height: 168px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: #ffffff;
+  color: var(--ink);
+  outline: none;
+  transition: border-color 0.14s, box-shadow 0.14s;
+}
+.composer textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.composer textarea::placeholder { color: #707070; }
+
+/* Fluent primary button: solid brand, white label, 4px radius. Flat — a gradient on a
+   primary action is the single clearest tell that a UI is not a Microsoft one. */
+.btn {
+  padding: 10px 18px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s, opacity 0.14s;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { background: var(--accent-2); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.btn-quiet {
+  background: #ffffff;
+  border-color: var(--line);
+  color: var(--ink);
+  padding: 5px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.btn-quiet:hover:not(:disabled) { border-color: var(--line); color: var(--ink); background: #f0f0f0; }
+
+.btn-danger { background: var(--danger); color: #ffffff; }
+.btn-danger:hover:not(:disabled) { background: #a80c18; }
+.btn-ghost-danger { background: #ffffff; border-color: var(--danger-line); color: var(--danger); padding: 9px 16px; font-weight: 600; }
+.btn-ghost-danger:hover:not(:disabled) { background: var(--danger-bg); }
+
+.composer-hint { margin: 8px 2px 0; font-size: 11.5px; color: var(--ink-3); }
+
+/* ------------------------------------------------------- confirmation gate ---- */
+
+.gate {
+  margin: 0 16px 14px;
+  border: 1px solid var(--warn-line);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius-sm);
+  background: var(--warn-bg);
+  padding: 14px 16px;
+}
+
+.gate h3 { margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.gate p { margin: 0 0 10px; font-size: 13px; color: var(--ink-2); }
+.gate-total { font-family: var(--mono); font-size: 21px; font-weight: 700; color: var(--ink); display: block; margin: 6px 0 10px; }
+.gate-actions { display: flex; gap: 9px; flex-wrap: wrap; }
+
+.booked {
+  margin: 0 16px 14px;
+  border: 1px solid var(--ok-line);
+  border-left: 3px solid var(--ok);
+  border-radius: var(--radius-sm);
+  background: var(--ok-bg);
+  padding: 13px 16px;
+}
+.booked h3 { margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.booked .ref { font-family: var(--mono); font-size: 17px; font-weight: 700; color: var(--ok); letter-spacing: 0.06em; }
+.booked p { margin: 4px 0 0; font-size: 12.5px; color: var(--ink-2); }
+
+/* ------------------------------------------------------------- activity ---- */
+
+.feed { display: flex; flex-direction: column; }
+
+.feed-row {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  gap: 9px;
+  align-items: start;
+  padding: 8px 15px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+  animation: slide-in 0.2s ease-out;
+}
+@keyframes slide-in { from { opacity: 0; transform: translateX(-5px); } to { opacity: 1; transform: none; } }
+
+.feed-row:last-child { border-bottom: none; }
+.feed-icon { display: grid; place-items: center; height: 18px; font-size: 11px; }
+
+.feed-main { min-width: 0; }
+.feed-name { font-weight: 600; color: var(--ink); }
+.feed-name.mono { font-family: var(--mono); font-size: 12.5px; }
+.feed-detail { color: var(--ink-3); font-size: 12px; word-break: break-word; }
+.feed-time { font-family: var(--mono); font-size: 11px; color: var(--ink-3); white-space: nowrap; padding-top: 1px; }
+
+/* Lifecycle rows carry a faint brand tint so the shape of a turn — intent, planning,
+   tool execution, response — is visible without reading every row. #fafafa was too
+   close to white to do that job; a status tint would have been wrong, because a stage
+   firing is not an event with an outcome. */
+.feed-row-stage { background: #f3f8fd; }
+.feed-row-guardrail { background: var(--warn-bg); }
+.feed-row-feedback { background: var(--ok-bg); }
+.feed-row-error { background: var(--danger-bg); }
+
+/* -------------------------------------------------------------- tool table ---- */
+
+.tools { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tools th {
+  text-align: left;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  font-weight: 700;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  position: sticky;
+  top: 0;
+  /* Opaque, not a tint: rows scroll underneath this. */
+  background: var(--panel-2);
+}
+.tools td { padding: 7px 12px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.tools tr:last-child td { border-bottom: none; }
+.tools .t-name { font-family: var(--mono); color: var(--ink); white-space: nowrap; }
+.tools .t-summary { color: var(--ink-2); }
+.tools .t-ms { font-family: var(--mono); color: var(--ink-3); text-align: right; white-space: nowrap; }
+
+.status-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 1px 8px; border-radius: var(--radius-sm);
+  font-size: 11px; font-weight: 600; white-space: nowrap;
+}
+.status-ok { background: var(--ok-bg); color: var(--ok); }
+.status-error { background: var(--danger-bg); color: var(--danger); }
+.status-other { background: #f0f0f0; color: var(--ink-2); }
+
+/* --------------------------------------------------------------- itinerary ---- */
+
+.trip-head { padding: 14px 15px; border-bottom: 1px solid var(--line-soft); }
+.trip-reference { margin: 8px 0; font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.trip-reference strong { font-family: var(--mono); color: var(--ok); }
+.trip-title { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
+.trip-sub { margin: 3px 0 0; font-size: 12.5px; color: var(--ink-3); }
+.trip-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+
+.money {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: var(--line-soft);
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+.money div { background: var(--panel-2); padding: 10px 14px; }
+.money .k { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.money .v { font-family: var(--mono); font-size: 16px; font-weight: 700; color: var(--ink); margin-top: 1px; }
+.money .v.warn { color: var(--warn); }
+.money .v.ok { color: var(--ok); }
+
+.budget-track { height: 6px; border-radius: 3px; background: #e6e6e6; overflow: hidden; margin-top: 8px; }
+.budget-fill { height: 100%; border-radius: 3px; transition: width 0.4s ease; }
+
+.group-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 11px 15px 6px;
+  font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--ink-3); font-weight: 700;
+}
+.group-head .count {
+  background: #f0f0f0; color: var(--ink-2);
+  border-radius: 999px; padding: 0 7px; font-size: 10.5px; letter-spacing: 0;
+}
+
+.offer {
+  margin: 0 12px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+.offer-top { display: flex; gap: 10px; align-items: baseline; }
+.offer-title { font-weight: 600; font-size: 13.5px; flex: 1; min-width: 0; color: var(--ink); }
+.offer-price { font-family: var(--mono); font-weight: 700; color: var(--ink); white-space: nowrap; }
+.offer-facts { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 5px; }
+.fact {
+  font-size: 11px; color: var(--ink-2);
+  background: #ffffff; border: 1px solid var(--line);
+  border-radius: var(--radius-sm); padding: 1px 7px;
+}
+.fact-good { color: var(--ok); border-color: var(--ok-line); background: var(--ok-bg); }
+.fact-miss { color: var(--danger); border-color: var(--danger-line); background: var(--danger-bg); }
+.offer-id { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); margin-top: 5px; }
+
+.notes { margin: 6px 12px 12px; padding: 10px 12px; border-left: 2px solid var(--accent); background: var(--accent-bg); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.notes li { font-size: 12.5px; color: var(--ink-2); margin: 0 0 3px; }
+.notes ul { margin: 0; padding-left: 16px; }
+
+/* -------------------------------------------------------------- guardrails ---- */
+
+.guardrail {
+  display: flex; gap: 9px; align-items: flex-start;
+  padding: 9px 12px; margin: 0 0 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--warn-line);
+  background: var(--warn-bg);
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.guardrail .g-name { font-family: var(--mono); font-size: 11px; color: var(--warn-ink); }
+
+/* ------------------------------------------------------------------ footer ---- */
+
+.footer {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 9px 20px 14px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  border-top: 1px solid var(--line-soft);
+  margin: 0 18px;
+}
+.footer .mono { font-family: var(--mono); color: var(--ink-2); }
+.footer .spacer { flex: 1; }
+
+.copy-btn {
+  background: none; border: none; cursor: pointer;
+  color: var(--ink-3); padding: 1px 4px; border-radius: var(--radius-sm); font-size: 11px;
+}
+.copy-btn:hover { color: var(--accent); background: #f0f0f0; }
+
+/* ------------------------------------------------------------------ drawer ---- */
+
+.drawer-scrim {
+  position: fixed; inset: 0; z-index: 40;
+  background: rgba(0, 0, 0, 0.4);
+  animation: fade 0.16s ease-out;
+}
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 41;
+  width: min(620px, 94vw);
+  background: var(--bg-raised);
+  border-left: 1px solid var(--line);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.14), 0 0 2px rgba(0, 0, 0, 0.12);
+  display: flex; flex-direction: column;
+  animation: slide 0.2s ease-out;
+}
+@keyframes slide { from { transform: translateX(22px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+
+/* The drawer takes focus when it opens, so a reader using the keyboard starts at its
+   heading rather than on a button behind the scrim. It is a container, not something
+   you can operate, and Chrome applies `:focus-visible` to a programmatic focus when the
+   last input was a key press — which would draw the global 2px ring plus its 4px halo
+   around the whole 620px panel, reading as a control that does nothing. Suppressed
+   here, and only here: the first Tab lands on Close, which rings normally, so the
+   indicator is one press away rather than absent. */
+.drawer:focus,
+.drawer:focus-visible { outline: none; box-shadow: 0 8px 16px rgba(0, 0, 0, 0.14), 0 0 2px rgba(0, 0, 0, 0.12); }
+
+.drawer-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line-soft); }
+.drawer-head h2 { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.drawer-body { overflow-y: auto; padding: 16px 18px; }
+
+@media (max-width: 640px) {
+  .drawer-head { flex-wrap: wrap; }
+  .drawer-head > .chip { order: 1; }
+}
+
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.kpi-card { border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: 11px 13px; background: var(--panel-2); }
+.kpi-card .k { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.kpi-card .v { font-family: var(--mono); font-size: 20px; font-weight: 700; margin-top: 3px; color: var(--ink); }
+/* The denominator, on the card. A percentage without one is the easiest number in a
+   deck to misread, and the server already knows which population it divided by. */
+.kpi-card .d { font-size: 10.5px; color: var(--ink-3); margin-top: 2px; line-height: 1.35; }
+
+.kpi-section h3 { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 8px; font-weight: 700; }
+.kpi-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 18px; }
+.kpi-table td { padding: 6px 8px; border-bottom: 1px solid var(--line-soft); }
+.kpi-table td:last-child { text-align: right; font-family: var(--mono); color: var(--ink); white-space: nowrap; }
+.kpi-table td:first-child { color: var(--ink-2); }
+
+pre.raw {
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+  background: var(--bg-sunken); border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm); padding: 12px; overflow-x: auto;
+  color: var(--ink-2); margin: 0;
+}
+
+/* -------------------------------------------------------------------- misc ---- */
+
+.error-bar {
+  margin: 0 20px 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--ink);
+  font-size: 13px;
+  display: flex; align-items: center; gap: 9px;
+}
+
+/* The standing "you are locked out" bar, left behind when the gate is dismissed.
+   Amber rather than red because nothing has broken and nothing has been lost: the
+   trip is still on screen and still readable, and what has lapsed is permission to
+   change it. Red here would be the fourth time this app cried wolf about a state
+   that is recoverable in one click. */
+.error-bar-warn {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+/* Pushes the way back to the far end, where the header's own actions are, so it reads
+   as an offer rather than as part of the sentence. */
+.error-bar-action { margin-left: auto; flex: none; }
+
+/* The sign-in-resumed notice. Same geometry as the confirmation gate so it lands in
+   the same place in the column, but neutral: it reports what came back and what did
+   not, and there is nothing in it to decide. */
+.gate-quiet {
+  border-color: var(--line);
+  border-left-color: var(--accent);
+  background: var(--bg-sunken);
+}
+
+.boot { display: grid; place-items: center; height: 100%; color: var(--ink-3); gap: 12px; text-align: center; padding: 24px; }
+
+/* ------------------------------------------------------------- the auth gate ---- */
+
+/* A card, not a centred paragraph. What replaced the old boot error has an action on
+   it, and an action needs somewhere to sit that reads as a place rather than as a line
+   of apology: left-aligned prose at a readable measure, the button directly under it.
+
+   The same element is used full-screen (inside `.boot`) and as a dialog over a loaded
+   app (`.auth-gate-over`), so everything structural is here and only the positioning is
+   in the modifier.
+
+   Prefixed `auth-` rather than named `.gate`, which is taken: the confirmation gate
+   above owns that class and is defined earlier in this file, so a second `.gate` here
+   would win the cascade and quietly repaint the consent card — the amber warning border
+   flattened to a plain outline, at a fixed 460px. Two unrelated things called a gate is
+   the kind of collision that only shows up on the one screen you least want it on. */
+.auth-gate {
+  width: min(460px, 100%);
+  box-sizing: border-box;
+  text-align: left;
+  padding: 22px 24px;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+}
+
+.auth-gate-title { margin: 0 0 8px; font-size: 19px; font-weight: 700; color: var(--ink); }
+
+/* 46ch, not the panel width. This is the one screen somebody reads word by word. */
+.auth-gate-body { margin: 0 0 16px; max-width: 46ch; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+
+.auth-gate-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+
+/* Closed by default and it matters that it is. The server's sentence is the first
+   thing an operator asks for and the last thing a customer should have to parse. */
+.auth-gate-detail { margin: 16px 0 0; font-size: 12.5px; color: var(--ink-3); }
+.auth-gate-detail summary { cursor: pointer; font-weight: 600; }
+.auth-gate-detail p { margin: 8px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
+.auth-gate-meta { font-family: var(--mono); font-size: 11.5px; }
+
+.auth-gate-dev { margin: 14px 0 0; font-size: 12px; line-height: 1.45; color: var(--ink-3); }
+.auth-gate-dev code { font-family: var(--mono); font-size: 11.5px; }
+
+.auth-gate-over {
+  position: fixed; z-index: 41;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(460px, 92vw);
+  max-height: 86vh;
+  overflow-y: auto;
+}
+/* Same argument as `.drawer`: the panel takes focus on open so the reader lands inside
+   it, and a focus ring on a container reads as a selected box rather than as a cursor. */
+.auth-gate-over:focus,
+.auth-gate-over:focus-visible { outline: none; }
+
+/* Who the trips belong to. Truncated rather than allowed to push the buttons off a
+   phone — a display name can be anything, including an email address. */
+.chip-who { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
+
+.spinner {
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 2.5px solid var(--line-soft);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px;
+  padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* A visible keyboard focus ring, in the brand colour, on every interactive element.
+   The dark system relied on a glow that a light surface cannot reproduce.
+
+   Two rings rather than one. A single accent outline is invisible on `.btn`, which is
+   itself filled with the accent — and Send and Confirm are the two controls a keyboard
+   user most needs to find. The outer white ring separates the outline from whatever it
+   sits on, so the same rule works on the canvas, on a panel and on a filled button. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--bg-raised);
+}
+
+/* Filled controls invert it: the ring goes inside, in the colour that already reads on
+   the accent, with the accent halo outside. */
+.btn:focus-visible {
+  outline-color: var(--accent-ink);
+  outline-offset: -4px;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* The two textareas have to be named, because they are the one place the generic rule
+   above cannot reach. Both carry `outline: none` as part of their own styling, and
+   `.composer textarea` is (0,1,1) against `:focus-visible`'s (0,1,0) — so the reset
+   wins wherever the two meet, including inside the forced-colors block below, where a
+   media query adds no weight of its own. What was left was a border tint and a 1px
+   shadow: acceptable in the light theme, and nothing at all in High Contrast, where
+   shadows are dropped and border colours are substituted. The composer is the primary
+   input of the entire app, so a keyboard user in that mode would have located it by
+   noticing that nothing happened.
+
+   Same ring, offset and width as every other control, replacing the halo rather than
+   stacking on it. `:focus-visible` still matches a mouse click into a text field, so
+   nothing is lost against the `:focus` rule this supersedes. */
+.composer textarea:focus-visible,
+.feedback-comment textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* Windows High Contrast. The system substitutes its own palette and drops background
+   images, so everything this design separates with a tint — panel edges, chips, the
+   status dots — collapses onto one background unless the separation is a border or a
+   system colour. Status dots additionally opt out of the substitution, because a dot
+   whose only content is its colour is nothing at all once the colour is replaced. */
+@media (forced-colors: active) {
+  .panel,
+  .chip,
+  .composer textarea,
+  .btn,
+  .btn-quiet,
+  .starter {
+    border: 1px solid CanvasText;
+  }
+
+  .btn { forced-color-adjust: auto; }
+
+  .dot { forced-color-adjust: none; }
+
+  :focus-visible,
+  .btn:focus-visible,
+  .composer textarea:focus-visible,
+  .feedback-comment textarea:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

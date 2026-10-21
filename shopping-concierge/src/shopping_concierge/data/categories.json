@@ -1,0 +1,447 @@
+{
+  "_note": "Simulated retail catalogue definition. Brands are invented for this sandbox and are not real companies. See catalog.py for how products and reviews are derived from these definitions.",
+  "version": "1.0",
+  "currency": "USD",
+  "brands": [
+    {"name": "Aurelis", "code": "AU", "tier": "premium", "reputation": 4.6, "warranty_months": 24, "support_rating": 4.4},
+    {"name": "Northmark", "code": "NM", "tier": "premium", "reputation": 4.5, "warranty_months": 24, "support_rating": 4.1},
+    {"name": "Kestrel", "code": "KS", "tier": "mid", "reputation": 4.2, "warranty_months": 12, "support_rating": 3.9},
+    {"name": "Volta", "code": "VO", "tier": "mid", "reputation": 4.0, "warranty_months": 12, "support_rating": 3.7},
+    {"name": "Brightline", "code": "BL", "tier": "mid", "reputation": 4.1, "warranty_months": 18, "support_rating": 4.0},
+    {"name": "Fernweh", "code": "FW", "tier": "premium", "reputation": 4.4, "warranty_months": 36, "support_rating": 4.3},
+    {"name": "Pallas", "code": "PA", "tier": "value", "reputation": 3.7, "warranty_months": 12, "support_rating": 3.3},
+    {"name": "Halvard", "code": "HV", "tier": "value", "reputation": 3.6, "warranty_months": 12, "support_rating": 3.2},
+    {"name": "Cobalt Row", "code": "CR", "tier": "value", "reputation": 3.8, "warranty_months": 6, "support_rating": 3.4},
+    {"name": "Meridian", "code": "ME", "tier": "premium", "reputation": 4.7, "warranty_months": 36, "support_rating": 4.6}
+  ],
+  "_use_case_aliases_note": "Shopper words that resolve to a use case. Without these, 'headphones for flights' matches nothing: the use case is named 'flying', the shopper said 'flights', and token overlap is empty. Attribute weighting then silently falls back to price, which is the failure mode that looks like the comparison working.",
+  "use_case_aliases": {
+    "flying": ["flight", "flights", "plane", "planes", "airplane", "aeroplane", "long haul", "aviation", "jet lag"],
+    "commuting": ["commute", "commuter", "train", "bus", "subway", "tube", "metro", "daily commute"],
+    "running": ["run", "runs", "runner", "jog", "jogging"],
+    "gym": ["workout", "workouts", "training", "exercise", "fitness", "weights", "lifting"],
+    "calls": ["call", "meetings", "meeting", "conference", "zoom", "teams", "voice"],
+    "office": ["work", "working", "desk", "wfh", "home office", "workday"],
+    "studio": ["mixing", "mastering", "production", "recording", "monitoring", "audiophile"],
+    "coding": ["code", "programming", "development", "developer", "software", "terminal", "ide"],
+    "gaming": ["games", "game", "gamer", "fps", "esports", "console"],
+    "photo editing": ["photos", "photo", "lightroom", "retouching", "colour grading", "color grading"],
+    "video editing": ["video", "videos", "editing", "premiere", "resolve", "timeline", "4k editing"],
+    "student": ["school", "university", "college", "studying", "study", "lectures", "campus"],
+    "travel": ["trip", "trips", "holiday", "vacation", "touring", "abroad", "backpacking"],
+    "beginner": ["beginners", "first", "starting", "starter", "new", "novice", "entry level"],
+    "daily training": ["daily", "everyday runs", "easy runs", "mileage", "training runs"],
+    "long runs": ["long run", "endurance", "distance", "half marathon", "ultra"],
+    "marathon": ["marathons", "26.2", "racing", "race day", "pb", "personal best"],
+    "overpronation": ["pronation", "flat feet", "arch support", "stability", "supportive"],
+    "race": ["racing", "race day", "pb", "fast", "speed", "tempo"],
+    "trail": ["trails", "offroad", "off road", "mountain", "grip", "muddy"],
+    "cappuccino": ["cappuccinos", "milk", "foam", "frothing", "steaming"],
+    "espresso": ["espressos", "shot", "shots", "ristretto", "crema"],
+    "filter coffee": ["filter", "drip", "batch brew", "americano", "long black", "pour over"],
+    "latte": ["lattes", "flat white", "milky", "microfoam"],
+    "small kitchen": ["compact", "countertop", "tiny kitchen", "limited space", "footprint"],
+    "laptop dock": ["docking", "dock", "usb c", "single cable", "one cable", "hub"],
+    "small desk": ["compact desk", "limited desk", "tiny desk", "narrow desk"],
+    "spreadsheets": ["excel", "finance", "trading", "data", "accounting", "rows"],
+    "carry-on": ["carry on", "cabin", "hand luggage", "overhead", "underseat"],
+    "cycling": ["bike", "biking", "bicycle", "cycle", "riding", "rain"],
+    "hiking": ["hike", "hikes", "trekking", "trail walking", "outdoors", "backcountry"],
+    "photography": ["camera gear", "lenses", "shooting", "photographer", "kit"],
+    "everyday": ["daily", "day to day", "all day", "general", "normal"],
+    "health": ["heart rate", "hrv", "wellness", "blood oxygen", "ecg", "stress"],
+    "sleep": ["sleeping", "sleep tracking", "bedtime", "overnight", "rest"],
+    "small wrist": ["thin wrist", "narrow wrist", "small hands", "petite"],
+    "swimming": ["swim", "pool", "open water", "laps", "waterproof"],
+    "events": ["weddings", "wedding", "concerts", "parties", "receptions", "low light"],
+    "portraits": ["portrait", "headshots", "people", "bokeh", "skin tones"],
+    "video": ["filming", "movies", "cinematic", "footage", "recording video"],
+    "vlogging": ["vlog", "vlogs", "youtube", "content creation", "creator", "selfie"],
+    "wildlife": ["birds", "birding", "safari", "animals", "nature", "telephoto"]
+  },
+  "categories": [
+    {
+      "id": "headphones",
+      "label": "Headphones",
+      "aliases": ["headphone", "headset", "earbuds", "earphones", "cans"],
+      "subcategories": ["over-ear", "in-ear", "on-ear"],
+      "base_price": 165.0,
+      "price_spread": 3.1,
+      "shipping_days": [1, 4],
+      "return_window_days": 30,
+      "brands": ["Aurelis", "Northmark", "Kestrel", "Volta", "Pallas", "Meridian"],
+      "attributes": {
+        "battery_hours": {"kind": "number", "min": 8, "max": 62, "step": 1, "higher_better": true, "unit": "h", "price_weight": 0.9},
+        "noise_cancelling": {"kind": "bool", "premium_bias": 0.9, "price_weight": 1.2},
+        "weight_g": {"kind": "number", "min": 24, "max": 340, "step": 2, "higher_better": false, "unit": "g", "price_weight": -0.3},
+        "driver_mm": {"kind": "number", "min": 8, "max": 50, "step": 1, "higher_better": true, "unit": "mm", "price_weight": 0.4},
+        "water_resistance": {"kind": "choice", "values": ["none", "IPX4", "IPX5", "IPX7"], "price_weight": 0.5},
+        "multipoint_bluetooth": {"kind": "bool", "premium_bias": 0.75, "price_weight": 0.4},
+        "wired_option": {"kind": "bool", "premium_bias": 0.6, "price_weight": 0.2}
+      },
+      "tags": ["audio", "wireless", "travel", "commute", "work-from-home", "gym"],
+      "use_cases": {
+        "flying": ["noise_cancelling", "battery_hours"],
+        "commuting": ["noise_cancelling", "weight_g"],
+        "running": ["water_resistance", "weight_g"],
+        "gym": ["water_resistance", "weight_g"],
+        "calls": ["multipoint_bluetooth", "battery_hours"],
+        "office": ["multipoint_bluetooth", "noise_cancelling"],
+        "studio": ["driver_mm", "wired_option"]
+      },
+      "review_pros": [
+        "Noise cancelling is genuinely good on a plane",
+        "Battery easily lasts a week of commuting",
+        "Comfortable for a four-hour stretch",
+        "Pairs with the laptop and phone at the same time without fuss",
+        "Sound is balanced rather than bass-heavy",
+        "Case is small enough for a jacket pocket"
+      ],
+      "review_cons": [
+        "The clamping force is tight for the first week",
+        "The app is slower than it needs to be",
+        "Call quality outdoors is only okay",
+        "No wired option, which rules them out for flights on older aircraft",
+        "Touch controls trigger when you adjust them",
+        "Case rattles a little"
+      ]
+    },
+    {
+      "id": "laptops",
+      "label": "Laptops",
+      "aliases": ["laptop", "notebook", "ultrabook", "macbook", "computer"],
+      "subcategories": ["ultraportable", "creator", "workstation"],
+      "base_price": 1180.0,
+      "price_spread": 2.4,
+      "shipping_days": [2, 7],
+      "return_window_days": 14,
+      "brands": ["Aurelis", "Northmark", "Kestrel", "Brightline", "Halvard", "Meridian"],
+      "attributes": {
+        "ram_gb": {"kind": "number", "min": 8, "max": 64, "step": 8, "higher_better": true, "unit": "GB", "price_weight": 1.1},
+        "storage_gb": {"kind": "number", "min": 256, "max": 2048, "step": 256, "higher_better": true, "unit": "GB", "price_weight": 0.7},
+        "screen_inches": {"kind": "number", "min": 13, "max": 17, "step": 1, "higher_better": false, "unit": "in", "price_weight": 0.3},
+        "weight_kg": {"kind": "number", "min": 1.0, "max": 2.6, "step": 0.1, "higher_better": false, "unit": "kg", "price_weight": -0.6},
+        "battery_hours": {"kind": "number", "min": 5, "max": 20, "step": 1, "higher_better": true, "unit": "h", "price_weight": 0.8},
+        "discrete_gpu": {"kind": "bool", "premium_bias": 0.55, "price_weight": 1.4},
+        "touchscreen": {"kind": "bool", "premium_bias": 0.4, "price_weight": 0.3},
+        "ports": {"kind": "choice", "values": ["2x USB-C", "2x USB-C + HDMI", "2x USB-C + 2x USB-A + HDMI + SD"], "price_weight": 0.2}
+      },
+      "tags": ["computing", "work", "student", "creative", "portable"],
+      "use_cases": {
+        "travel": ["weight_kg", "battery_hours"],
+        "student": ["weight_kg", "battery_hours"],
+        "video editing": ["discrete_gpu", "ram_gb"],
+        "photo editing": ["screen_inches", "ram_gb"],
+        "coding": ["ram_gb", "storage_gb"],
+        "gaming": ["discrete_gpu", "ram_gb"],
+        "office": ["battery_hours", "weight_kg"]
+      },
+      "review_pros": [
+        "Silent under normal office load",
+        "Screen is bright enough to use outside",
+        "Genuinely gets through a workday without the charger",
+        "Keyboard is the best I have used at this price",
+        "Build has no flex in the lid",
+        "Boots and wakes instantly"
+      ],
+      "review_cons": [
+        "Fans spin up under sustained export",
+        "Only two ports, so you will need a dock",
+        "Webcam is mediocre",
+        "The charger is bulky for a machine this thin",
+        "Memory is soldered, so buy the capacity you need now",
+        "Gets warm on the underside when charging"
+      ]
+    },
+    {
+      "id": "running-shoes",
+      "label": "Running shoes",
+      "aliases": ["running shoe", "trainers", "runners", "sneakers", "shoes"],
+      "subcategories": ["daily-trainer", "race-day", "trail"],
+      "base_price": 138.0,
+      "price_spread": 2.0,
+      "shipping_days": [1, 5],
+      "return_window_days": 60,
+      "brands": ["Fernweh", "Kestrel", "Volta", "Pallas", "Cobalt Row", "Northmark"],
+      "attributes": {
+        "weight_g": {"kind": "number", "min": 170, "max": 330, "step": 5, "higher_better": false, "unit": "g", "price_weight": -0.7},
+        "drop_mm": {"kind": "number", "min": 0, "max": 12, "step": 1, "higher_better": false, "unit": "mm", "price_weight": 0.0},
+        "stack_mm": {"kind": "number", "min": 22, "max": 42, "step": 1, "higher_better": true, "unit": "mm", "price_weight": 0.5},
+        "carbon_plate": {"kind": "bool", "premium_bias": 0.5, "price_weight": 1.6},
+        "waterproof": {"kind": "bool", "premium_bias": 0.35, "price_weight": 0.4},
+        "cushioning": {"kind": "choice", "values": ["firm", "balanced", "plush", "max"], "price_weight": 0.3},
+        "support": {"kind": "choice", "values": ["neutral", "neutral", "stability"], "price_weight": 0.2}
+      },
+      "tags": ["running", "fitness", "outdoor", "marathon", "trail"],
+      "use_cases": {
+        "marathon": ["carbon_plate", "weight_g"],
+        "race": ["carbon_plate", "weight_g"],
+        "daily training": ["cushioning", "stack_mm"],
+        "trail": ["waterproof", "support"],
+        "beginner": ["cushioning", "support"],
+        "overpronation": ["support", "cushioning"],
+        "long runs": ["cushioning", "stack_mm"]
+      },
+      "review_pros": [
+        "Broke in within two runs",
+        "Held up to 400 km with the outsole intact",
+        "Grippy on wet pavement",
+        "Wide enough in the toebox for once",
+        "Noticeably lighter than what I was running in",
+        "Upper breathes well in summer"
+      ],
+      "review_cons": [
+        "Runs half a size small",
+        "The plate is wasted at easy pace",
+        "Outsole wears fast on concrete",
+        "Tongue slides if you do not lace-lock",
+        "Not enough shoe for anything over 15 km",
+        "Narrow heel collar rubs at first"
+      ]
+    },
+    {
+      "id": "coffee-machines",
+      "label": "Coffee machines",
+      "aliases": ["coffee machine", "espresso machine", "coffee maker", "espresso", "brewer"],
+      "subcategories": ["espresso", "bean-to-cup", "filter"],
+      "base_price": 540.0,
+      "price_spread": 3.4,
+      "shipping_days": [3, 9],
+      "return_window_days": 30,
+      "brands": ["Meridian", "Aurelis", "Brightline", "Volta", "Halvard", "Pallas"],
+      "attributes": {
+        "built_in_grinder": {"kind": "bool", "premium_bias": 0.7, "price_weight": 1.3},
+        "milk_system": {"kind": "choice", "values": ["none", "steam wand", "automatic frother"], "price_weight": 0.9},
+        "pressure_bar": {"kind": "number", "min": 9, "max": 20, "step": 1, "higher_better": true, "unit": "bar", "price_weight": 0.3},
+        "tank_litres": {"kind": "number", "min": 0.8, "max": 2.8, "step": 0.1, "higher_better": true, "unit": "L", "price_weight": 0.3},
+        "warmup_seconds": {"kind": "number", "min": 3, "max": 180, "step": 1, "higher_better": false, "unit": "s", "price_weight": -0.8},
+        "pid_control": {"kind": "bool", "premium_bias": 0.6, "price_weight": 1.1},
+        "footprint_cm": {"kind": "number", "min": 18, "max": 42, "step": 1, "higher_better": false, "unit": "cm wide", "price_weight": 0.1}
+      },
+      "tags": ["kitchen", "coffee", "espresso", "appliance", "gift"],
+      "use_cases": {
+        "latte": ["milk_system", "pid_control"],
+        "cappuccino": ["milk_system", "warmup_seconds"],
+        "espresso": ["pid_control", "pressure_bar"],
+        "small kitchen": ["footprint_cm", "tank_litres"],
+        "office": ["tank_litres", "built_in_grinder"],
+        "beginner": ["built_in_grinder", "milk_system"],
+        "filter coffee": ["tank_litres", "warmup_seconds"]
+      },
+      "review_pros": [
+        "Pulls a repeatable shot once dialled in",
+        "Steam wand has enough power for proper microfoam",
+        "Warms up before the kettle does",
+        "Cleaning cycle is two buttons and done",
+        "Grinder is quieter than expected",
+        "Fits under a standard wall cabinet"
+      ],
+      "review_cons": [
+        "Takes a week of wasted beans to dial in",
+        "Drip tray is shallow and needs emptying daily",
+        "The frother is fiddly to clean properly",
+        "Loud enough to wake the house",
+        "Water tank is awkward to refill in place",
+        "Descaling reminders are aggressive"
+      ]
+    },
+    {
+      "id": "monitors",
+      "label": "Monitors",
+      "aliases": ["monitor", "display", "screen", "external display"],
+      "subcategories": ["productivity", "colour-accurate", "high-refresh"],
+      "base_price": 420.0,
+      "price_spread": 3.0,
+      "shipping_days": [2, 8],
+      "return_window_days": 30,
+      "brands": ["Northmark", "Aurelis", "Kestrel", "Brightline", "Halvard", "Cobalt Row"],
+      "attributes": {
+        "size_inches": {"kind": "number", "min": 24, "max": 42, "step": 1, "higher_better": true, "unit": "in", "price_weight": 0.9},
+        "resolution": {"kind": "choice", "values": ["1920x1080", "2560x1440", "3440x1440", "3840x2160"], "price_weight": 1.1},
+        "refresh_hz": {"kind": "number", "min": 60, "max": 240, "step": 15, "higher_better": true, "unit": "Hz", "price_weight": 0.8},
+        "panel": {"kind": "choice", "values": ["IPS", "IPS", "VA", "OLED"], "price_weight": 0.7},
+        "usb_c_power_w": {"kind": "number", "min": 0, "max": 100, "step": 5, "higher_better": true, "unit": "W", "price_weight": 0.6},
+        "height_adjustable": {"kind": "bool", "premium_bias": 0.7, "price_weight": 0.3},
+        "srgb_coverage_pct": {"kind": "number", "min": 95, "max": 100, "step": 1, "higher_better": true, "unit": "%", "price_weight": 0.4}
+      },
+      "tags": ["computing", "desk", "work-from-home", "creative", "gaming"],
+      "use_cases": {
+        "coding": ["size_inches", "resolution"],
+        "photo editing": ["srgb_coverage_pct", "panel"],
+        "video editing": ["resolution", "srgb_coverage_pct"],
+        "gaming": ["refresh_hz", "panel"],
+        "laptop dock": ["usb_c_power_w", "resolution"],
+        "small desk": ["size_inches", "height_adjustable"],
+        "spreadsheets": ["resolution", "size_inches"]
+      },
+      "review_pros": [
+        "One cable for video, data and laptop charging",
+        "Text is sharp at 100% scaling",
+        "Stand adjusts low enough for a standing desk",
+        "Colours were close enough out of the box that I skipped calibrating",
+        "No perceptible backlight bleed",
+        "Built-in hub actually has enough ports"
+      ],
+      "review_cons": [
+        "The stand takes up most of the desk depth",
+        "On-screen menu is a joystick and still awkward",
+        "Coating is grainier than I expected",
+        "Speakers are there to say it has speakers",
+        "Power brick is external and large",
+        "Only one USB-C port carries power"
+      ]
+    },
+    {
+      "id": "backpacks",
+      "label": "Backpacks",
+      "aliases": ["backpack", "rucksack", "daypack", "bag", "travel pack"],
+      "subcategories": ["commuter", "travel", "hiking"],
+      "base_price": 148.0,
+      "price_spread": 2.6,
+      "shipping_days": [1, 5],
+      "return_window_days": 45,
+      "brands": ["Fernweh", "Meridian", "Kestrel", "Volta", "Cobalt Row", "Pallas"],
+      "attributes": {
+        "capacity_litres": {"kind": "number", "min": 14, "max": 45, "step": 1, "higher_better": true, "unit": "L", "price_weight": 0.4},
+        "laptop_inches": {"kind": "number", "min": 13, "max": 17, "step": 1, "higher_better": true, "unit": "in", "price_weight": 0.2},
+        "weight_g": {"kind": "number", "min": 580, "max": 1800, "step": 10, "higher_better": false, "unit": "g", "price_weight": -0.4},
+        "waterproof": {"kind": "bool", "premium_bias": 0.55, "price_weight": 0.7},
+        "carry_on_compliant": {"kind": "bool", "premium_bias": 0.6, "price_weight": 0.5},
+        "material": {"kind": "choice", "values": ["recycled polyester", "ballistic nylon", "waxed canvas", "ripstop nylon"], "price_weight": 0.6},
+        "lifetime_warranty": {"kind": "bool", "premium_bias": 0.45, "price_weight": 0.8}
+      },
+      "tags": ["travel", "commute", "outdoor", "student", "carry-on"],
+      "use_cases": {
+        "commuting": ["laptop_inches", "weight_g"],
+        "travel": ["carry_on_compliant", "capacity_litres"],
+        "carry-on": ["carry_on_compliant", "capacity_litres"],
+        "hiking": ["waterproof", "weight_g"],
+        "student": ["capacity_litres", "laptop_inches"],
+        "cycling": ["waterproof", "weight_g"],
+        "photography": ["capacity_litres", "material"]
+      },
+      "review_pros": [
+        "Opens flat, which makes packing and security simple",
+        "Straps stay comfortable with 10 kg in it",
+        "Water bottle pocket actually holds a one-litre bottle",
+        "Fits under the seat on a budget airline",
+        "Laptop sleeve is suspended off the bottom",
+        "Zips still run smoothly after a year"
+      ],
+      "review_cons": [
+        "Empty weight is high for the capacity",
+        "No external quick-access pocket",
+        "The colour marks easily",
+        "Too structured to squash into an overhead bin",
+        "Hip belt is decorative rather than load-bearing",
+        "Not genuinely waterproof despite the coating"
+      ]
+    },
+    {
+      "id": "smartwatches",
+      "label": "Smartwatches",
+      "aliases": ["smartwatch", "watch", "fitness tracker", "wearable"],
+      "subcategories": ["everyday", "sport", "outdoor"],
+      "base_price": 315.0,
+      "price_spread": 2.8,
+      "shipping_days": [1, 5],
+      "return_window_days": 30,
+      "brands": ["Aurelis", "Northmark", "Kestrel", "Volta", "Halvard", "Meridian"],
+      "attributes": {
+        "battery_days": {"kind": "number", "min": 1, "max": 21, "step": 1, "higher_better": true, "unit": "days", "price_weight": 0.7},
+        "gps": {"kind": "choice", "values": ["connected", "built-in", "dual-band"], "price_weight": 0.9},
+        "water_resistance": {"kind": "choice", "values": ["IP68", "5 ATM", "10 ATM"], "price_weight": 0.4},
+        "ecg": {"kind": "bool", "premium_bias": 0.55, "price_weight": 1.0},
+        "case_mm": {"kind": "number", "min": 38, "max": 49, "step": 1, "higher_better": false, "unit": "mm", "price_weight": 0.1},
+        "always_on_display": {"kind": "bool", "premium_bias": 0.65, "price_weight": 0.5},
+        "sleep_tracking": {"kind": "bool", "premium_bias": 0.8, "price_weight": 0.3}
+      },
+      "tags": ["fitness", "health", "wearable", "running", "gift"],
+      "use_cases": {
+        "running": ["gps", "battery_days"],
+        "swimming": ["water_resistance", "battery_days"],
+        "hiking": ["gps", "battery_days"],
+        "sleep": ["sleep_tracking", "battery_days"],
+        "health": ["ecg", "sleep_tracking"],
+        "small wrist": ["case_mm", "always_on_display"],
+        "everyday": ["battery_days", "always_on_display"]
+      },
+      "review_pros": [
+        "Battery genuinely lasts the week with sleep tracking on",
+        "GPS locks in seconds even under tree cover",
+        "Small enough not to look absurd on a narrow wrist",
+        "Sleep data lines up with how I actually felt",
+        "Survived a month of pool swims without a mark",
+        "Screen is readable in direct sun"
+      ],
+      "review_cons": [
+        "Charging puck is proprietary and easy to lose",
+        "The app pushes a subscription at every opportunity",
+        "Step count is generous",
+        "Always-on display halves the battery",
+        "Band clasp digs in under a jacket cuff",
+        "Notifications are slow to arrive"
+      ]
+    },
+    {
+      "id": "cameras",
+      "label": "Cameras",
+      "aliases": ["camera", "mirrorless", "dslr", "compact camera"],
+      "subcategories": ["mirrorless", "compact", "action"],
+      "base_price": 980.0,
+      "price_spread": 3.2,
+      "shipping_days": [2, 8],
+      "return_window_days": 21,
+      "brands": ["Meridian", "Aurelis", "Northmark", "Brightline", "Kestrel", "Halvard"],
+      "attributes": {
+        "sensor": {"kind": "choice", "values": ["1-inch", "Micro Four Thirds", "APS-C", "full-frame"], "price_weight": 1.5},
+        "megapixels": {"kind": "number", "min": 12, "max": 61, "step": 1, "higher_better": true, "unit": "MP", "price_weight": 0.6},
+        "ibis": {"kind": "bool", "premium_bias": 0.6, "price_weight": 1.1},
+        "video_max": {"kind": "choice", "values": ["1080p60", "4K30", "4K60", "6K30"], "price_weight": 0.8},
+        "weight_g": {"kind": "number", "min": 280, "max": 980, "step": 10, "higher_better": false, "unit": "g", "price_weight": -0.3},
+        "weather_sealed": {"kind": "bool", "premium_bias": 0.5, "price_weight": 0.7},
+        "dual_card_slots": {"kind": "bool", "premium_bias": 0.35, "price_weight": 0.6}
+      },
+      "tags": ["photography", "video", "travel", "creative", "vlogging"],
+      "use_cases": {
+        "travel": ["weight_g", "sensor"],
+        "vlogging": ["video_max", "ibis"],
+        "video": ["video_max", "ibis"],
+        "portraits": ["sensor", "megapixels"],
+        "wildlife": ["weather_sealed", "megapixels"],
+        "events": ["dual_card_slots", "sensor"],
+        "beginner": ["weight_g", "ibis"]
+      },
+      "review_pros": [
+        "Autofocus finds an eye and stays on it",
+        "Light enough that it actually comes on trips",
+        "Files hold up to heavy shadow recovery",
+        "Menus are navigable without the manual",
+        "Stabilisation gets usable handheld video",
+        "Battery outlasts a full day of shooting"
+      ],
+      "review_cons": [
+        "Rolling shutter is visible on fast pans",
+        "Only one card slot, which rules it out for paid work",
+        "Overheats on long 4K takes",
+        "Grip is shallow with a larger lens",
+        "Kit lens does not match the sensor",
+        "No USB charging while shooting"
+      ]
+    }
+  ],
+  "generic_review_pros": [
+    "Arrived two days early and well packed",
+    "Exactly as described",
+    "Second one I have bought",
+    "Good value for what you get",
+    "Support replaced it without an argument"
+  ],
+  "generic_review_cons": [
+    "Packaging was excessive",
+    "Instructions are a QR code and nothing else",
+    "Took three weeks to arrive",
+    "Mine arrived with a scuff on the box",
+    "Price moves around a lot, so wait for a sale"
+  ]
+}

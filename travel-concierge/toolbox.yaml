@@ -1,0 +1,70 @@
+# The Travel Concierge toolbox: the governed, versioned half of the tool surface.
+#
+# Two things live here and nothing else does.
+#
+#   * **Read-only context** — public web search, for the things a sandbox catalogue
+#     cannot know: whether a festival is on that week, whether a visa rule changed.
+#     Nothing behind this connection can spend money or mutate state.
+#   * **Behavioural skills** — the four SKILL.md files under ./skills/, attached by
+#     reference so the toolbox follows each skill's default version.
+#
+# What is deliberately *not* here: `price_itinerary`, `add_to_itinerary`,
+# `request_booking` and `confirm_booking`. Those move money or mutate the traveller's
+# trip, and they stay as Python functions inside the agent's own container image where
+# the confirmation gate is deterministic and cannot be swapped out by publishing a new
+# toolbox version. A governance surface that can be re-pointed is the wrong place for
+# the one control that must not move.
+#
+# Versioning is the point. Every mutation creates a new immutable version; the default
+# only moves when `azd ai toolbox publish ac-travel-tools <version>` says so. A skill
+# can be rewritten and promoted without rebuilding or redeploying the agent image.
+#
+# Created with:  azd ai toolbox create ac-travel-tools --from-file travel-concierge/toolbox.yaml
+# New version:   azd ai toolbox deploy travel-concierge/toolbox.yaml
+#                azd ai toolbox publish ac-travel-tools <version>
+#
+# ## Why there is no `policies:` block
+#
+# Version 1 carried the one the CLI's own `--help` example shows:
+#
+#     policies:
+#       rai_config:
+#         rai_policy_name: Microsoft.Default
+#
+# It was accepted at create time and the toolbox looked healthy — `show` listed one
+# tool and four skills. It was not healthy. Every `tools/list` against the endpoint
+# returned HTTP 400, "RAI policy name must be a fully qualified
+# Microsoft.CognitiveServices accounts/raiPolicies ARM resource ID", so an agent that
+# attached this toolbox would have got no tools from it at all. The failure is only
+# visible by connecting; nothing in create, show or versions reports it.
+#
+# Omitting the block inherits the account's configured RAI policy, which is the policy
+# we want anyway. Naming it here would mean writing the subscription id, resource group
+# and account name into a file that ships — a tenant identifier this repository does not
+# carry, to pin a value that is already the default.
+name: ac-travel-tools
+description: >-
+  Travel Concierge governed tool surface: public web search for live destination
+  context, plus the four versioned behavioural skills the agent loads at run time.
+  Money-moving and state-mutating tools are deliberately excluded and remain in the
+  agent image.
+
+connections:
+  # Public web search. An existing project connection — this file attaches it, it does
+  # not create or modify it.
+  - name: WebIQ
+
+skills:
+  # Version deliberately omitted on every entry: follow each skill's default version, so
+  # promoting a skill reaches the agent without a toolbox change.
+  - name: ac-travel-itinerary-craft
+  - name: ac-travel-budget-discipline
+  - name: ac-travel-booking-consent
+  - name: ac-travel-injection-defense
+
+metadata:
+  solution: travel-concierge
+  # The project folder, spelled in full. The unprefixed form is the root application's
+  # Cosmos database name, and stamping it on an object in a shared Foundry project would
+  # attribute this toolbox to a workload that has nothing to do with it.
+  owner: azure-agentic-commerce

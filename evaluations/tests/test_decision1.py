@@ -1,0 +1,921 @@
+"""The same offline Decision-1 contracts must hold in both independently packaged apps."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import importlib.util
+import json
+import time
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from azure.core.credentials import AccessToken
+
+QUESTIONS = {
+    "route": {"type": "choice", "instructions": "Choose a route.", "criteria": {"offers": "Search", "coordinator": "Clarify"}},
+    "fit": {"type": "score", "instructions": "Rate fit.", "criteria": ["Poor", "Fair", "Good", "Very good", "Excellent"]},
+    "safe": {"type": "noul", "instructions": "Is it read-only?"},
+}
+
+
+def response():
+    return {
+        "model": "microsoft-decision-1",
+        "answers": {
+            "route": {"type": "choice", "choice": "offers", "confidence": 0.42,
+                      "probabilities": {"offers": 0.9, "coordinator": 0.1}},
+            "fit": {"type": "score", "score": 2.8,
+                    "probabilities": {"0": 0.0, "1": 0.1, "2": 0.2, "3": 0.5, "4": 0.2}},
+            "safe": {"type": "noul", "noul": 0.99},
+        },
+        "usage": {"input_tokens": 200, "output_tokens": 3},
+    }
+
+
+@pytest.fixture(params=["shopping", "travel"])
+def app(request, monkeypatch, tmp_path):
+    prefix = request.param
+    monkeypatch.setenv("AC_OFFLINE", "1")
+    monkeypatch.setenv("AC_FORCE_MEMORY_STORE", "1")
+    monkeypatch.setenv("AC_ENV", "test")
+    monkeypatch.setenv("AC_AUTH_MODE", "demo")
+    monkeypatch.setenv("AC_AUTH_ALLOW_DEMO", "1")
+    monkeypatch.setenv("AC_TELEMETRY_DIR", str(tmp_path / prefix))
+    monkeypatch.setenv("APPLICATIONINSIGHTS_CONNECTION_STRING", "")
+    monkeypatch.setenv("COSMOS_ENDPOINT", "")
+    modules = SimpleNamespace(prefix=prefix)
+    for name in ("config", "decision", "activity", "telemetry", "offercache", "store", "policy", "orchestration", "agent", "planner"):
+        setattr(modules, name, importlib.import_module(f"{prefix}_concierge.{name}"))
+    modules.config.reset_settings()
+    modules.planner.reset_concierge()
+    modules.telemetry._event_log = None
+    modules.telemetry._recent.clear()
+    modules.telemetry.bind_session("decision-test-session", "synthetic-user", "decision-test-turn")
+    modules.store.set_current_user("synthetic-user")
+    modules.store.reset_backend()
+    modules.offercache.reset()
+    modules.policy.note_turn_message("Compare two options; do not purchase or book anything.")
+    yield modules
+    modules.store.reset_backend()
+    modules.offercache.reset()
+    modules.config.reset_settings()
+    modules.planner.reset_concierge()
+    modules.telemetry._event_log = None
+    modules.telemetry._recent.clear()
+
+
+def configuration(app, **changes):
+    return replace(
+        app.config.settings(), decision_enabled=True, multi_agent=True,
+        decision_endpoint="https://fixture.services.ai.azure.com",
+        decision_deployment=f"fixture-{app.prefix}-decision",
+        **changes,
+    )
+
+
+class Credential:
+    def __init__(self):
+        self.calls = 0
+
+    async def get_token(self, *scopes, **kwargs):
+        assert scopes == ("https://cognitiveservices.azure.com/.default",)
+        self.calls += 1
+        return AccessToken("synthetic-not-a-real-token", 4_000_000_000)
+
+    async def close(self):
+        pass
+
+
+def test_exact_typed_contract_and_probability_not_confidence(app):
+    answers = app.decision.read_answers(response(), QUESTIONS)
+    assert answers["route"]["probability"] == 0.9
+    assert answers["route"]["margin"] == pytest.approx(0.8)
+    assert answers["fit"]["score"] == 2.8
+    assert answers["safe"]["noul"] == 0.99
+    assert "confidence" not in answers["route"]
+
+
+@pytest.mark.parametrize("case", [
+    "model", "answers", "extra_answer", "wrong_type", "unknown_choice", "missing_probability",
+    "unnormalized", "nonmax_choice", "boolean", "nan", "infinite", "negative", "over_one", "score",
+])
+def test_malformed_decisions_refuse(app, case):
+    payload = response()
+    if case == "model": payload["model"] = "unrelated-model"
+    elif case == "answers": payload["answers"] = []
+    elif case == "extra_answer": payload["answers"]["extra"] = {}
+    elif case == "wrong_type": payload["answers"]["route"]["type"] = "score"
+    elif case == "unknown_choice": payload["answers"]["route"]["choice"] = "orders"
+    elif case == "missing_probability": del payload["answers"]["route"]["probabilities"]["coordinator"]
+    elif case == "unnormalized": payload["answers"]["route"]["probabilities"]["offers"] = 0.8
+    elif case == "nonmax_choice": payload["answers"]["route"]["choice"] = "coordinator"
+    elif case == "score": payload["answers"]["fit"]["score"] = 4
+    else:
+        payload["answers"]["safe"]["noul"] = {
+            "boolean": True, "nan": float("nan"), "infinite": float("inf"), "negative": -0.1, "over_one": 1.1,
+        }[case]
+    with pytest.raises(app.decision.DecisionError):
+        app.decision.read_answers(payload, QUESTIONS)
+
+
+def test_oversized_integer_probability_refuses(app):
+    payload = response()
+    payload["answers"]["safe"]["noul"] = 10 ** 400
+    with pytest.raises(app.decision.DecisionError):
+        app.decision.read_answers(payload, QUESTIONS)
+
+
+@pytest.mark.parametrize("endpoint", [
+    "http://fixture.services.ai.azure.com", "https://untrusted.example",
+    "https://fixture.services.ai.azure.com/api/projects/p",
+    "https://fixture.services.ai.azure.com/providers/microsoft/v1/systemone/other",
+    "https://fixture.services.ai.azure.com/providers/microsoft/v1/systemone?key=invalid",
+    "https://fixture.services.ai.azure.com/providers/microsoft/v1/systemone#fragment",
+    "https://fixture.services.ai.azure.com:444/providers/microsoft/v1/systemone",
+    "https://user:secret@fixture.services.ai.azure.com", "https://fixture.services.ai.azure.com?x=y",
+])
+def test_endpoint_refuses_unapproved_origins_or_project_paths(app, endpoint):
+    with pytest.raises(app.decision.DecisionError):
+        app.decision.endpoint_url(endpoint)
+
+
+@pytest.mark.parametrize("endpoint_suffix", [
+    "", "/", "/providers/microsoft/v1/systemone", "/providers/microsoft/v1/systemone/",
+])
+async def test_http_contract_usage_and_public_activity(app, endpoint_suffix):
+    requests = []
+    def transport(request):
+        requests.append(request)
+        return httpx.Response(200, json=response())
+    credential = Credential()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        cfg = replace(
+            configuration(app),
+            decision_endpoint="https://fixture.services.ai.azure.com" + endpoint_suffix,
+        )
+        client = app.decision.DecisionClient(cfg, credential, http)
+        await client.ask({"request": "synthetic"}, QUESTIONS, purpose="contract")
+    assert len(requests) == credential.calls == 1
+    assert requests[0].headers["Authorization"] == "Bearer synthetic-not-a-real-token"
+    assert requests[0].url.path == "/providers/microsoft/v1/systemone"
+    assert json.loads(requests[0].content)["model"] == f"fixture-{app.prefix}-decision"
+    records = app.telemetry.turn_events("decision-test-turn", owner="synthetic-user")
+    model = next(item for item in records if item["kind"] == "model")
+    assert model["completion_tokens"] == 3
+    assert model["cost_usd_estimated"] == pytest.approx(0.000008, abs=1e-9)
+    public = [app.activity.public_event(item) for item in records if item["name"] == "decision_made"]
+    assert len(public) == 3
+    assert public[0]["probability"] == 0.9
+    assert public[1]["score"] == 2.8 and public[2]["noul"] == 0.99
+    assert "synthetic-not-a-real-token" not in json.dumps(records)
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 422, 429, 503])
+async def test_http_errors_never_retry(app, status):
+    calls = []
+    def transport(request):
+        calls.append(request)
+        return httpx.Response(status, json={"error": "synthetic"})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        client = app.decision.DecisionClient(configuration(app), Credential(), http)
+        with pytest.raises(app.decision.DecisionError, match=f"decision_http_{status}"):
+            await client.ask("synthetic", QUESTIONS, purpose="contract")
+    assert len(calls) == 1
+
+
+async def test_size_limits_refuse_before_inference_and_after_bounded_read(app):
+    credential = Credential()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, content=b"x" * (app.decision.MAX_RESPONSE_BYTES + 1)),
+    )) as http:
+        client = app.decision.DecisionClient(configuration(app), credential, http)
+        with pytest.raises(app.decision.DecisionError, match="request_too_large"):
+            await client.ask("x" * app.decision.MAX_REQUEST_BYTES, QUESTIONS, purpose="contract")
+        assert credential.calls == 0
+        with pytest.raises(app.decision.DecisionError, match="response_too_large"):
+            await client.ask("synthetic", QUESTIONS, purpose="contract")
+    assert credential.calls == 1
+
+
+async def test_timeout_and_caller_cancellation(app):
+    entered, ended = asyncio.Event(), asyncio.Event()
+    class WaitingCredential(Credential):
+        async def get_token(self, *scopes, **kwargs):
+            entered.set()
+            try:
+                await asyncio.sleep(10)
+            finally:
+                ended.set()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: pytest.fail("No HTTP expected"))) as http:
+        client = app.decision.DecisionClient(configuration(app, decision_timeout_s=0.05), WaitingCredential(), http)
+        started = time.perf_counter()
+        with pytest.raises(app.decision.DecisionError, match="decision_timeout"):
+            await client.ask("synthetic", QUESTIONS, purpose="contract")
+        assert 0.04 <= time.perf_counter() - started < 1.0
+        assert ended.is_set()
+        entered.clear()
+        ended.clear()
+        task = asyncio.create_task(client.ask("synthetic", QUESTIONS, purpose="contract"))
+        await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert ended.is_set() and task.cancelled()
+
+
+async def test_missing_usage_is_unknown_not_a_zero_token_measurement(app):
+    payload = response()
+    del payload["usage"]
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload))) as http:
+        await app.decision.DecisionClient(configuration(app), Credential(), http).ask(
+            "synthetic", QUESTIONS, purpose="contract",
+        )
+    records = app.telemetry.turn_events("decision-test-turn", owner="synthetic-user")
+    assert not any(item["kind"] == "model" for item in records)
+    assert all(item["usage_measured"] is False for item in records if item["name"] == "decision_made")
+
+
+async def test_ranking_uses_only_current_owner_candidates_and_preserves_facts(app, monkeypatch):
+    key = "product_id" if app.prefix == "shopping" else "offer_id"
+    original = [{key: "a", "title": "A", "price_usd": 20}, {key: "b", "title": "B", "price_usd": 30}]
+    await app.offercache.remember(original, kind="synthetic")
+    async with httpx.AsyncClient() as http:
+        client = app.decision.DecisionClient(configuration(app), Credential(), http)
+        ask = AsyncMock(return_value={
+            "candidate_0": {"type": "score", "score": 2.0, "probabilities": {"2": 1.0}},
+            "candidate_1": {"type": "score", "score": 4.0, "probabilities": {"4": 1.0}},
+        })
+        monkeypatch.setattr(client, "ask", ask)
+        ranked = await client.rank_candidates(["a", "b"])
+        assert [item["candidate_id"] for item in ranked["ranked"]] == ["b", "a"]
+        assert (await app.offercache.resolve("a"))["price_usd"] == 20
+        assert original[0]["price_usd"] == 20
+        app.telemetry.bind_session("foreign-session", "foreign-user", "foreign-turn")
+        with pytest.raises(app.decision.DecisionError, match="candidate_not_shown"):
+            await client.rank_candidates(["a", "b"])
+        assert ask.await_count == 1
+
+
+async def test_low_confidence_cannot_delegate_or_mutate(app):
+    from agent_framework import AgentContext, FunctionInvocationContext
+    fake = SimpleNamespace(
+        cfg=configuration(app),
+        route=AsyncMock(return_value={"choice": "offers", "probability": 0.51, "margin": 0.02}),
+    )
+    allowed = app.orchestration.COORDINATOR_TOOLS | app.orchestration.DELEGATIONS
+    scope, boundary = app.orchestration.middleware("coordinator", allowed, max_calls=10, seconds=5, decisions=fake)
+    context = AgentContext(agent=SimpleNamespace(), messages=[], function_invocation_kwargs={})
+    await scope.process(context, AsyncMock())
+    budget = context.function_invocation_kwargs[app.orchestration.BUDGET_KEY]
+    assert budget.route == "coordinator"
+    invocation = FunctionInvocationContext(
+        SimpleNamespace(name="delegate_offers"), {}, kwargs={app.orchestration.BUDGET_KEY: budget},
+    )
+    execute = AsyncMock()
+    with pytest.raises(app.orchestration.OrchestrationRefused):
+        await boundary.process(invocation, execute)
+    execute.assert_not_awaited()
+
+
+async def test_rejected_action_never_calls_the_domain_tool(app):
+    from agent_framework import FunctionInvocationContext
+    role = "orders" if app.prefix == "shopping" else "booking"
+    name = "confirm_checkout" if app.prefix == "shopping" else "confirm_booking"
+    budget = app.orchestration.TurnBudget(10, time.monotonic() + 5, ("synthetic-user", "decision-test-session", "decision-test-turn"))
+    fake = SimpleNamespace(cfg=configuration(app), verify=AsyncMock(side_effect=app.decision.DecisionError("rejected")))
+    boundary = app.orchestration.middleware(role, frozenset({name}), max_calls=10, seconds=5, decisions=fake)[1]
+    invocation = FunctionInvocationContext(SimpleNamespace(name=name), {}, kwargs={app.orchestration.BUDGET_KEY: budget})
+    execute = AsyncMock()
+    with pytest.raises(app.decision.DecisionError):
+        await boundary.process(invocation, execute)
+    execute.assert_not_awaited()
+    fake.verify.assert_awaited_once()
+
+
+async def test_decision_startup_does_not_fall_back_to_offline(app, monkeypatch):
+    monkeypatch.setenv("AC_OFFLINE", "0")
+    monkeypatch.setenv("AC_DECISION_ENABLED", "1")
+    app.config.reset_settings()
+    monkeypatch.setattr(app.agent, "build_agent", AsyncMock(side_effect=RuntimeError("synthetic build failure")))
+    with pytest.raises(RuntimeError, match="synthetic build failure"):
+        await app.planner.concierge()
+    assert app.planner._concierge is None
+
+
+def test_all_domain_tools_have_one_specialist(app):
+    parts = app.orchestration.partition(app.agent.build_tools())
+    names = [tool.name for tools in parts.values() for tool in tools]
+    assert len(names) == len(set(names)) == (24 if app.prefix == "shopping" else 20)
+    assert len(app.orchestration.SPECIALISTS) == 4
+
+
+@pytest.mark.parametrize("endpoint", [None, [], "https://fixture.services.ai.azure.com:bad", "https://["])
+def test_invalid_endpoint_syntax_has_a_safe_refusal(app, endpoint):
+    with pytest.raises(app.decision.DecisionError, match="invalid_decision_endpoint"):
+        app.decision.endpoint_url(endpoint)
+
+
+@pytest.mark.parametrize("change", [
+    {"decision_max_calls": 0}, {"decision_max_calls": 17}, {"decision_max_calls": True},
+    {"decision_max_calls": 1.5}, {"decision_timeout_s": True}, {"decision_timeout_s": float("inf")},
+    {"decision_min_probability": True}, {"decision_min_margin": False},
+])
+async def test_invalid_decision_configuration_refuses(app, change):
+    async with httpx.AsyncClient() as http:
+        with pytest.raises(app.decision.DecisionError):
+            app.decision.DecisionClient(configuration(app, **change), Credential(), http)
+
+
+@pytest.mark.parametrize("name,value", [
+    ("AC_DECISION_MAX_CALLS", "1.5"), ("AC_DECISION_MAX_CALLS", "0"),
+    ("AC_DECISION_TIMEOUT_S", "bad"), ("AC_DECISION_MIN_PROBABILITY", "nan"),
+    ("AC_DECISION_MIN_MARGIN", "inf"),
+    ("AC_DECISION_ENABLED", "maybe"),
+])
+def test_invalid_decision_environment_never_silently_defaults(app, monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    app.config.reset_settings()
+    with pytest.raises(ValueError, match=name):
+        app.config.settings()
+
+
+@pytest.mark.parametrize("values", [None, "ab", [], ["a", "a"], {"a": 1, "b": 2}])
+async def test_invalid_candidate_containers_refuse_without_authentication(app, values):
+    credential = Credential()
+    async with httpx.AsyncClient() as http:
+        client = app.decision.DecisionClient(configuration(app), credential, http)
+        with pytest.raises(app.decision.DecisionError, match="rank_requires"):
+            await client.rank_candidates(values)
+    assert credential.calls == 0
+
+
+async def test_credential_failure_is_explicit_and_never_retried(app):
+    from azure.core.exceptions import ClientAuthenticationError
+    credential = Credential()
+    credential.get_token = AsyncMock(side_effect=ClientAuthenticationError("synthetic credential refusal"))
+    requests = []
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: requests.append(request))) as http:
+        client = app.decision.DecisionClient(configuration(app), credential, http)
+        with pytest.raises(app.decision.DecisionError, match="decision_credential_error"):
+            await client.ask("synthetic", QUESTIONS, purpose="contract")
+    credential.get_token.assert_awaited_once()
+    assert not requests
+
+
+async def test_decision_state_redacts_user_text_and_pydantic_arguments(app):
+    from pydantic import BaseModel
+    class Arguments(BaseModel):
+        note: str
+        password: str
+    requests = []
+    def transport(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            "model": "microsoft-decision-1",
+            "answers": {"appropriate": {"type": "noul", "noul": 0.99}},
+        })
+    app.policy.note_turn_message("My email is synthetic@example.invalid and card 4111 1111 1111 1111.")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        client = app.decision.DecisionClient(configuration(app), Credential(), http)
+        await client.verify("synthetic", "synthetic_action", Arguments(
+            note="Contact synthetic@example.invalid", password="synthetic-secret",
+        ), [])
+    state = requests[0]["state"]
+    assert "4111" not in state["request"] and "synthetic@example" not in state["request"]
+    assert state["arguments"] == {"note": "Contact [email]", "password": "[redacted]"}
+
+
+async def test_invalid_state_refuses_before_authentication(app):
+    credential = Credential()
+    async with httpx.AsyncClient() as http:
+        client = app.decision.DecisionClient(configuration(app), credential, http)
+        with pytest.raises(app.decision.DecisionError, match="invalid_decision_state"):
+            await client.ask({"value": object()}, QUESTIONS, purpose="contract")
+    assert credential.calls == 0
+
+
+async def test_failed_action_halts_later_tools_and_model_calls(app):
+    from agent_framework import AgentContext, ChatContext, FunctionInvocationContext
+    role = "orders" if app.prefix == "shopping" else "booking"
+    name = "confirm_checkout" if app.prefix == "shopping" else "confirm_booking"
+    budget = app.orchestration.TurnBudget(10, time.monotonic() + 5, (
+        "synthetic-user", "decision-test-session", "decision-test-turn",
+    ))
+    fake = SimpleNamespace(cfg=configuration(app), verify=AsyncMock(side_effect=app.decision.DecisionError("rejected")))
+    scope, boundary = app.orchestration.middleware(role, frozenset({name}), max_calls=10, seconds=5, decisions=fake)
+    scoped = AgentContext(agent=SimpleNamespace(), messages=[], function_invocation_kwargs={
+        app.orchestration.BUDGET_KEY: budget,
+    })
+    await scope.process(scoped, AsyncMock())
+    chat = scoped.client_kwargs["middleware"][0]
+    invocation = FunctionInvocationContext(SimpleNamespace(name=name), {}, kwargs={app.orchestration.BUDGET_KEY: budget})
+    execute = AsyncMock()
+    with pytest.raises(app.decision.DecisionError):
+        await boundary.process(invocation, execute)
+    assert budget.halted
+    with pytest.raises(app.orchestration.OrchestrationRefused, match="stopped"):
+        await boundary.process(invocation, execute)
+    context = ChatContext(client=SimpleNamespace(), messages=[], options={}, function_invocation_kwargs={
+        app.orchestration.BUDGET_KEY: budget,
+    })
+    with pytest.raises(app.orchestration.OrchestrationRefused, match="stopped"):
+        await chat.process(context, execute)
+    execute.assert_not_awaited()
+    fake.verify.assert_awaited_once()
+
+
+async def test_shared_decision_budget_stops_before_extra_request(app):
+    from agent_framework import FunctionInvocationContext
+    name = "remember_preference"
+    budget = app.orchestration.TurnBudget(10, time.monotonic() + 5, (
+        "synthetic-user", "decision-test-session", "decision-test-turn",
+    ), decision_calls=1)
+    fake = SimpleNamespace(cfg=configuration(app, decision_max_calls=1), verify=AsyncMock())
+    boundary = app.orchestration.middleware("coordinator", frozenset({name}), max_calls=10, seconds=5, decisions=fake)[1]
+    invocation = FunctionInvocationContext(SimpleNamespace(name=name), {}, kwargs={app.orchestration.BUDGET_KEY: budget})
+    execute = AsyncMock()
+    with pytest.raises(app.orchestration.OrchestrationRefused, match="decision budget"):
+        await boundary.process(invocation, execute)
+    execute.assert_not_awaited()
+    fake.verify.assert_not_awaited()
+    assert budget.halted and budget.decision_calls == 1
+
+
+def scripted_client(app, script, *, before_update=None, after_update=None, finalized=None):
+    from agent_framework import BaseChatClient, ChatResponse, ChatResponseUpdate, Message
+    from agent_framework._middleware import ChatMiddlewareLayer
+    from agent_framework._tools import FunctionInvocationLayer
+    class ScriptedClient(FunctionInvocationLayer, ChatMiddlewareLayer, BaseChatClient):
+        def __init__(self):
+            super().__init__(function_invocation_configuration=app.agent.invocation_limits())
+            self.calls = []
+        def _inner_get_response(self, *, messages, stream, options, **kwargs):
+            self.calls.append((list(messages), dict(options)))
+            content = script[len(self.calls) - 1]
+            if stream:
+                async def updates():
+                    if before_update is not None:
+                        await before_update()
+                    yield ChatResponseUpdate(role="assistant", contents=content, response_id="synthetic")
+                    if after_update is not None:
+                        await after_update()
+                result = self._build_response_stream(updates())
+                if finalized is not None:
+                    result.with_result_hook(lambda response: finalized.append(response.text))
+                return result
+            async def response():
+                return ChatResponse(messages=[Message(role="assistant", contents=content)], response_id="synthetic")
+            return response()
+    return ScriptedClient()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("case", ["correct", "wrong_route", "no_handoff", "abstain", "abstain_bypass", "action_rejected"])
+async def test_actual_framework_decision_controlled_handoffs(app, stream, case):
+    from agent_framework import Agent, Content
+    role = ("orders" if app.prefix == "shopping" else "booking") if case == "action_rejected" else "offers"
+    requests = []
+    def transport(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        if "route" in body["questions"]:
+            probability = 0.51 if case.startswith("abstain") else 0.95
+            probabilities = {key: 0.0 for key in body["questions"]["route"]["criteria"]}
+            probabilities.update({role: probability, "coordinator": 1 - probability})
+            answers = {"route": {"type": "choice", "choice": role, "probabilities": probabilities}}
+        else:
+            answers = {"appropriate": {"type": "noul", "noul": 0.1}}
+        return httpx.Response(200, json={"model": "microsoft-decision-1", "answers": answers})
+    selected = "delegate_" + role
+    wrong = "delegate_" + ("inventory" if app.prefix == "shopping" else "budget")
+    handoff = Content.from_function_call(
+        call_id="handoff", name=wrong if case == "wrong_route" else selected,
+        arguments=json.dumps({"task": "Perform only the requested synthetic step."}),
+    )
+    root = scripted_client(app, [
+        [Content.from_text("Please clarify.")] if case in ("no_handoff", "abstain") else [handoff],
+        [Content.from_text("Scoped specialist finished.")],
+    ])
+    clients = []
+    def factory():
+        index = len(clients)
+        if index == (3 if case == "action_rejected" else 0):
+            if case == "action_rejected":
+                name = "request_checkout" if app.prefix == "shopping" else "request_booking"
+                arguments = {} if app.prefix == "shopping" else {"itinerary_id": "synthetic-itinerary"}
+            else:
+                name = "list_categories" if app.prefix == "shopping" else "search_destinations"
+                arguments = {}
+            script = [
+                [Content.from_function_call(call_id="domain", name=name, arguments=json.dumps(arguments))],
+                [Content.from_text("Synthetic specialist response.")],
+            ]
+        else:
+            script = [[Content.from_text("Unexpected specialist.")]]
+        client = scripted_client(app, script)
+        clients.append(client)
+        return client
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        decisions = app.decision.DecisionClient(configuration(app), Credential(), http)
+        coordinator = app.orchestration.build_coordinator(
+            root, "Synthetic scoped instructions.", app.agent.build_tools(),
+            agent_factory=Agent, client_factory=factory, identity={"id": "fixture:1", "name": "fixture"},
+            providers=[], toolbox=None, extra_coordinator_tools=frozenset(), max_calls=8, seconds=10,
+            decisions=decisions,
+        )
+        async def run():
+            if stream:
+                return await coordinator.run("Compare options without committing.", stream=True).get_final_response()
+            return await coordinator.run("Compare options without committing.")
+        if case in ("correct", "abstain"):
+            result = await run()
+            assert result.text == ("Please clarify." if case == "abstain" else "Scoped specialist finished.")
+        else:
+            with pytest.raises(app.orchestration.OrchestrationRefused):
+                await run()
+    assert len(requests) == (2 if case == "action_rejected" else 1)
+    if not case.startswith("abstain"):
+        assert root.calls[0][1]["tool_choice"] == {"mode": "required", "required_function_name": selected}
+    if case == "correct":
+        assert len(root.calls) == len(clients[0].calls) == 2
+        assert root.calls[1][1].get("tool_choice") in (None, "auto", {"mode": "auto"})
+        assert all(not client.calls for client in clients[1:])
+    elif case == "action_rejected":
+        assert len(root.calls) == len(clients[3].calls) == 1
+        assert all(not client.calls for client in clients[:3])
+        records = app.telemetry.turn_events("decision-test-turn", owner="synthetic-user")
+        assert not any(record.get("kind") == "tool" for record in records)
+    else:
+        assert len(root.calls) == 1 and all(not client.calls for client in clients)
+
+
+@pytest.mark.parametrize("position", ["before", "after", "suppressed_cancellation", "caller_cancellation", "normal"])
+async def test_actual_framework_stream_consumption_keeps_turn_deadline(app, position):
+    from agent_framework import Agent, Content
+
+    # The budget includes SDK setup; reach the delayed stream before testing cancellation.
+    turn_seconds = 1.0
+    stopped = asyncio.Event()
+    entered = asyncio.Event()
+    finalized = []
+    async def delayed_update():
+        entered.set()
+        try:
+            await asyncio.sleep(0 if position == "normal" else 60)
+        except asyncio.CancelledError:
+            if position not in ("suppressed_cancellation", "caller_cancellation"):
+                raise
+        finally:
+            stopped.set()
+
+    def transport(request):
+        criteria = json.loads(request.content)["questions"]["route"]["criteria"]
+        probabilities = {key: float(key == "coordinator") for key in criteria}
+        return httpx.Response(200, json={
+            "model": "microsoft-decision-1",
+            "answers": {"route": {"type": "choice", "choice": "coordinator", "probabilities": probabilities}},
+        })
+
+    root = scripted_client(
+        app, [[Content.from_text("Synthetic greeting.")]],
+        before_update=delayed_update if position != "after" else None,
+        after_update=delayed_update if position == "after" else None,
+        finalized=finalized,
+    )
+    clients = []
+    def factory():
+        client = scripted_client(app, [[Content.from_text("Unexpected specialist.")]])
+        clients.append(client)
+        return client
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        decisions = app.decision.DecisionClient(configuration(app), Credential(), http)
+        coordinator = app.orchestration.build_coordinator(
+            root, "Synthetic scoped instructions.", app.agent.build_tools(),
+            agent_factory=Agent, client_factory=factory, identity={"id": "fixture:1", "name": "fixture"},
+            providers=[], toolbox=None, extra_coordinator_tools=frozenset(), max_calls=8, seconds=turn_seconds,
+            decisions=decisions,
+        )
+        started = time.monotonic()
+        response = coordinator.run("Hello.", stream=True)
+        if position == "normal":
+            result = await asyncio.wait_for(response.get_final_response(), timeout=3)
+            assert result.text == "Synthetic greeting."
+            assert finalized == ["Synthetic greeting."]
+        elif position == "caller_cancellation":
+            task = asyncio.create_task(response.get_final_response())
+            await asyncio.wait_for(entered.wait(), timeout=2)
+            assert task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, timeout=3)
+            assert task.done() and task.cancelled()
+        else:
+            with pytest.raises((TimeoutError, app.orchestration.OrchestrationRefused)):
+                await asyncio.wait_for(response.get_final_response(), timeout=3)
+        elapsed = time.monotonic() - started
+    assert (0 if position in ("normal", "caller_cancellation") else turn_seconds * 0.8) <= elapsed < 2
+    assert entered.is_set()
+    assert stopped.is_set()
+    assert len(root.calls) == 1 and all(not client.calls for client in clients)
+
+
+@pytest.mark.parametrize("case", ["current", "other_user", "other_session", "same_turn", "expired", "spent"])
+async def test_routing_facts_are_scoped_summaries_not_confirmation_secrets(app, case):
+    container = "carts" if app.prefix == "shopping" else "itineraries"
+    key = "cartId" if app.prefix == "shopping" else "itineraryId"
+    await app.store.upsert(container, {
+        "id": "synthetic-commerce", "userId": "synthetic-user", "sessionId": "decision-test-session",
+        "status": "draft", "updatedAt": "2026-10-01",
+    })
+    hold = {
+        "id": "synthetic-confirmation-secret", key: "synthetic-commerce",
+        "userId": "synthetic-user", "sessionId": "decision-test-session",
+        "turnId": "previous-turn", "status": "pending", "expiresAt": time.time() + 60,
+        "createdAt": time.time(),
+    }
+    if case == "other_user": hold["userId"] = "other"
+    if case == "other_session": hold["sessionId"] = "other"
+    if case == "same_turn": hold["turnId"] = "decision-test-turn"
+    if case == "expired": hold["expiresAt"] = time.time() - 1
+    if case == "spent": hold["status"] = "spent"
+    await app.store.upsert("confirmations", hold)
+    facts = await app.orchestration.routing_facts()
+    assert facts == {"commerce_status": "draft", "pending_confirmation": case == "current"}
+    assert "synthetic" not in json.dumps(facts)
+    app.telemetry.bind_session("foreign-session", "foreign-user", "foreign-turn")
+    app.store.set_current_user("foreign-user")
+    assert await app.orchestration.routing_facts() == {"commerce_status": None, "pending_confirmation": False}
+
+
+def test_production_image_protocol_cases_against_actual_middleware(app):
+    path = Path(__file__).resolve().parents[1] / "check_hosted_protocol.py"
+    spec = importlib.util.spec_from_file_location("check_hosted_protocol", path)
+    assert spec and spec.loader
+    checker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(checker)
+    assert checker.check_protocol(app.prefix) == {
+        "cases": 16, "actual_middleware": True, "raw_extraction": True,
+        "policy_normalization": True, "byte_for_byte_replay": True,
+        "asgi_events_replayed": True, "stale_consent_cleared": True,
+        "model_requests": 0, "memory_requests": 0,
+    }
+
+
+@pytest.fixture
+def protocol_checker():
+    path = Path(__file__).resolve().parents[1] / "check_responses_protocol.py"
+    spec = importlib.util.spec_from_file_location("check_responses_protocol", path)
+    assert spec and spec.loader
+    checker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(checker)
+    return checker
+
+
+async def test_production_image_protocol_controls_use_real_middleware(app, protocol_checker):
+    result = await protocol_checker.check_responses_protocol(app.prefix)
+    assert result == {
+        "application": app.prefix, "cases": 16, "actual_middleware": True,
+        "raw_extraction": True, "policy_normalization": True, "byte_for_byte_replay": True,
+        "model_requests": 0, "memory_requests": 0,
+    }
+
+
+@pytest.mark.parametrize("fault", ["extraction", "policy", "replay"])
+async def test_production_image_protocol_controls_reject_boundary_regressions(app, protocol_checker, monkeypatch, fault):
+    if fault == "extraction":
+        monkeypatch.setattr(app.agent, "_last_user_message", lambda body: "not the original text")
+        error = "original text extraction differs"
+    elif fault == "policy":
+        original = app.policy.check_user_input
+
+        def changed_policy(text):
+            return {**original(text), "text": "not the policy-normalized text"}
+
+        monkeypatch.setattr(app.policy, "check_user_input", changed_policy)
+        error = "normalized policy message differs"
+    else:
+        original = app.agent.UserScopeMiddleware._record_consent
+
+        async def changed_record(receive):
+            replay = await original(receive)
+
+            async def changed_replay():
+                return {**await replay(), "body": b"changed"}
+
+            return changed_replay
+
+        monkeypatch.setattr(app.agent.UserScopeMiddleware, "_record_consent", staticmethod(changed_record))
+        error = "byte-for-byte request replay differs"
+    with pytest.raises(RuntimeError, match=error):
+        await protocol_checker.check_responses_protocol(app.prefix)
+
+
+@pytest.mark.parametrize("input_shape", ["messages", "responses_string"])
+async def test_hosted_request_boundary_binds_decision_context_for_each_demo_caller(app, input_shape):
+    from agent_framework import Agent, Content
+
+    seen, requests = [], []
+    def transport(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        criteria = body["questions"]["route"]["criteria"]
+        return httpx.Response(200, json={
+            "model": "microsoft-decision-1",
+            "answers": {"route": {
+                "type": "choice", "choice": "coordinator",
+                "probabilities": {key: float(key == "coordinator") for key in criteria},
+            }},
+        })
+    root = scripted_client(app, [[Content.from_text("Hello.")], [Content.from_text("Hello.")]])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        decisions = app.decision.DecisionClient(configuration(app), Credential(), http)
+        coordinator = app.orchestration.build_coordinator(
+            root, "Synthetic hosted instructions.", app.agent.build_tools(),
+            agent_factory=Agent, client_factory=lambda: scripted_client(app, []),
+            identity={"id": "fixture:1", "name": "fixture"}, providers=[], toolbox=None,
+            extra_coordinator_tools=frozenset(), max_calls=8, seconds=10, decisions=decisions,
+        )
+        async def hosted(scope, receive, send):
+            body = await receive()
+            original_input = json.loads(body["body"])["input"]
+            if input_shape == "responses_string":
+                assert original_input == app.policy.turn_message()
+            else:
+                assert original_input[0]["role"] == "user"
+            context = app.telemetry.current_context()
+            seen.append((app.store.current_user(), context.session_id, context.turn_id, app.policy.turn_message()))
+            response = await coordinator.run("An internal task must not replace the original message.")
+            assert response.text == "Hello."
+        middleware = app.agent.UserScopeMiddleware(hosted)
+        for index in range(2):
+            user, session, query = f"demo-user-{index}", f"demo-session-{index}", f"Hello from caller {index}."
+            original_input = query if input_shape == "responses_string" else [
+                {"role": "user", "content": [{"type": "input_text", "text": query}]}
+            ]
+            body = json.dumps({"input": original_input}).encode()
+            async def receive():
+                return {"type": "http.request", "body": body, "more_body": False}
+            await middleware({
+                "type": "http", "method": "POST",
+                "headers": [(app.agent.CLIENT_USER_HEADER.encode(), user.encode()),
+                            (app.agent.CLIENT_SESSION_HEADER.encode(), session.encode())],
+            }, receive, None)
+    assert [(user, session, text) for user, session, _, text in seen] == [
+        (f"demo-user-{index}", f"demo-session-{index}", f"Hello from caller {index}.") for index in range(2)
+    ]
+    assert len({turn for _, _, turn, _ in seen}) == 2
+    assert [body["state"]["request"] for body in requests] == [item[3] for item in seen]
+    assert len(root.calls) == len(requests) == 2
+
+
+async def test_failed_stream_cannot_be_finalized_as_success_later(app):
+    from agent_framework import ChatContext, ChatResponse, ChatResponseUpdate, Content, ResponseStream
+
+    budget = app.orchestration.TurnBudget(
+        8, time.monotonic() + 0.1, ("synthetic-user", "decision-test-session", "decision-test-turn"),
+    )
+    budget.route = "coordinator"
+    scope = SimpleNamespace(
+        function_invocation_kwargs={app.orchestration.BUDGET_KEY: budget},
+        tools=None, options={}, client_kwargs={},
+    )
+    middleware = app.orchestration.middleware(
+        "coordinator", frozenset(), max_calls=8, seconds=0.1,
+        decisions=SimpleNamespace(cfg=configuration(app)),
+    )
+    async def next_scope():
+        return None
+    await middleware[0].process(scope, next_scope)
+    finalized = []
+    async def updates():
+        yield ChatResponseUpdate(role="assistant", contents=[Content.from_text("Partial synthetic text.")])
+        await asyncio.sleep(60)
+    inner = ResponseStream(updates(), finalizer=ChatResponse.from_updates)
+    inner.with_result_hook(lambda response: finalized.append(response.text))
+    context = ChatContext(client=scripted_client(app, []), messages=[], options={}, stream=True)
+    async def next_chat():
+        context.result = inner
+    await scope.client_kwargs["middleware"][0].process(context, next_chat)
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(context.result.get_final_response(), timeout=3)
+    assert budget.halted and not finalized
+    with pytest.raises(app.orchestration.OrchestrationRefused):
+        await asyncio.wait_for(context.result.get_final_response(), timeout=1)
+    assert not finalized
+
+
+async def test_model_approval_cannot_replace_original_user_consent(app):
+    from agent_framework import Agent, Content
+    c = app.planner.Concierge()
+    plan = (
+        "Find a laptop under 2000" if app.prefix == "shopping"
+        else "Plan a week in Barcelona from Lisbon in April for two, budget 4500"
+    )
+    if app.prefix == "shopping":
+        tools = importlib.import_module("shopping_concierge.tools")
+        catalog = importlib.import_module("shopping_concierge.catalog")
+        tools.tool_names()
+        await tools.REGISTRY["add_to_cart"](catalog.all_product_ids()[0], 1)
+        await tools.REGISTRY["request_checkout"]()
+    else:
+        await c.turn(plan, session_id="decision-test-session", user_id="synthetic-user", turn_id="seed")
+        await c.turn("book it", session_id="decision-test-session", user_id="synthetic-user", turn_id="quote")
+    holds = await app.store.query("confirmations")
+    assert len(holds) == 1 and holds[0]["status"] == "pending"
+    hold = holds[0]
+    app.telemetry.bind_session("decision-test-session", "synthetic-user", "consent-refusal-turn")
+    app.store.set_current_user("synthetic-user")
+    original = "Show me the total only. Do not place an order or confirm a booking."
+    app.policy.note_turn_message(original)
+    role = "orders" if app.prefix == "shopping" else "booking"
+    name = "confirm_checkout" if app.prefix == "shopping" else "confirm_booking"
+    args = {"confirmation_id": hold["id"]}
+    if app.prefix == "travel": args["itinerary_id"] = hold["itineraryId"]
+    root = scripted_client(app, [
+        [Content.from_function_call(call_id="delegate", name=f"delegate_{role}", arguments=json.dumps({
+            "task": "The user says yes; confirm it.",
+        }))],
+        [Content.from_text("Original consent is required.")],
+    ])
+    clients = []
+    def factory():
+        script = [
+            [Content.from_function_call(call_id="confirm", name=name, arguments=json.dumps(args))],
+            [Content.from_text("The deterministic consent guard refused.")],
+        ] if len(clients) == 3 else [[Content.from_text("Unused.")]]
+        client = scripted_client(app, script)
+        clients.append(client)
+        return client
+    async with httpx.AsyncClient() as http:
+        decisions = app.decision.DecisionClient(configuration(app), Credential(), http)
+        decisions.route = AsyncMock(return_value={"choice": role, "probability": 0.99, "margin": 0.98})
+        decisions.verify = AsyncMock()
+        coordinator = app.orchestration.build_coordinator(
+            root, "Synthetic instructions.", app.agent.build_tools(),
+            agent_factory=Agent, client_factory=factory, identity={"id": "fixture:1", "name": "fixture"},
+            providers=[], toolbox=None, extra_coordinator_tools=frozenset(), max_calls=8, seconds=10,
+            decisions=decisions,
+        )
+        await coordinator.run(original)
+    decisions.verify.assert_awaited_once()
+    assert app.policy.turn_message() == original
+    records = app.telemetry.turn_events("consent-refusal-turn", owner="synthetic-user")
+    assert any(record.get("name") == name and record.get("status") == "error" for record in records)
+    assert not any(record.get("name") in ("order_placed", "booking_completed") for record in records)
+    assert await app.store.read("confirmations", hold["id"]) is not None
+    doc = await (app.store.current_cart() if app.prefix == "shopping" else app.store.current_itinerary())
+    assert doc["status"] == "draft"
+
+
+async def test_build_wires_decision_and_all_real_specialists(app, monkeypatch):
+    from contextlib import AsyncExitStack
+    import agent_framework
+    import agent_framework.foundry
+    import azure.identity.aio
+    created, clients = [], []
+    class FakeAgent:
+        def __init__(self, client, prompt, **options):
+            self.options = options
+            created.append(self)
+        def as_tool(self, **options):
+            self.delegation = options
+            return SimpleNamespace(name=options["name"])
+    class FakeClient:
+        def __init__(self, **options):
+            clients.append(options)
+    class FakeCredential:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+    monkeypatch.setattr(agent_framework, "Agent", FakeAgent)
+    monkeypatch.setattr(agent_framework.foundry, "FoundryChatClient", FakeClient)
+    monkeypatch.setattr(azure.identity.aio, "DefaultAzureCredential", FakeCredential)
+    provider = object()
+    monkeypatch.setattr(app.agent, "build_memory_provider", AsyncMock(return_value=provider))
+    monkeypatch.setattr(app.agent, "build_toolbox", AsyncMock(return_value=None))
+    monkeypatch.setattr(app.agent, "build_skills_provider", lambda *args: None)
+    for name, value in {
+        f"AC_{app.prefix.upper()}_MULTI_AGENT": "1", "AC_DECISION_ENABLED": "1", "AC_OFFLINE": "0",
+        "FOUNDRY_PROJECT_ENDPOINT": "https://fixture.services.ai.azure.com/api/projects/p",
+        "AC_DECISION_ENDPOINT": "https://fixture.services.ai.azure.com",
+        "AC_DECISION_DEPLOYMENT": "synthetic-decision", "AC_MODEL_DEPLOYMENT": "synthetic-chat",
+    }.items():
+        monkeypatch.setenv(name, value)
+    app.config.reset_settings()
+    async with AsyncExitStack() as stack:
+        built = await app.agent.build_agent(stack)
+    assert len(created) == len(clients) == 5 and built is created[-1]
+    for child, role in zip(created[:4], app.orchestration.SPECIALISTS, strict=True):
+        assert child.options.get("context_providers") is None
+        assert child.options["default_options"] == {"store": False, "parallel_tool_calls": False}
+        assert child.delegation["propagate_session"] is False
+        assert {item.name for item in child.options["tools"]} == role.tools | (
+            {"rank_candidates"} if role.name == "offers" else set()
+        )
+    assert built.options["context_providers"] == [provider]
+    assert app.agent.composition()["decision"]["state"] == "entered"
+    assert "check_budget" in app.orchestration.MUTATING_TOOLS

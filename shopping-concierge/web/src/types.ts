@@ -1,0 +1,357 @@
+/**
+ * The API contract, transcribed from the responses the server actually returns.
+ *
+ * Written against captured payloads rather than from memory of the Python source. Two
+ * separate probe scripts in this project have already reported nonsense because they
+ * guessed a field name — `tools` for `tool_calls`, `synonyms` for `aliases` — and read
+ * `undefined` as a real answer. A type that says `item_count` is the cheapest place to
+ * catch the next one, because `cart.items` stops compiling.
+ */
+
+export type Mode = 'offline' | 'live'
+
+export interface Config {
+  solution: string
+  title: string
+  agent: string
+  version: string
+  mode: Mode
+  model: string
+  prompt_variant: string
+  multi_agent?: boolean
+  decision_model?: string | null
+  decision_rubric?: string | null
+  simulated: boolean
+  disclaimer: string
+  suggestions: string[]
+  /** The questions this build asks people, and the scale each is scored on. */
+  feedback: FeedbackMetric[]
+}
+
+/**
+ * One thing the UI is allowed to ask about a turn.
+ *
+ * Served by the API rather than declared here, because the same definition is what the
+ * server validates submissions against and what it writes into the Foundry annotation.
+ * A hard-coded five-star control in front of a server that expects a 1–4 scale renders
+ * perfectly and rejects every submission, and the UI would have no way to know.
+ */
+export interface FeedbackMetric {
+  name: string
+  scale: 'boolean' | 'likert5' | string
+  question: string
+  scope: 'turn' | 'session' | string
+  min: number
+  max: number
+  threshold: number
+}
+
+export interface FeedbackReceipt {
+  annotation_id: string
+  metric: string
+  score: number
+  label: 'pass' | 'fail' | string
+  scale: string
+  /** False when the turn had aged out before the rating arrived; the score still counts. */
+  correlated: boolean
+  persisted: boolean
+  trace_id: string
+  turn_id: string
+  acknowledgement: string
+  simulated: boolean
+}
+
+export interface Product {
+  product_id: string
+  title: string
+  brand: string
+  category: string
+  subcategory?: string
+  price_usd: number
+  list_price_usd?: number
+  discount_pct?: number
+  currency: string
+  rating?: number
+  review_count?: number
+  in_stock: boolean
+  stock_units?: number
+  shipping_days?: number
+  return_window_days?: number
+  warranty_months?: number
+  description?: string
+  attributes?: Record<string, string | number | boolean>
+  tags?: string[]
+  simulated: boolean
+
+  /** Present on rows that came back from a ranked search. */
+  match_score?: number
+  match_reasons?: string[]
+  /** The offer cache tags every row it stores; always `'product'` here. */
+  kind?: string
+}
+
+export interface CartLine {
+  product_id: string
+  title: string
+  brand: string
+  category: string
+  quantity: number
+  unit_price_usd: number
+  list_price_usd?: number
+  discount_pct?: number
+  line_total_usd: number
+  in_stock: boolean
+  stock_units?: number
+  shipping_days?: number
+  return_window_days?: number
+  simulated: boolean
+}
+
+export interface LineItem {
+  label: string
+  category: string
+  amount_usd: number
+  detail: string
+}
+
+export interface Promotion {
+  applied: boolean
+  code?: string
+  label?: string
+  kind?: string
+  discount_usd: number
+  free_shipping?: boolean
+  reason?: string
+}
+
+export interface Cart {
+  cart_id: string
+  order_reference?: string
+  cart_status: 'draft' | 'ordered' | string
+  line_count: number
+  item_count: number
+  lines: CartLine[]
+  subtotal_usd: number
+  discount_usd: number
+  shipping_usd: number
+  tax_usd: number
+  order_total_usd: number
+  currency: string
+  free_shipping: boolean
+  amount_to_free_shipping_usd: number
+  promotion: Promotion | null
+  /**
+   * Lines whose catalogue price moved since they were added. Declared rather than left
+   * to an index signature because it is rendered: a cart that silently reprices is the
+   * single most trust-destroying thing a shopping agent can do, so the change has to be
+   * visible in the panel and not only in the reply text.
+   */
+  repriced: { product_id: string; title?: string; was_usd: number; now_usd: number }[]
+  unavailable_product_ids: string[]
+  estimated_delivery_days: number
+  line_items: LineItem[]
+  budget_usd: number | null
+  simulated: boolean
+}
+
+export interface RankedProduct {
+  product_id: string
+  title: string
+  brand: string
+  price_usd: number
+  rating?: number
+  rank: number
+  in_stock: boolean
+  /** Why this one placed where it did, in the shopper's terms. */
+  why: string[]
+}
+
+export interface Tradeoff {
+  preferred: string
+  preferred_title: string
+  alternative: string
+  alternative_title: string
+  price_difference_usd: number
+  notes: string[]
+}
+
+export interface Comparison {
+  product_ids: string[]
+  winner_id: string
+  criteria: string[]
+  ranked: RankedProduct[]
+  tradeoffs: Tradeoff[]
+  cross_category: boolean
+  need: string
+  note: string
+}
+
+export interface ToolCall {
+  name: string
+  capability: string
+  status: 'ok' | 'error' | string
+  duration_ms: number
+  arguments: Record<string, unknown>
+  summary: string
+  error_code: string
+}
+
+export interface Guardrail {
+  name: string
+  action: string
+  detail: string
+}
+
+export interface Metrics {
+  duration_ms: number
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  cost_usd_estimated: number
+  tool_call_count: number
+}
+
+export interface PendingConfirmation {
+  awaiting_user_confirmation: boolean
+  order_total_usd: number
+  item_count: number
+  line_count: number
+}
+
+export interface Order {
+  confirmed: boolean
+  order_reference?: string
+  order_total_usd?: number
+  line_count?: number
+}
+
+export interface TurnResult {
+  reply: string
+  session_id: string
+  turn_id: string
+  trace_id: string
+  /**
+   * The turn's root span. Shown in the trace footer so a demo can point at the exact
+   * span an annotation lands on. Never sent back when rating a turn — the server
+   * resolves that itself from the turn id, so that a client cannot annotate a span it
+   * was not served.
+   */
+  span_id: string
+  mode: Mode
+  tool_calls: ToolCall[]
+  cart: Cart | null
+  products: Product[]
+  comparison: Comparison | null
+  pending_confirmation: PendingConfirmation | null
+  order: Order | null
+  /**
+   * Null when nothing was measured.
+   *
+   * The server always sends these. The browser does not: after a reload it builds a
+   * result around the cart and products the server still holds, and that object has no
+   * turn behind it. It used to carry a `Metrics` full of zeros, which `RunDetails` then
+   * printed as a duration, a tool count and the claim that no model had run. Nullable
+   * so that the absence of a measurement cannot be spelled the same way as a
+   * measurement of zero.
+   */
+  metrics: Metrics | null
+  guardrails: Guardrail[]
+  error: string
+  simulated: boolean
+  /**
+   * Set by the browser, never by the server: this result was reconstructed from a saved
+   * session rather than returned by a turn. Read by the UI to say so out loud.
+   */
+  restored?: true
+}
+
+/**
+ * One frame of the live activity stream.
+ *
+ * Deliberately narrow: the server emits these through an allow-list, and anything not
+ * on it — prompts, model output, the shopper's id, a confirmation token — never reaches
+ * the browser. The panel that renders these is a window onto *what the agent did*, not
+ * onto what it was thinking, and the type is written to make that distinction hard to
+ * erode.
+ */
+export interface ActivityEvent {
+  kind: 'stage' | 'tool' | 'business' | 'guardrail' | 'model' | 'feedback' | string
+  name: string
+  ts?: string
+  turn_id?: string
+
+  // The rest mirror `PUBLIC_EVENT_FIELDS` in `api.py` one for one. Keeping the two
+  // lists aligned is what makes this a contract rather than a guess: a field the server
+  // does not allow-list has no business being read here, and a field it does allow-list
+  // should be reachable without a cast.
+  status?: string
+  duration_ms?: number
+  capability?: string
+  count?: number
+  products_returned?: number
+  total_usd?: number
+  within_budget?: boolean
+  can_fulfil?: boolean
+  error_code?: string
+  action?: string
+  injected_fault?: boolean
+  mode?: string
+  cart_id?: string
+  product_id?: string
+  quantity?: number
+  line_count?: number
+  item_count?: number
+  subtotal_usd?: number
+  order_total_usd?: number
+  order_reference?: string
+  code?: string
+  discount_usd?: number
+  saved_usd?: number
+  promo_code?: string
+  budget_usd?: number
+  over_by_usd?: number
+  remedies?: number
+  winner_id?: string
+  prompt_tokens?: number
+  completion_tokens?: number
+  total_tokens?: number
+  model?: string
+
+  // Human annotations. Note the absence of `explanation`: the comment is not on the
+  // server's allow-list, so it never arrives here and must not be read here either.
+  score?: number
+  label?: string
+  scale?: string
+  source?: string
+  actor?: string
+  correlated?: boolean
+  specialist?: string
+  decision_purpose?: string
+  decision_question?: string
+  decision_type?: 'choice' | 'score' | 'noul'
+  candidate_id?: string
+  score_max?: number
+  choice?: string
+  probability?: number
+  probabilities?: Record<string, number>
+  margin?: number
+  noul?: number
+  usage_measured?: boolean
+
+  /** Added by `_public_event`: redacted arguments, and guardrail text for a person. */
+  arguments?: Record<string, unknown>
+  detail?: string
+}
+
+export type ChatRole = 'shopper' | 'concierge'
+
+export interface Message {
+  id: string
+  role: ChatRole
+  text: string
+  /** Present on concierge messages once the turn has finished. */
+  result?: TurnResult
+  /** True while the turn is still running. */
+  pending?: boolean
+  failed?: boolean
+}

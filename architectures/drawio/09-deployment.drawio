@@ -1,0 +1,335 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="09-deployment" id="ac-deployment-v2">
+    <mxGraphModel dx="2400" dy="1360" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2400" pageHeight="1360" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Deployment: two images, two hosts, and no pipeline" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="18" width="2210" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="subtitle" value="Everything below runs from a laptop with az, azd and an Entra identity holding the operator roles from view 06. There is no build agent and no service connection: the deploy path is readable end to end and every step is a command a reader can run. NOT EXECUTED -- no provision, no deploy and no image build has been run against these files, which azure.yaml states in the same words. This view describes a path that is written and tested, not one that has been travelled." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="62" width="2210" height="74" as="geometry"/>
+        </mxCell>
+        <mxCell id="sc" value="Shared estate, and what each solution puts inside it" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="152" width="2210" height="546" as="geometry"/>
+        </mxCell>
+        <mxCell id="h-0" value="Reused  --  never created, never modified" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="56" width="690" height="46" as="geometry"/>
+        </mxCell>
+        <mxCell id="h-1" value="Travel creates inside it" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="730" y="56" width="725" height="46" as="geometry"/>
+        </mxCell>
+        <mxCell id="h-2" value="Shopping creates inside it" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="1475" y="56" width="715" height="46" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-0-0" value="Microsoft Foundry project&#xa;reused by endpoint, never created" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="118" width="690" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-0-1" value="travel-concierge-agent&#xa;one hosted agent, a new version per deploy" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="sc">
+          <mxGeometry x="730" y="118" width="725" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-0-2" value="shopping-concierge-agent&#xa;one hosted agent, a new version per deploy" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="sc">
+          <mxGeometry x="1475" y="118" width="715" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-1-0" value="Azure OpenAI model deployments&#xa;23 present in the project, one called" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="192" width="690" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-1-1" value="nothing  --  0 created" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="sc">
+          <mxGeometry x="730" y="192" width="725" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-1-2" value="nothing  --  0 created" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="sc">
+          <mxGeometry x="1475" y="192" width="715" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-2-0" value="Azure Cosmos DB account (shared)&#xa;serverless, Entra-only" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="266" width="690" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-2-1" value="database ac-travel" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="sc">
+          <mxGeometry x="730" y="266" width="725" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-2-2" value="database ac-shopping" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="sc">
+          <mxGeometry x="1475" y="266" width="715" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-3-0" value="Application Insights (shared)&#xa;one component, three isolation axes" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="340" width="690" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-3-1" value="nothing  --  0 created" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="sc">
+          <mxGeometry x="730" y="340" width="725" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-3-2" value="nothing  --  0 created" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="sc">
+          <mxGeometry x="1475" y="340" width="715" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="cr-0" value="Resource group {resource-group}&#xa;&#xa;Six resources per solution, all created by&#xa;infra/main.bicep. No existing reference appears&#xa;in that file anywhere." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=10;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="418" width="690" height="108" as="geometry"/>
+        </mxCell>
+        <mxCell id="cr-1" value="container registry  --  Log Analytics workspace&#xa;Container Apps environment  --  ac-travel-api&#xa;user-assigned identity  --  one AcrPull assignment" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=10;" vertex="1" parent="sc">
+          <mxGeometry x="730" y="418" width="725" height="108" as="geometry"/>
+        </mxCell>
+        <mxCell id="cr-2" value="container registry  --  Log Analytics workspace&#xa;Container Apps environment  --  ac-shopping-api&#xa;user-assigned identity  --  one AcrPull assignment" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=10;" vertex="1" parent="sc">
+          <mxGeometry x="1475" y="418" width="715" height="108" as="geometry"/>
+        </mxCell>
+        <mxCell id="sc-note" value="Every row above the last one is pre-existing and load-bearing for other workloads: nothing in this deployment creates, resizes, reconfigures or deletes one. The last row is the opposite -- it is created in full, per solution, and an earlier revision of this view and of the architecture README both listed the registry in the wrong column." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="710" width="2210" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="b-head" value="Two images, two hosts" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=19;" vertex="1" parent="1">
+          <mxGeometry x="20" y="774" width="1100" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="b-sub" value="They are separate images, not one image with a switch, because the two fail differently on purpose: the API degrades to the offline planner when the model is unreachable, and the agent host refuses to start. An image that could be either would have to choose one of those behaviours at runtime." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="812" width="2210" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="ag-0" value="Dockerfile.agent&#xa;&#xa;host.py, the agent, the instruction files.&#xa;No React build: the agent has no reason&#xa;to carry one." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=10;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="20" y="876" width="414" height="132" as="geometry"/>
+        </mxCell>
+        <mxCell id="ag-1" value="azd deploy&#xa;&#xa;From a laptop. The Foundry agent&#xa;extension applies the manifest; the&#xa;bicep template never sees the agent." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=10;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="462" y="876" width="414" height="132" as="geometry"/>
+        </mxCell>
+        <mxCell id="ag-2" value="Remote build in the registry&#xa;&#xa;docker.remoteBuild: true. No local&#xa;container engine is needed, and the&#xa;daemon on this machine is not running." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=10;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="904" y="876" width="414" height="132" as="geometry"/>
+        </mxCell>
+        <mxCell id="ag-3" value="A NEW VERSION&#xa;&#xa;create_version upserts BY NAME.&#xa;The previous version stays published&#xa;and its image stays in the registry." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=10;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1346" y="876" width="414" height="132" as="geometry"/>
+        </mxCell>
+        <mxCell id="ag-4" value="Hosted container in Foundry&#xa;&#xa;Serves the Responses protocol at&#xa;version 2.0.0, equal to PROTOCOL_VERSION&#xa;in host.py. Refuses to start if misconfigured." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=10;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1788" y="876" width="414" height="132" as="geometry"/>
+        </mxCell>
+        <mxCell id="age-0" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" edge="1" parent="1" source="ag-0" target="ag-1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="age-1" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" edge="1" parent="1" source="ag-1" target="ag-2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="age-2" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" edge="1" parent="1" source="ag-2" target="ag-3">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="age-3" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" edge="1" parent="1" source="ag-3" target="ag-4">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ap-0" value="Dockerfile&#xa;&#xa;Two stages: npm ci and vite build&#xa;for web/dist, then an editable install&#xa;so the SPA path still resolves." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=10;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1028" width="414" height="132" as="geometry"/>
+        </mxCell>
+        <mxCell id="ap-1" value="azd deploy&#xa;&#xa;Matched to the Container App by the&#xa;azd-service-name tag. Without the tag,&#xa;provision succeeds and deploy has no target." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=10;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="462" y="1028" width="414" height="132" as="geometry"/>
+        </mxCell>
+        <mxCell id="ap-2" value="Remote build in the registry&#xa;&#xa;Same registry, same reason. Pulled&#xa;with the user-assigned identity, which&#xa;holds AcrPull on that registry only." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=10;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="904" y="1028" width="414" height="132" as="geometry"/>
+        </mxCell>
+        <mxCell id="ap-3" value="A NEW REVISION&#xa;&#xa;Single revision mode. Rollback is&#xa;reactivating the previous revision;&#xa;no traffic split is configured." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=10;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1346" y="1028" width="414" height="132" as="geometry"/>
+        </mxCell>
+        <mxCell id="ap-4" value="Container App, public ingress&#xa;&#xa;Port 8080. Serves the API and the SPA&#xa;from one origin, which is why the SPA&#xa;needs no cross-origin configuration." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=10;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1788" y="1028" width="414" height="132" as="geometry"/>
+        </mxCell>
+        <mxCell id="ape-0" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" edge="1" parent="1" source="ap-0" target="ap-1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ape-1" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" edge="1" parent="1" source="ap-1" target="ap-2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ape-2" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" edge="1" parent="1" source="ap-2" target="ap-3">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ape-3" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" edge="1" parent="1" source="ap-3" target="ap-4">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="c-head" value="Six keys in azure.yaml that are silent when wrong" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=19;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1196" width="1400" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="c-sub" value="Silent means the deploy reports success. Every one of these produces a working deployment of the wrong thing, and four of the six produce no log line anywhere saying so." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1234" width="2210" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mf-0h" value="1. name  --  decides new agent vs new version" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1282" width="712" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="mf-0b" value="The registered agent name, and it is NOT inherited from the service key above it. It must read travel-concierge-agent or shopping-concierge-agent in full. The data plane upserts by name, so a name one word short of the right one silently REPLACES a different live application and reports success. This is the only key here whose failure damages something outside the solution, and it is why a name check runs before a deploy starts." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=2;spacingRight=2;spacingTop=2;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1342" width="712" height="144" as="geometry"/>
+        </mxCell>
+        <mxCell id="mf-1h" value="2. env: in azure.yaml is what registers variables" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1282" width="712" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="mf-1b" value="Not a sidecar agent file. A variable added anywhere else deploys, reports success, and is simply absent in the container. That is how an agent ends up emitting a laptop&#x27;s build stamp from a deployed container: the value was set somewhere that looked plausible and was never read." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=2;spacingRight=2;spacingTop=2;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1342" width="712" height="144" as="geometry"/>
+        </mxCell>
+        <mxCell id="mf-2h" value="3. The telemetry connection string must NOT be set" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="1500" y="1282" width="712" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="mf-2b" value="A hard 400 from the versions API -- it is reserved for platform use, as is every name beginning FOUNDRY_ or AGENT_. The runtime injects the project&#x27;s own at start. It is also the reason the deployed agent holds no secret material of any kind: there is nothing in the manifest to leak." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=2;spacingRight=2;spacingTop=2;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1500" y="1342" width="712" height="144" as="geometry"/>
+        </mxCell>
+        <mxCell id="mf-3h" value="4. language: docker, with a remote build" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1496" width="712" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="mf-3b" value="A container deploy, not a code deploy. The image needs a pinned agent framework and a pinned OpenTelemetry; a code deploy resolves requirements at push time, so the versions that were evaluated and the versions that run are only equal by luck." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=2;spacingRight=2;spacingTop=2;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1556" width="712" height="144" as="geometry"/>
+        </mxCell>
+        <mxCell id="mf-4h" value="5. The protocol version is pinned in two places" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1496" width="712" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="mf-4b" value="The manifest declares responses 2.0.0 and host.py declares PROTOCOL_VERSION. 1.0.0 and 2.0.0 are not compatible and the mismatch does not surface at deploy time: the version registers cleanly and then every invocation fails. A test asserts the two are equal, because nothing else would." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=2;spacingRight=2;spacingTop=2;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1556" width="712" height="144" as="geometry"/>
+        </mxCell>
+        <mxCell id="mf-5h" value="6. The startup command is a second copy of the image CMD" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="1500" y="1496" width="712" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="mf-5b" value="The local run path uses the manifest value while the container uses its CMD. Drift between them shows up only in whichever of the two you did not test, which is normally the one you are not looking at when it breaks." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=2;spacingRight=2;spacingTop=2;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1500" y="1556" width="712" height="144" as="geometry"/>
+        </mxCell>
+        <mxCell id="d-head" value="Identity: one grant in the template, three in a script" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=19;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1730" width="1500" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="d-sub" value="The split is deliberate. Data-plane roles on shared resources are not granted from a template anyone can run -- that would be a privilege escalation with a deployment&#x27;s name on it. The template outputs the principal id and a script assigns the rest, one scope at a time, so what was granted is visible in a shell history." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1768" width="2210" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="g-0k" value="AcrPull" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1830" width="470" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="g-0s" value="infra/main.bicep" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="502" y="1830" width="250" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="g-0v" value="Scoped to the registry the template created, not to the resource group. The only role assignment in the template, and the only one that can be, because it names a resource the template owns." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="766" y="1830" width="1464" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="g-1k" value="Cognitive Services OpenAI User" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1896" width="470" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="g-1s" value="grant_roles.sh" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="502" y="1896" width="250" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="g-1v" value="On the model account. Data-plane access to the deployment the concierge calls." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="766" y="1896" width="1464" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="g-2k" value="Foundry User" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1962" width="470" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="g-2s" value="grant_roles.sh" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="502" y="1962" width="250" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="g-2v" value="On the project. Broader than this solution needs -- tracked as F8, along with its reason string, which still describes publishing objects this solution does not create." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="766" y="1962" width="1464" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="g-3k" value="Cosmos DB Built-in Data Contributor" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2028" width="470" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="g-3s" value="grant_roles.sh" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="502" y="2028" width="250" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="g-3v" value="NOT ARM RBAC. A separate assignment system, scoped to this solution&#x27;s database rather than the account, so one solution&#x27;s identity cannot read the other&#x27;s containers." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="766" y="2028" width="1464" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="d-note" value="Two resources in the diagram above are deliberately NOT granted to the runtime identity: the telemetry component, because ingestion uses a connection string the platform injects rather than a role, and the search service, because no such client is ever constructed. Least privilege here is not a claim -- it is the absence of two lines in a script that was easy to write." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2100" width="2210" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-head" value="Order of operations" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=19;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2176" width="1100" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-0" value="0. RBAC  --  ARM roles, then the Cosmos data role" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=16;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2226" width="600" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-0p" value="before everything" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="632" y="2226" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-0c" value="ARM propagation lags about a minute; data-plane roles on the model account lag longer. Grant first, then go and make coffee. A deploy run inside that window fails in a way that looks like a bad name." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="846" y="2226" width="1384" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-1" value="1. Cosmos database, containers, TTL" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=16;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2292" width="600" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-1p" value="before step 3" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="632" y="2292" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-1c" value="The first tool call fails at runtime, inside a user&#x27;s turn. Nothing earlier in the deploy notices." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="846" y="2292" width="1384" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-2" value="2. azd provision" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=16;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2358" width="600" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-2p" value="before step 3" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="632" y="2358" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-2c" value="Creates the registry, workspace, environment, identity and app. Outputs the principal id that step 0 needed -- which is why step 0 is run again, not instead." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="846" y="2358" width="1384" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-3" value="3. azd deploy  --  the agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=16;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2424" width="600" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-3p" value="before step 4" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="632" y="2424" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-3c" value="Registers a new version. If the manifest name is wrong this is the step that overwrites someone else&#x27;s agent, and the step reports success either way." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="846" y="2424" width="1384" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-4" value="4. azd deploy  --  the API and the SPA" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=16;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2490" width="600" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-4p" value="before step 5" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="632" y="2490" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-4c" value="One image, one revision, one public origin. If step 3 has not run the UI loads and every turn fails." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="846" y="2490" width="1384" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-5" value="5. Smoke test, then the isolation test" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=16;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2556" width="600" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-5p" value="before trusting any of it" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="632" y="2556" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="o-5c" value="The isolation test is the one that matters: prove travel traffic never appears under the shopping filters, and the reverse. A shared telemetry component makes that a property to be tested, not assumed." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="846" y="2556" width="1384" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="t-head" value="Two idempotency traps in step 0" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=17;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2636" width="1100" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="tr-0h" value="The Cosmos role assignment duplicates instead of failing" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2680" width="1090" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="tr-0b" value="Creating one without an explicit assignment id mints a fresh identifier on every call, so a re-run does not error -- it ADDS another identical assignment. The tenth run leaves ten. Nothing surfaces this except reading the list." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=4;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2736" width="1090" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="tr-1h" value="Role names in this tenant differ from the documentation" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="1140" y="2680" width="1090" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="tr-1b" value="The documented name for project access does not resolve here; the role that does is named differently. A grant script must try the real name and must REPORT an unknown role rather than counting it as done, or a deploy proceeds with an identity that cannot reach the project." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=4;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1140" y="2736" width="1090" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="f-head" value="Rollback is version selection" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=19;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2846" width="1200" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="f-sub" value="There is no blue/green and no traffic split anywhere in this deployment. Three things can be rolled back and one of them cannot." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2884" width="2210" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-0k" value="Agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=8;spacingRight=8;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2926" width="400" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-0v" value="Repoint to the previous version. The image is still in the registry and the previous version was never mutated." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=4;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="434" y="2926" width="1796" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-1k" value="API and SPA" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=8;spacingRight=8;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2988" width="400" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-1v" value="Reactivate the previous Container Apps revision. One revision is active at a time; there is no traffic split to unwind." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=4;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="434" y="2988" width="1796" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-2k" value="Cosmos" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=8;spacingRight=8;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="3050" width="400" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="rb-2v" value="NO ROLLBACK. Schema changes must be additive. This is the only row here where getting it wrong costs more than a redeploy." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;spacingTop=4;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="434" y="3050" width="1796" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="z-0h" value="Made by hand, before a deploy and outside it" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="20" y="3128" width="1090" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="z-0b" value="Six objects per solution are made before a deploy and outside it. There is no&#xa;hook in the manifest, so nothing re-creates them and nothing checks them:&#xa;&#xa;  four skills      one command each, from skills/.../SKILL.md&#xa;  one toolbox      created from toolbox.yaml, then deployed, then published&#xa;  one memory store provision_memory.py, with its chat and embedding models&#xa;&#xa;The Cosmos database and its six containers are the same shape of gap:&#xa;provision_cosmos.sh is a script a reader runs, not a step a deploy takes.&#xa;&#xa;Deploying without them leaves an agent that starts, records a guardrail event&#xa;and serves the in-image tools alone. That degradation is designed, and it is&#xa;also indistinguishable from a healthy deploy unless the event is read.&#xa;&#xa;F20 is closed and this panel replaces it. Four of the five variables it named&#xa;were deleted. The fifth came back with something behind it, beside three more,&#xa;and a test now walks manifest key to config field to consumer for all four." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="20" y="3184" width="1090" height="268" as="geometry"/>
+        </mxCell>
+        <mxCell id="z-1h" value="Drawn before, and removed" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="1140" y="3128" width="1090" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="z-1b" value="Drawn in the previous revision of this view, and removed because no file&#xa;supports it. Named in English on purpose: a reader who copies an identifier&#xa;out of an architecture diagram will spend an afternoon looking for it.&#xa;&#xa;  --  a static web hosting tier per solution, its routing config file, its&#xa;      deploy step and its rollback row. The API image serves the SPA.&#xa;  --  a system-assigned identity, and a project role that is never assigned.&#xa;  --  two manifest keys that are not in either manifest: a content policy&#xa;      block, and a flag said to stop azd altering the shared project.&#xa;  --  an automated skills-upload and toolbox-publish step. The objects&#xa;      themselves are real and are declared in the repo; the step that&#xa;      would create them is the gap in the panel to the left.&#xa;  --  a search service, three indexes, and two named evaluation objects.&#xa;  --  a claim that five model deployments are consumed. One is called." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1140" y="3184" width="1090" height="268" as="geometry"/>
+        </mxCell>
+        <mxCell id="foot" value="Sources: azure.yaml and infra/main.bicep in both solutions, Dockerfile, Dockerfile.agent, src/{package}/host.py, src/{package}/config.py, scripts/grant_roles.sh, and the console scripts in pyproject.toml, plus the skill and toolbox declarations each solution ships. The left panel is the gap that is still open; the right one is what this view used to claim and no longer does. Both are here because a deployment diagram that only shows the automated path is a diagram of a system nobody has deployed." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="3470" width="2210" height="48" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

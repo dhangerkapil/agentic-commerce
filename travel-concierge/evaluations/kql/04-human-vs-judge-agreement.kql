@@ -1,0 +1,102 @@
+// Does the automated judge agree with the people?
+//
+// The continuous-evaluation judge (judge.py) scores finished turns on task_completion
+// and emits the same gen_ai.evaluation.result event shape as a human annotation, with
+// actor.type = "automated". That is what makes this join possible: one event type, two
+// kinds of judge, correlated to the same trace.
+//
+// This number governs how much the automated scores are worth. The judge runs on every
+// turn; people annotate a handful. If the judge tracks human judgement, its coverage
+// can stand in for theirs and the evaluation loop can run continuously. If it does not,
+// every "task completion rate" derived from it is measuring the judge's rules, not the
+// product — and that failure is invisible without this query.
+//
+// Not a metric to optimize. A judge tuned until it agrees with a small annotated sample
+// has been fitted to that sample; agreement is a check on the judge, and the honest use
+// of a low number is to read the disagreements (bottom of this file) and fix the rules.
+//
+// THE TWO DIRECTIONS ARE NOT EQUALLY BAD. FalsePassPct is the judge calling a turn good
+// that a person called bad: those failures are hidden, and every dashboard built on
+// automated scores is quietly overstating quality. FalseFailPct is the judge being
+// harsh, which wastes review time but does not hide anything. They are reported
+// separately because a single agreement percentage averages a safety problem together
+// with an annoyance.
+
+let Window = 30d;
+let Solution = "travel";
+let Annotations =
+    customEvents
+    | where timestamp > ago(Window)
+    | where name == "gen_ai.evaluation.result"
+    | where tostring(customDimensions["ac.solution"]) == Solution
+    | extend
+        EvalName    = tostring(customDimensions["gen_ai.evaluation.name"]),
+        Score       = todouble(customDimensions["gen_ai.evaluation.score.value"]),
+        Label       = tostring(customDimensions["gen_ai.evaluation.score.label"]),
+        ActorType   = tostring(customDimensions["microsoft.gen_ai.evaluation.actor.type"]),
+        Explanation = tostring(customDimensions["gen_ai.evaluation.explanation"]),
+        Variant     = tostring(customDimensions["microsoft.gen_ai.evaluation.tags.prompt_variant"]),
+        TraceId     = operation_Id
+    // An uncorrelated annotation has nothing to join on. Excluded rather than counted,
+    // because a missing join key would otherwise silently shrink the paired set and
+    // inflate whatever agreement the remaining pairs happen to show.
+    | where isnotempty(TraceId);
+// Annotations APPEND — that is the documented Foundry behaviour and the reason a trace
+// can carry a history of judgements. Taking the latest per (trace, metric) is therefore
+// deliberate: counting every annotation would let one reviewer who changed their mind
+// vote twice, and would weight a heavily-revisited trace above a settled one.
+let Human =
+    Annotations
+    | where ActorType == "human"
+    | summarize arg_max(timestamp, Label, Score, Explanation) by TraceId, EvalName
+    | project TraceId, EvalName, HumanAt = timestamp, HumanLabel = Label, HumanScore = Score, HumanSaid = Explanation;
+let Machine =
+    Annotations
+    | where ActorType == "automated"
+    | summarize arg_max(timestamp, Label, Score, Explanation, Variant) by TraceId, EvalName
+    | project TraceId, EvalName, MachineAt = timestamp, MachineLabel = Label, MachineScore = Score, MachineReason = Explanation, Variant;
+Human
+| join kind=inner (Machine) on TraceId, EvalName
+| extend Agrees = (HumanLabel == MachineLabel)
+| summarize
+    // Read this column first. Agreement over fewer than roughly 30 pairs is a
+    // curiosity, not a finding, and this table will print a confident-looking
+    // percentage for two of them.
+    Paired        = count(),
+    Agreements    = countif(Agrees),
+    AgreementPct  = round(countif(Agrees) * 100.0 / count(), 1),
+    // Judge said pass, human said fail -> a hidden failure.
+    FalsePassPct  = round(countif(MachineLabel == "pass" and HumanLabel == "fail") * 100.0 / count(), 1),
+    // Judge said fail, human said pass -> wasted review, no hidden risk.
+    FalseFailPct  = round(countif(MachineLabel == "fail" and HumanLabel == "pass") * 100.0 / count(), 1),
+    FirstPair     = min(HumanAt),
+    LastPair      = max(HumanAt)
+  by EvalName
+| extend Verdict = case(
+    Paired < 30, "too few paired scores to draw a conclusion",
+    AgreementPct >= 85.0, "judge tracks human judgement",
+    AgreementPct >= 70.0, "judge is usable with review",
+    "judge rules need work: read the disagreements")
+| order by EvalName asc
+
+
+// ---------------------------------------------------------------------------------
+// The disagreements themselves. Replace everything from `Human | join` above with the
+// block below to list them — this is the output worth acting on when AgreementPct is
+// low, because each row names a turn where the rules and a person reached opposite
+// conclusions and says what both of them thought.
+//
+// Human
+// | join kind=inner (Machine) on TraceId, EvalName
+// | where HumanLabel != MachineLabel
+// | project
+//     HumanAt,
+//     TraceId,
+//     EvalName,
+//     Direction = iff(MachineLabel == "pass", "judge too lenient", "judge too harsh"),
+//     HumanLabel, MachineLabel,
+//     HumanSaid,
+//     MachineReason,
+//     Variant
+// | order by HumanAt desc
+// ---------------------------------------------------------------------------------

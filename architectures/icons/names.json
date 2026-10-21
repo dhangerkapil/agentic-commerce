@@ -1,0 +1,58 @@
+{
+  "_comment": [
+    "Semantic name -> content-hashed icon file, assigned by looking at the rendered",
+    "contact sheet (architectures/img/_icons.png), not by trusting the labels in the",
+    "file the icons were extracted from -- those labels name another application's",
+    "components, and draw.io often puts a label on a different cell from the image,",
+    "so the association is unreliable in both directions.",
+    "",
+    "Only icons identified with confidence are named here. Three extracted icons are",
+    "deliberately left unnamed rather than guessed at: a wrong service icon in a",
+    "published architecture is a factual error, and a labelled box is a better answer",
+    "than a plausible-looking wrong picture.",
+    "",
+    "Presence in this map is not permission to draw the service. Several entries below",
+    "(search, content-safety, key-vault, blob) describe services this project does not",
+    "use; they are named so that a future diagram which does use them has the icon,",
+    "and so that a reviewer can see they were identified and consciously not drawn."
+  ],
+
+  "foundry": "icon-d8c441ac",
+  "model": "icon-4859f2c7",
+
+  "container-app": "icon-b53c7e6b",
+  "container-registry": "icon-c134b0a4",
+  "cosmos-db": "icon-b6f1f2af",
+
+  "application-insights": "icon-36c73dea",
+  "log-analytics": "icon-7a244a8d",
+  "metrics": "icon-1396f59a",
+  "alerts": "icon-7aef6aec",
+  "workbook": "icon-02d8bbfe",
+  "insights": "icon-20b3064d",
+  "evaluation": "icon-6e02b7c9",
+
+  "entra-id": "icon-5e88e521",
+  "managed-identity": "icon-fa2e0fb8",
+  "app-registration": "icon-bad6673e",
+  "key": "icon-d69843a7",
+
+  "user": "icon-7c08aa63",
+  "developer": "icon-89010df2",
+  "tools": "icon-c56ef74a",
+  "web": "icon-c3075406",
+
+  "_not_used_by_this_project": {
+    "search": "icon-f7af1213",
+    "content-safety": "icon-b684188a",
+    "key-vault": "icon-712b426f",
+    "blob-storage": "icon-649cdb59",
+    "load-testing": "icon-3401feac",
+    "certificate": "icon-76146613"
+  },
+
+  "_unidentified": [
+    "icon-3cf4ba92",
+    "icon-4d2b2eac"
+  ]
+}

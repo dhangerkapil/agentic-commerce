@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="Degradation and containment" id="degradation-and-containment">
+    <mxGraphModel dx="2400" dy="1360" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2400" pageHeight="1360" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Degradation and containment: two surfaces, opposite policies" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="14" width="1500" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="subtitle" value="One agentic core is served two ways. The API degrades so that a laptop with no subscription can still run the UI; the hosted container refuses to start for the same reason, because nobody is watching it. Both choices are in the source, and both are visible from outside the process." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="56" width="2000" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="deg-box" value="The API surface degrades, and says so" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="120" width="1240" height="600" as="geometry"/>
+        </mxCell>
+        <mxCell id="deg-h0" value="Axis" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="deg-box">
+          <mxGeometry x="20" y="46" width="190" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="deg-h1" value="When" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="deg-box">
+          <mxGeometry x="220" y="46" width="250" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="deg-h2" value="Then" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="deg-box">
+          <mxGeometry x="490" y="46" width="250" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="deg-h3" value="Said how" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="deg-box">
+          <mxGeometry x="760" y="46" width="460" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="d0-a" value="The model" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="deg-box">
+          <mxGeometry x="20" y="86" width="190" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="d0-b" value="planner.concierge cannot build the&#xa;agent -- bad endpoint, no credential,&#xa;no quota -- or AC_OFFLINE=1 is set" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="deg-box">
+          <mxGeometry x="220" y="86" width="250" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="d0-c" value="offline: a deterministic rule-based&#xa;planner over the same tools, with&#xa;no model and no network" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="deg-box">
+          <mxGeometry x="490" y="86" width="250" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="d0-d" value="mode on every response, on /api/health and in the startup banner -- which prints the deployment name only in live mode, and &quot;rule-based planner&quot; otherwise. telemetry.set_execution_mode stamps the mode onto every span, so a number can never be attributed to the wrong system after the fact." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="deg-box">
+          <mxGeometry x="760" y="88" width="460" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="dq0-1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="d0-a" target="d0-b">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="dq0-2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="d0-b" target="d0-c">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="d1-a" value="The state store" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="deg-box">
+          <mxGeometry x="20" y="226" width="190" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="d1-b" value="store.backend cannot reach Cosmos" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="deg-box">
+          <mxGeometry x="220" y="226" width="250" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="d1-c" value="MemoryBackend, in this process,&#xa;for this process&#x27;s lifetime" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="deg-box">
+          <mxGeometry x="490" y="226" width="250" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="d1-d" value="durable: false and database: &quot;(in-process)&quot; on /api/health. The fallback does not pretend to be durable, so nothing downstream reads a write that did not happen." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="deg-box">
+          <mxGeometry x="760" y="228" width="460" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="dq1-1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="d1-a" target="d1-b">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="dq1-2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="d1-b" target="d1-c">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="d2-a" value="One turn" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="deg-box">
+          <mxGeometry x="20" y="366" width="190" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="d2-b" value="any exception inside Concierge.turn,&#xa;from a tool, the model or the store" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="deg-box">
+          <mxGeometry x="220" y="366" width="250" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="d2-c" value="contained: the turn still returns a&#xa;TurnResult, carrying the failure" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="deg-box">
+          <mxGeometry x="490" y="366" width="250" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="d2-d" value="guardrail_event(&quot;turn_exception&quot;, action=&quot;contained&quot;), which lands on the span as ac.guardrail and ac.guardrail.action. A contained turn is counted as a failure by the evaluation harness; containment keeps the surface up, it does not launder the result." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="deg-box">
+          <mxGeometry x="760" y="368" width="460" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="dq2-1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="d2-a" target="d2-b">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="dq2-2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="d2-b" target="d2-c">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="deg-note" value="None of these is the default and none of them is quiet. Every artefact produced under a degraded mode carries mode: &quot;offline&quot; or durable: false, and where a number in this repository came from such a run, the document reporting it says so. That is the whole difference between a fallback and a fiction." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="30" y="740" width="1240" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="ref-box" value="The hosted container refuses, before it serves anything" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1320" y="120" width="1010" height="600" as="geometry"/>
+        </mxCell>
+        <mxCell id="r-start" value="Container starts&#xa;host.serve" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="ref-box">
+          <mxGeometry x="40" y="50" width="260" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="r-g0" value="AC_OFFLINE=1 is set" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E08A1E;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="ref-box">
+          <mxGeometry x="40" y="136" width="260" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="r-w0" value="Serving the rule-based planner from a hosted&#xa;version is the silent failure this whole view&#xa;is about." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ref-box">
+          <mxGeometry x="620" y="134" width="360" height="92" as="geometry"/>
+        </mxCell>
+        <mxCell id="rq-g0" value="yes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#C0392B;exitX=1;exitY=0.5;entryX=0;entryY=0.2;" edge="1" parent="1" source="r-g0" target="r-exit">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="rq-n0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="r-start" target="r-g0">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="r-g1" value="cfg.missing(for_live_agent=True)&#xa;is non-empty" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E08A1E;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="ref-box">
+          <mxGeometry x="40" y="236" width="260" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="r-w1" value="Set from azure.yaml&#x27;s env list for a hosted&#xa;agent, or from .env locally." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ref-box">
+          <mxGeometry x="620" y="234" width="360" height="92" as="geometry"/>
+        </mxCell>
+        <mxCell id="rq-g1" value="yes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#C0392B;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="r-g1" target="r-exit">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="rq-n1" value="no" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="r-g0" target="r-g1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="r-g2" value="cfg.foreign_names() is non-empty" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E08A1E;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="ref-box">
+          <mxGeometry x="40" y="336" width="260" height="68" as="geometry"/>
+        </mxCell>
+        <mxCell id="r-w2" value="create_version upserts on the agent name&#xa;across the data plane. Starting under another&#xa;workload&#x27;s name does not fail -- it replaces&#xa;their deployed agent and looks like success." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ref-box">
+          <mxGeometry x="620" y="334" width="360" height="92" as="geometry"/>
+        </mxCell>
+        <mxCell id="rq-g2" value="yes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#C0392B;exitX=1;exitY=0.5;entryX=0;entryY=0.8;" edge="1" parent="1" source="r-g2" target="r-exit">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="rq-n2" value="no" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="r-g1" target="r-g2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="r-exit" value="SystemExit,&#xa;with a sentence naming&#xa;what to unset or set" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDECEA;strokeColor=#C0392B;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="ref-box">
+          <mxGeometry x="350" y="190" width="230" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="r-serve" value="Serve the Responses&#xa;protocol, version 2.0.0" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="ref-box">
+          <mxGeometry x="40" y="436" width="260" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="rq-serve" value="no" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#0B6A3A;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="r-g2" target="r-serve">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ref-note" value="Why the opposite policy: the difference is who is watching.&#xa;&#xa;A developer sees mode: &quot;offline&quot; on the screen and understands it. A hosted agent that quietly answers from a rule-based planner looks exactly like a working deployment -- the version registers, the health probe goes green, the Playground returns text -- while every quality number measured against it is measuring the wrong system. Failing the container start is loud; serving a shadow implementation is silent, and silent is worse." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ref-box">
+          <mxGeometry x="350" y="428" width="630" height="152" as="geometry"/>
+        </mxCell>
+        <mxCell id="absent-note" value="Not drawn, because not implemented: model tiering, overflow deployments, per-call failover, 429 classification and bounded backoff. record_model_call is invoked once per turn and never with a retry count, so ac.model.retries is always zero. An earlier version of this view drew all of it; that policy belongs to a different application in this repository, and the independent review records how it arrived here as F12." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="1320" y="740" width="1010" height="80" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

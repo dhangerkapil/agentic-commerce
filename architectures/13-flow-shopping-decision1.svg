@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1330" viewBox="0 0 1600 1330" role="img" aria-labelledby="title description">
+<title id="title">Shopping Decision-1 - implemented locally; rollout blocked</title>
+<desc id="description">Two entry paths feed a scoped coordinator with four specialist agents. Decision-1 supplies numerical judgments; existing deterministic controls retain transaction authority. Cloud rollout and live evaluation remain blocked.</desc>
+<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#475569"/></marker></defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<polyline points="225,305 225,370" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<polyline points="390,435 480,440" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<polyline points="815,310 770,370" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<polyline points="1060,440 1170,437.5" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" stroke-dasharray="6 5"/>
+<polyline points="596,510 596,560 225,560 225,615" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<polyline points="712,510 712,580 605,580 605,615" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<polyline points="828,510 828,580 990,580 990,615" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<polyline points="944,510 944,560 1375,560 1375,615" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<polyline points="225,735 225,790 569.5,790 569.5,850" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<polyline points="605,735 605,810 714.4,810 714.4,850" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<polyline points="990,735 990,810 865.6,810 865.6,850" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<polyline points="1375,735 1375,790 1010.5,790 1010.5,850" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<polyline points="475,932.5 390,932.5" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<polyline points="1105,932.5 1210,932.5" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" stroke-dasharray="6 5"/>
+<polyline points="790,1015 790,1080" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="40" y="20" width="1520" height="55" rx="10" fill="none" stroke="none"/>
+<text x="800" y="58" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="28" fill="#0f172a" font-weight="700">Shopping | Decision-1 + Microsoft Agent Framework</text>
+<rect x="40" y="90" width="1520" height="60" rx="10" fill="#fef3c7" stroke="#d97706"/>
+<text x="800" y="126" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#0f172a">LOCAL CONTROLS PASSED | Declared SDK/runtime not validated | Cloud candidate NOT deployed | Existing versions unchanged</text>
+<rect x="60" y="200" width="330" height="105" rx="10" fill="#e0f2fe" stroke="#0284c7"/>
+<text x="225" y="230" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">Web UI + existing Container App API</text>
+<text x="225" y="248.75" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">API identity boundary and scoped</text>
+<text x="225" y="267.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">session</text>
+<text x="225" y="286.25" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">Runs its own in-process coordinator</text>
+<rect x="600" y="190" width="430" height="120" rx="10" fill="#e0f2fe" stroke="#0284c7"/>
+<text x="815" y="227.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">Foundry Responses entry</text>
+<text x="815" y="246.25" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">shopping-concierge-agent</text>
+<text x="815" y="265" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">Separate endpoint; hosted demo owner</text>
+<text x="815" y="283.75" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">End-user identity NOT verified</text>
+<rect x="60" y="370" width="330" height="130" rx="10" fill="#dcfce7" stroke="#16a34a"/>
+<text x="225" y="403.125" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">Request boundary</text>
+<text x="225" y="421.875" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">Owner + session + original user</text>
+<text x="225" y="440.625" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">message</text>
+<text x="225" y="459.375" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">Fresh turn; bounded shared work</text>
+<text x="225" y="478.125" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">Caller mode remains explicit</text>
+<rect x="480" y="370" width="580" height="140" rx="10" fill="#dbeafe" stroke="#2563eb"/>
+<text x="770" y="406" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#0f172a">Coordinator | gpt-5.4</text>
+<text x="770" y="426" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#0f172a">Actual Agent Framework agents-as-tools</text>
+<text x="770" y="446" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#0f172a">Require the selected first delegation</text>
+<text x="770" y="466" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#0f172a">Low confidence: clarify, do not delegate</text>
+<text x="770" y="486" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#0f172a">Shared call budget and streamed deadline</text>
+<rect x="1170" y="355" width="370" height="165" rx="10" fill="#ede9fe" stroke="#7c3aed"/>
+<text x="1355" y="396.25" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">Microsoft-Decision-1</text>
+<text x="1355" y="415" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">kd-decision-1-dz</text>
+<text x="1355" y="433.75" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">choice: specialist + probabilities</text>
+<text x="1355" y="452.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">score: bounded candidate fit</text>
+<text x="1355" y="471.25" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">noul: proposed-action probability</text>
+<text x="1355" y="490" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">Numerical judgments, NOT rationale</text>
+<rect x="60" y="615" width="330" height="120" rx="10" fill="#dbeafe" stroke="#2563eb"/>
+<text x="225" y="654" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Offers specialist</text>
+<text x="225" y="671.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Catalog, reviews, recommendations</text>
+<text x="225" y="689" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Rank 2-5 current scoped candidates</text>
+<text x="225" y="706.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Decision score preserves real IDs</text>
+<rect x="440" y="615" width="330" height="120" rx="10" fill="#dbeafe" stroke="#2563eb"/>
+<text x="605" y="654" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Inventory specialist</text>
+<text x="605" y="671.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Current stock and quantity</text>
+<text x="605" y="689" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Shipping availability</text>
+<text x="605" y="706.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">No invented reservations</text>
+<rect x="825" y="615" width="330" height="120" rx="10" fill="#dbeafe" stroke="#2563eb"/>
+<text x="990" y="645.25" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Cart / pricing specialist</text>
+<text x="990" y="662.75" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Requested cart changes + promotions</text>
+<text x="990" y="680.25" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Tool arithmetic and budget</text>
+<text x="990" y="697.75" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">persistence</text>
+<text x="990" y="715.25" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Decision action check on mutations</text>
+<rect x="1210" y="615" width="330" height="120" rx="10" fill="#dbeafe" stroke="#2563eb"/>
+<text x="1375" y="654" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Orders specialist</text>
+<text x="1375" y="671.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Prepare, confirm, cancel checkout</text>
+<text x="1375" y="689" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Read scoped order status</text>
+<text x="1375" y="706.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Pause for original-user consent</text>
+<rect x="475" y="850" width="630" height="165" rx="10" fill="#dcfce7" stroke="#16a34a"/>
+<text x="790" y="888.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#0f172a">Existing deterministic domain tools</text>
+<text x="790" y="908.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#0f172a">Current offer + stock + exact arithmetic</text>
+<text x="790" y="928.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#0f172a">Owner/session; commits need prior-turn confirmation</text>
+<text x="790" y="948.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#0f172a">Content + totals + expiry + single use</text>
+<text x="790" y="968.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#0f172a">A positive noul score NEVER grants consent</text>
+<text x="790" y="988.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#0f172a">No retry after an uncertain write</text>
+<rect x="60" y="875" width="330" height="115" rx="10" fill="#f1f5f9" stroke="#475569"/>
+<text x="225" y="911.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Owner-scoped data</text>
+<text x="225" y="929" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Offer cache, cart, confirmations</text>
+<text x="225" y="946.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Sandbox orders and preferences</text>
+<text x="225" y="964" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Native Memory not exercised</text>
+<rect x="1210" y="875" width="330" height="115" rx="10" fill="#ede9fe" stroke="#7c3aed"/>
+<text x="1375" y="911.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Separate model measurements</text>
+<text x="1375" y="929" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Deployment, purpose, usage, latency</text>
+<text x="1375" y="946.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">Public probability/score activity</text>
+<text x="1375" y="964" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#0f172a">App Insights; insights read BLOCKED</text>
+<rect x="475" y="1080" width="630" height="105" rx="10" fill="#e0f2fe" stroke="#0284c7"/>
+<text x="790" y="1119.38" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">Sandbox result + numerical Decision details</text>
+<text x="790" y="1138.12" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">No real purchase, payment or new permission</text>
+<text x="790" y="1156.88" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">UI traffic is NOT proven to use the hosted endpoint</text>
+<rect x="40" y="1220" width="1520" height="100" rx="10" fill="#f8fafc" stroke="#64748b"/>
+<text x="800" y="1250.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">EVALUATION: 20 manual synthetic cases; separate 10-case development and 10-case held-out splits. Saved-event scorer, not a model-as-judge pass.</text>
+<text x="800" y="1266.75" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">Routing/confusion/abstention + ranking constraints + advisory action errors + separate Brier scores. Baseline remains active; optimization is unmeasured.</text>
+<text x="800" y="1283" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">LIMITS: at most 100 Decision requests, 24 synthetic turns and 2 sandbox confirmations per app. Only one prior contract request per app consumed.</text>
+<text x="800" y="1299.25" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">Legend: blue = implemented agents/entry paths; green = deterministic gates; purple = numerical decisions/evidence; amber = deployment blocker.</text>
+</svg>

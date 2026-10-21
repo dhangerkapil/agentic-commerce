@@ -1,0 +1,58 @@
+// Pass rate by evaluation metric and scale.
+//
+// The headline satisfaction question: of the judgements people actually left, what
+// share passed, and what was the average score.
+//
+// Source: adapted from "Log end user feedback" on Microsoft Learn ("View feedback in
+// Application Insights"). Two deliberate changes from the published sample, both
+// explained where they occur below.
+//
+// READ THE `Total` COLUMN BEFORE THE `PassRatePct` COLUMN. A pass rate computed over
+// four annotations is not a measurement, and this table will happily print "75.0" for
+// it. That is why Total is projected first and why 06-annotation-coverage.kql exists.
+//
+// The two scales do not mean the same thing and are not averaged together:
+//   boolean (task_completion)        -> 0.0 / 1.0, threshold 1.0. Pass rate IS the
+//                                       mean, so AvgScore is redundant for these rows.
+//   ordinal (recommendation_quality) -> 1.0-5.0, threshold 3.0. AvgScore is the number
+//                                       that carries information; the pass rate throws
+//                                       away the difference between a 3 and a 5.
+
+let Window = 14d;
+let Solution = "shopping";
+customEvents
+| where timestamp > ago(Window)
+| where name == "gen_ai.evaluation.result"
+// Isolation. See 00-telemetry-isolation.kql for why this is the dimension to filter on
+// and the other two are things to check rather than filter by.
+| where tostring(customDimensions["ac.solution"]) == Solution
+| extend
+    // CHANGE 1 vs the Learn sample on the trace-annotations page, which reads
+    // customDimensions["task_completion"]. That looks up a dimension *named*
+    // task_completion, which does not exist. The attribute is gen_ai.evaluation.name
+    // and task_completion is its *value*. The sample on the sibling
+    // log-end-user-feedback page uses the correct key; this pack follows that one.
+    // Left wrong, the column is empty for every row and the summarize collapses two
+    // different metrics into one meaningless group.
+    EvalName  = tostring(customDimensions["gen_ai.evaluation.name"]),
+    Score     = todouble(customDimensions["gen_ai.evaluation.score.value"]),
+    Label     = tostring(customDimensions["gen_ai.evaluation.score.label"]),
+    Source    = tostring(customDimensions["microsoft.gen_ai.human_evaluation.source"]),
+    ActorType = tostring(customDimensions["microsoft.gen_ai.evaluation.actor.type"]),
+    Internal  = parse_json(tostring(customDimensions["internal_properties"]))
+| extend
+    EvalType  = tostring(Internal["gen_ai.evaluation.type"]),
+    Threshold = todouble(Internal["gen_ai.evaluation.threshold"])
+// Humans only. The continuous-evaluation judge emits the same event shape with
+// actor.type = "automated" and NO human_evaluation.source, precisely so it cannot be
+// counted as customer satisfaction. Filtering on the source attribute alone would also
+// exclude it, but stating the actor makes the intent legible to the next reader.
+| where ActorType == "human"
+| where Source in ("builder", "end_user")
+| summarize
+    Total       = count(),
+    Annotators  = dcount(tostring(customDimensions["enduser.pseudo.id"])),
+    PassRatePct = round(countif(Label == "pass") * 100.0 / count(), 1),
+    AvgScore    = round(avg(Score), 2)
+  by EvalName, EvalType, Threshold, bin(timestamp, 1d)
+| order by timestamp desc, EvalName asc

@@ -1,0 +1,107 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "travel-concierge"
+version = "1.0.0"
+description = "Agentic travel commerce on Microsoft Foundry — discovery, itinerary, pricing and sandbox booking with full lifecycle observability."
+requires-python = ">=3.11"
+dependencies = [
+    # The three distributions that actually provide what this package imports, named one by
+    # one instead of through the `agent-framework` convenience package. That name resolves
+    # to `agent-framework-core[all]`, and the `all` extra is about thirty provider bindings —
+    # Bedrock, Anthropic, Gemini, Mistral, Ollama, Redis and the rest — that nothing here
+    # loads. Depending on it would publish an install both far wider than the one the suite
+    # was run against and, unpinned, not the same one twice.
+    #
+    # The split below is not cosmetic. `agent_framework.foundry` is a namespace that core
+    # ships as a lazy re-export table: it maps each symbol to the distribution that defines
+    # it and imports that distribution on first attribute access. So a tree that declares
+    # only core imports the namespace perfectly happily and then raises on `FoundryChatClient`
+    # at runtime — the failure lands on a request, not on the install that caused it. Both
+    # providers are therefore hard dependencies.
+    "agent-framework-core>=1.18,<2",
+    "agent-framework-foundry>=1.10.1,<2",                # FoundryChatClient, FoundryMemoryProvider
+    "agent-framework-foundry-hosting>=1.0.0b260910,<2",  # ResponsesHostServer, FoundryToolbox
+    "azure-identity>=1.19",
+    "azure-cosmos>=4.7",
+    # `store.py` imports `MatchConditions` and the exception base classes from azure-core
+    # by name, so it is declared by name. Every `azure-*` line here already drags it in,
+    # and that is the argument *for* the line rather than against it: an import satisfied
+    # only by somebody else's requirements keeps working until that somebody drops it. The
+    # floor is the highest any of those neighbours already sets, so it constrains nothing
+    # that was not already constrained.
+    "azure-core>=1.31",
+    # The Azure AI Search SDK is deliberately absent. The solution reserves index names and
+    # the deployment passes `SEARCH_ENDPOINT` through, so the dependency looks obviously
+    # required — but nothing queries Search: the catalogue is in-process, and
+    # `tests/test_deployment_config.py` pins that omission so restoring it has to be a
+    # decision rather than a drift. Declaring the SDK anyway would put it in every image to
+    # be imported by nothing.
+    "azure-monitor-opentelemetry>=1.6",
+    "opentelemetry-api>=1.27",
+    "opentelemetry-sdk>=1.27",
+    # `telemetry.instrument_asgi` imports this by name, so it is declared by name.
+    # `azure-monitor-opentelemetry` already requires it, and that is the argument for the
+    # line rather than against it: without this wheel a request has no span, and the
+    # controls that run at the edge — an ignored identity assertion, above all — are
+    # written to the container's local log and exported nowhere. An absent security
+    # signal is the failure mode nobody notices, so it does not get to depend on
+    # somebody else's requirements continuing to supply it.
+    #
+    # The floor is the version the suite runs against rather than the oldest that might
+    # work: `instrument_app(exclude_spans=...)` is what keeps a streamed answer from
+    # exporting a span per chunk, and it is not in every release of this series.
+    "opentelemetry-instrumentation-fastapi>=0.65b0",
+    # The OpenAI SDK is not imported here either: the model is reached through the Foundry
+    # client, and `agent-framework-foundry` pulls `agent-framework-openai` — carrying a
+    # correct floor of its own — when that chain needs one. The `openai>=1.60` this line
+    # used to hold sat a major version below what the chain actually requires, so it
+    # constrained nothing and described the build wrongly.
+    "fastapi>=0.115",
+    # `api.py` and `host.py` import from Starlette directly, so it is declared directly. It
+    # would arrive anyway as a FastAPI dependency, and that is exactly the arrangement worth
+    # not relying on: code that imports a package it does not declare keeps working only for
+    # as long as somebody else's requirements happen to supply it. The floor matches the one
+    # FastAPI itself sets, so this constrains nothing that was not already constrained.
+    "starlette>=0.46",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "httpx>=0.27",
+    # Only `AC_AUTH_MODE=bearer` imports this, and it does so lazily — but it is a hard
+    # dependency rather than an extra on purpose. An image that ships without it turns a
+    # deployment-time configuration choice into a 503 on the first authenticated request,
+    # which is the worst moment to discover a missing wheel. The `crypto` extra is what
+    # brings RS256; PyJWT on its own can only do HMAC, and would reject every real token.
+    "PyJWT[crypto]>=2.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "python-pptx>=1.0",
+]
+
+[project.scripts]
+travel-api = "travel_concierge.api:main"
+travel-host = "travel_concierge.host:main"
+travel-kpi = "travel_concierge.kpi:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+travel_concierge = ["data/*.json", "instructions/*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+# `auto`, so a plain `async def test_` runs. The alternative is a decorator on every
+# async test, and the failure mode when someone forgets it is a test that reports
+# PASS without having awaited anything — a green tick for work that never ran.
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q --strict-markers"
+filterwarnings = ["error::DeprecationWarning:travel_concierge.*"]

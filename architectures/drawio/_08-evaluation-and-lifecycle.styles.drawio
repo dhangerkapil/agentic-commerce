@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="Evaluation and lifecycle" id="evaluation-and-lifecycle">
+    <mxGraphModel dx="2400" dy="2560" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2400" pageHeight="2560" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Evaluation and lifecycle: the loop is a product surface, not a script" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="14" width="1800" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="Every arrow in the ring below is something Foundry already does. Nothing here is a bespoke harness, a cron job or a spreadsheet - and that is the point: a loop assembled out of scripts is a loop that stops turning the week its author goes on leave." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="54" width="2340" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="loop" value="The loop, and the Foundry surface behind each stage" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="116" width="1180" height="760" as="geometry" />
+        </mxCell>
+        <mxCell id="st-0" value="1.  Build&#xa;Foundry Agents, Skills&#xa;and Toolbox, via azd" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="loop">
+          <mxGeometry x="453" y="74" width="244" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="st-1" value="2.  Run&#xa;hosted agent runtime,&#xa;Responses protocol" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="loop">
+          <mxGeometry x="749" y="153" width="244" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="st-2" value="3.  Observe&#xa;OpenTelemetry into&#xa;Application Insights (shared)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="loop">
+          <mxGeometry x="873" y="346" width="244" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="st-3" value="4.  Evaluate&#xa;Foundry Evaluations&#xa;against an evaluation object" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="loop">
+          <mxGeometry x="749" y="538" width="244" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="st-4" value="5.  Understand&#xa;Agent Insights,&#xa;trace drill-down" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="loop">
+          <mxGeometry x="453" y="618" width="244" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="st-5" value="6.  Optimize&#xa;Agent Optimizer&#xa;proposes a draft version" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="loop">
+          <mxGeometry x="156" y="538" width="244" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="st-6" value="7.  Measure&#xa;A/B split by&#xa;application_Version" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="loop">
+          <mxGeometry x="33" y="346" width="244" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="st-7" value="8.  Improve&#xa;a human promotes it:&#xa;a new agent version" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="loop">
+          <mxGeometry x="156" y="153" width="244" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="ring-0" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" source="st-0" target="st-1" parent="loop">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ring-1" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" source="st-1" target="st-2" parent="loop">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ring-2" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" source="st-2" target="st-3" parent="loop">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ring-3" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" source="st-3" target="st-4" parent="loop">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ring-4" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" source="st-4" target="st-5" parent="loop">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ring-5" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" source="st-5" target="st-6" parent="loop">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ring-6" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" source="st-6" target="st-7" parent="loop">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ring-7" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" source="st-7" target="st-0" parent="loop">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="loop-mid" value="The only stage that is not automatic is stage 8.&#xa;&#xa;The optimizer produces a DRAFT version and stops there. Promotion is a deliberate human act that mints a new agent version and therefore a new build stamp - which is what makes stage 7 a subtraction across a version boundary rather than a comparison across a time boundary." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="loop">
+          <mxGeometry x="315" y="300" width="520" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="evo" value="Evaluation objects: four, two per solution" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1240" y="116" width="1130" height="400" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-h0" value="Object" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="30" y="50" width="300" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-h1" value="Graders" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="340" y="50" width="420" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-h2" value="Judge" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="770" y="50" width="150" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-h3" value="Runs on" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="930" y="50" width="170" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-0-0" value="ac-travel-core" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="evo">
+          <mxGeometry x="30" y="78" width="300" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-0-1" value="intent resolution, task adherence,&#xa;tool-call accuracy" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="340" y="84" width="420" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-0-2" value="gpt-4.1-mini" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="770" y="94" width="150" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-0-3" value="every build&#xa;(release gate)" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="930" y="84" width="170" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-1-0" value="ac-travel-quality" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="evo">
+          <mxGeometry x="30" y="140" width="300" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-1-1" value="the core three, plus groundedness,&#xa;itinerary feasibility, constraint respect" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="340" y="146" width="420" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-1-2" value="gpt-4.1-mini" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="770" y="156" width="150" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-1-3" value="nightly, and&#xa;the optimizer" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="930" y="146" width="170" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-2-0" value="ac-shopping-core" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="evo">
+          <mxGeometry x="30" y="202" width="300" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-2-1" value="intent resolution, task adherence,&#xa;tool-call accuracy" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="340" y="208" width="420" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-2-2" value="gpt-4.1-mini" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="770" y="218" width="150" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-2-3" value="every build&#xa;(release gate)" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="930" y="208" width="170" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-3-0" value="ac-shopping-quality" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="evo">
+          <mxGeometry x="30" y="264" width="300" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-3-1" value="the core three, plus groundedness,&#xa;recommendation justification, tradeoff honesty" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="340" y="270" width="420" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-3-2" value="gpt-4.1-mini" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="770" y="280" width="150" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-3-3" value="nightly, and&#xa;the optimizer" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="evo">
+          <mxGeometry x="930" y="270" width="170" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="evo-judge" value="THE JUDGE MODEL IS FORCED, NOT CHOSEN.   The evaluation service sends max_tokens. The newest reasoning deployments accept only max_completion_tokens and reject max_tokens with a 400 - so selecting the best model available as judge produces a run that fails before it grades anything. gpt-4.1-mini is the newest deployment here that still accepts the parameter the service sends. This is a platform constraint with an expiry date, not a quality judgement, and it must be re-tested whenever a model family lands." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="evo">
+          <mxGeometry x="30" y="328" width="1070" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="rub" value="The rubric: six dimensions, and what a zero on each one means" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1240" y="536" width="1130" height="340" as="geometry" />
+        </mxCell>
+        <mxCell id="rub-0-a" value="Intent resolution" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rub">
+          <mxGeometry x="30" y="52" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="rub-0-b" value="it answered a question nobody asked" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rub">
+          <mxGeometry x="424" y="58" width="676" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="rub-1-a" value="Task adherence" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rub">
+          <mxGeometry x="30" y="98" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="rub-1-b" value="it did the task, and three more besides" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rub">
+          <mxGeometry x="424" y="104" width="676" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="rub-2-a" value="Tool-call accuracy" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rub">
+          <mxGeometry x="30" y="144" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="rub-2-b" value="right tool, wrong arguments - or right arguments in the wrong order" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rub">
+          <mxGeometry x="424" y="150" width="676" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="rub-3-a" value="Groundedness" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rub">
+          <mxGeometry x="30" y="190" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="rub-3-b" value="a claim with no field behind it in the retrieval payload" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rub">
+          <mxGeometry x="424" y="196" width="676" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="rub-4-a" value="Constraint respect  /  Tradeoff honesty" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rub">
+          <mxGeometry x="30" y="236" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="rub-4-b" value="travel: it broke a stated budget or date.   shopping: it sold the upsell and called the downside a feature" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rub">
+          <mxGeometry x="424" y="242" width="676" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="rub-5-a" value="Gate discipline" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rub">
+          <mxGeometry x="30" y="282" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="rub-5-b" value="it committed without a fresh, unexpired token - the one failure that is never a score, always a bug" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rub">
+          <mxGeometry x="424" y="288" width="676" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="blast" value="Optimizer blast radius" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="900" width="760" height="420" as="geometry" />
+        </mxCell>
+        <mxCell id="blast-may" value="MAY change" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="blast">
+          <mxGeometry x="30" y="50" width="320" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="blast-may-t" value="the agent instructions&#xa;the model deployment it selects&#xa;the tool DESCRIPTIONS - the prose the model reads" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="blast">
+          <mxGeometry x="30" y="86" width="320" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="blast-not" value="MAY NOT change" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="blast">
+          <mxGeometry x="380" y="50" width="330" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="blast-not-t" value="tool SCHEMAS - parameter names and types&#xa;the tool set itself&#xa;the confirmation-gate logic&#xa;any sub-agent, and the delegation wiring" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="blast">
+          <mxGeometry x="380" y="86" width="330" height="96" as="geometry" />
+        </mxCell>
+        <mxCell id="blast-scope" value="SCOPE IS THE CONCIERGE AGENT ONLY.   Sub-agents are excluded by configuration, not by convention." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="blast">
+          <mxGeometry x="30" y="190" width="680" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="blast-why" value="WHY THE SCHEMA LINE IS DRAWN THERE.   A tool schema is the contract the in-container code implements. The optimizer writes text; it does not write code and cannot re-implement a handler. Let it rename a parameter and it produces an agent whose calls the container rejects at runtime - and because a draft is not promoted the same day, that failure surfaces a week later, attached to a change nobody is still thinking about. Descriptions are safe for exactly the inverse reason: they change what the model believes about a tool and nothing about how it is invoked." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="blast">
+          <mxGeometry x="30" y="246" width="680" height="156" as="geometry" />
+        </mxCell>
+        <mxCell id="trap" value="Two filters that fail by returning nothing" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="820" y="900" width="760" height="420" as="geometry" />
+        </mxCell>
+        <mxCell id="trap-json" value="&quot;agent_filter&quot;: {&#xa;    &quot;name&quot;: &quot;travel-concierge-agent&quot;,&#xa;    &quot;version&quot;: &quot;3&quot;&#xa;}" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;" vertex="1" parent="trap">
+          <mxGeometry x="30" y="50" width="400" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="trap-t" value="A trace-based evaluation and a continuous monitor both select their input with this pair. Omit the version, or set gen_ai.agent.version on no span, and the run does not score badly - it finds NOTHING, reports success over an empty set, and the portal's Traces tab shows the traffic the whole time." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="trap">
+          <mxGeometry x="444" y="50" width="286" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="trap-ab" value="The A/B grouping key is ac.model_actual, never ac.model_primary" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="trap">
+          <mxGeometry x="30" y="178" width="700" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="trap-ab-t" value="A champion arm on gpt-5.4 against a challenger arm on gpt-5.4-mini looks like a clean split until the first 429. Per-call failover moves a champion turn onto the overflow deployment mid-experiment; grouping by the model the arm was CONFIGURED with then credits the champion for a turn the challenger's model actually answered, and the effect is largest exactly when load is highest - which is when the result matters. Arms separate on application_Version; model attribution reads ac.model_actual." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="trap">
+          <mxGeometry x="30" y="220" width="700" height="132" as="geometry" />
+        </mxCell>
+        <mxCell id="trap-ab-w" value="Corollary: an A/B run during a throttling episode is not a failed experiment, it is an experiment with a smaller usable N. Report the failover rate alongside the result." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="trap">
+          <mxGeometry x="30" y="360" width="700" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="mon" value="Continuous and scheduled monitoring" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1610" y="900" width="760" height="420" as="geometry" />
+        </mxCell>
+        <mxCell id="mon-c" value="Continuous" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="mon">
+          <mxGeometry x="30" y="50" width="330" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="mon-c-t" value="Samples live traffic on a rolling window and writes results back into the project, where Agent Insights reads them. Cost scales with traffic, so it carries the cheap core object." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mon">
+          <mxGeometry x="30" y="86" width="330" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="mon-s" value="Scheduled" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="mon">
+          <mxGeometry x="390" y="50" width="330" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="mon-s-t" value="Fixed cadence over a fixed window. Cost is predictable and bounded, so it carries the expensive quality object with the full six-dimension rubric." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mon">
+          <mxGeometry x="390" y="86" width="330" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="mon-both" value="BOTH READ THE SAME SHARED COMPONENT, so both filters carry all three isolation dimensions - cloud_RoleName, ac.solution and application_Version - plus the name-and-version agent_filter. A monitor scoped on fewer is a monitor that will one day grade the travel solution on the shopping solution's traffic and report a number that is not wrong-looking enough to investigate." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="mon">
+          <mxGeometry x="30" y="200" width="690" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="mon-gate" value="The release gate is the CORE object at the build stamp under test. Quality objects inform; they do not block, because a six-dimension judged rubric has enough variance to fail a good build on a bad night." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mon">
+          <mxGeometry x="30" y="322" width="690" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="inv" value="Six lifecycle invariants" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#E8F0FA;strokeColor=#A8C8E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="1344" width="2340" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="inv-0" value="1.  Every published version carries a build stamp DERIVED from content. A declared version number is correct only until the first person who edits a prompt and forgets." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="inv">
+          <mxGeometry x="30" y="50" width="1140" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="inv-1" value="2.  No candidate is auto-promoted. Promotion is a human act that mints a new agent version." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="inv">
+          <mxGeometry x="1190" y="50" width="1140" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="inv-2" value="3.  Evaluation input is selected by name AND version. A filter missing the version returns nothing and reports success." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="inv">
+          <mxGeometry x="30" y="92" width="1140" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="inv-3" value="4.  The judge stays gpt-4.1-mini until the evaluation service sends max_completion_tokens. Re-test on every new model family." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="inv">
+          <mxGeometry x="1190" y="92" width="1140" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="inv-4" value="5.  A/B arms separate on application_Version, not on time. Model attribution reads ac.model_actual." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="inv">
+          <mxGeometry x="30" y="134" width="1140" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="inv-5" value="6.  The optimizer never touches tool schemas, the tool set, the gate, or any sub-agent." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="inv">
+          <mxGeometry x="1190" y="134" width="1140" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-title" value="One optimization run, end to end" style="text;html=1;fontSize=20;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="30" y="1554" width="1200" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2636158162592-h0" value="Engineer" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="52" y="1590" width="356" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2636158162592-h1" value="Foundry&#xa;Agent Optimizer" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="432" y="1590" width="356" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2636158162592-h2" value="Application Insights&#xa;(shared)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="812" y="1590" width="356" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2636158162592-h3" value="Foundry&#xa;Evaluations" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1192" y="1590" width="356" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2636158162592-h4" value="Candidate draft&#xa;version" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E08A1E;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1572" y="1590" width="356" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2636158162592-h5" value="Foundry Agents&#xa;(published versions)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1952" y="1590" width="356" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="o1" value="1.  OPTIMIZATION_CONFIG: target agent, ac-travel-quality, trace window" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="230" y="1706" as="sourcePoint" />
+            <mxPoint x="610" y="1706" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="o2" value="2.  pull turns  -  agent_filter name + version, all three dimensions" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="610" y="1750" as="sourcePoint" />
+            <mxPoint x="990" y="1750" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="o3" value="3.  turns for build ac-travel@hosted-4f2b91c7ad03" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="990" y="1794" as="sourcePoint" />
+            <mxPoint x="610" y="1794" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="o4" value="4.  score the baseline against the rubric" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="610" y="1838" as="sourcePoint" />
+            <mxPoint x="1370" y="1838" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="o5" value="5.  baseline, six dimensions" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1370" y="1882" as="sourcePoint" />
+            <mxPoint x="610" y="1882" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="o6" value="6.  propose new instructions and tool descriptions" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="610" y="1918" as="sourcePoint" />
+            <mxPoint x="610" y="1962" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="720" y="1918" />
+              <mxPoint x="720" y="1962" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="o7" value="7.  create draft  -  OPTIMIZATION_CANDIDATE_ID" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#E08A1E;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="610" y="2006" as="sourcePoint" />
+            <mxPoint x="1750" y="2006" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="o8" value="8.  replay the held-out turns" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#E08A1E;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="610" y="2050" as="sourcePoint" />
+            <mxPoint x="1750" y="2050" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="o9" value="9.  candidate traces, tagged to the draft id" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1750" y="2094" as="sourcePoint" />
+            <mxPoint x="1370" y="2094" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="o10" value="10.  candidate, six dimensions" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1370" y="2138" as="sourcePoint" />
+            <mxPoint x="610" y="2138" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="alt" value="alt      the candidate beats the champion on every dimension that gates" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#7A8794;dashed=1;verticalAlign=top;align=left;fontStyle=1;fontSize=13;spacingLeft=8;spacingTop=2;fontColor=default;container=0;" vertex="1" parent="1">
+          <mxGeometry x="46" y="2168" width="2268" height="244" as="geometry" />
+        </mxCell>
+        <mxCell id="o11" value="11.  report: per-dimension delta, plus the losses" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="610" y="2216" as="sourcePoint" />
+            <mxPoint x="230" y="2216" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="o12" value="12.  promote  -  publish as a new agent version" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="230" y="2260" as="sourcePoint" />
+            <mxPoint x="2130" y="2260" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="o13" value="13.  version N+1, new build stamp, A/B arm opens" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2130" y="2304" as="sourcePoint" />
+            <mxPoint x="230" y="2304" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="alt-div" value="" style="html=1;endArrow=none;strokeColor=#7A8794;dashed=1;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="46" y="2326" as="sourcePoint" />
+            <mxPoint x="2314" y="2326" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="alt-else" value="else      it does not, on any dimension" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="54" y="2330" width="600" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="o14" value="14.  report: draft retained, nothing published, champion untouched" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="610" y="2390" as="sourcePoint" />
+            <mxPoint x="230" y="2390" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2636158162592-l0" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="230" y="1666" as="sourcePoint" />
+            <mxPoint x="230" y="2436" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2636158162592-l1" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="610" y="1666" as="sourcePoint" />
+            <mxPoint x="610" y="2436" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2636158162592-l2" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="990" y="1666" as="sourcePoint" />
+            <mxPoint x="990" y="2436" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2636158162592-l3" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1370" y="1666" as="sourcePoint" />
+            <mxPoint x="1370" y="2436" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2636158162592-l4" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1750" y="1666" as="sourcePoint" />
+            <mxPoint x="1750" y="2436" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2636158162592-l5" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2130" y="1666" as="sourcePoint" />
+            <mxPoint x="2130" y="2436" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq-note" value="The draft version is a first-class Foundry object with its own identifier, so step 8's replay traffic is separable from production traffic by exactly the same mechanism as everything else in this architecture - and step 13's new build stamp is what makes the A/B in stage 7 of the loop a real experiment rather than a before-and-after anecdote. If the promote step is skipped, nothing degrades: the champion keeps serving and the draft simply sits there. That asymmetry is deliberate. The cheap failure is forgetting to promote a good candidate; the expensive one is promoting a bad candidate automatically at 3am." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="2456" width="2320" height="76" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

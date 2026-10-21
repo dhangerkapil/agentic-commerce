@@ -1,0 +1,64 @@
+// Did the optimized prompt actually make people happier?
+//
+// The before/after query for the optimization loop. Every annotation carries the prompt
+// variant that produced the turn it judges, as a tag set at annotation time rather than
+// joined afterwards — the variant is knowable at that moment and is a lookup against a
+// dead session later, by which point the config may have moved on.
+//
+// This is the measurement the loop closes on: baseline -> evaluate -> optimize ->
+// re-evaluate. The local report (kpi.compare / kpi.render_comparison) answers the same
+// question from the event log; this answers it from production telemetry, across
+// machines and deployments, which the local log cannot see.
+//
+// TWO VARIANTS' PASS RATES ARE NOT COMPARABLE UNTIL BOTH HAVE A REAL SAMPLE. The
+// Annotations column is projected before the rate for that reason, and MinSample below
+// exists so a variant with three judgements is labelled rather than ranked. An
+// optimization "win" read off an under-powered sample is the most self-flattering
+// number this whole system can produce, because it confirms the thing the person
+// running the query was hoping for.
+//
+// Nor are they comparable across execution modes: offline runs use a deterministic
+// rule-based planner with no model calls, so their scores measure the rules. Mode is a
+// grouping key here, never averaged over.
+
+let Window = 30d;
+let Solution = "travel";
+let MinSample = 30;
+customEvents
+| where timestamp > ago(Window)
+| where name == "gen_ai.evaluation.result"
+| where tostring(customDimensions["ac.solution"]) == Solution
+| extend
+    EvalName  = tostring(customDimensions["gen_ai.evaluation.name"]),
+    Score     = todouble(customDimensions["gen_ai.evaluation.score.value"]),
+    Label     = tostring(customDimensions["gen_ai.evaluation.score.label"]),
+    ActorType = tostring(customDimensions["microsoft.gen_ai.evaluation.actor.type"]),
+    Source    = tostring(customDimensions["microsoft.gen_ai.human_evaluation.source"]),
+    Variant   = tostring(customDimensions["microsoft.gen_ai.evaluation.tags.prompt_variant"]),
+    Mode      = tostring(customDimensions["microsoft.gen_ai.evaluation.tags.execution_mode"]),
+    Internal  = parse_json(tostring(customDimensions["internal_properties"])),
+    TraceId   = operation_Id
+| extend
+    EvalType  = tostring(Internal["gen_ai.evaluation.type"]),
+    AgentVer  = tostring(Internal["gen_ai.agent.version"])
+| where isnotempty(Variant)
+// Switch this to `ActorType == "automated"` to run the same comparison on judge scores,
+// which cover every turn instead of an annotated sample. Do that only after
+// 04-human-vs-judge-agreement.kql shows the judge is worth trusting — otherwise the
+// comparison measures whether the new prompt suits the judge's rules.
+| where ActorType == "human"
+| summarize
+    Annotations  = count(),
+    Traces       = dcount(TraceId),
+    Annotators   = dcount(tostring(customDimensions["enduser.pseudo.id"])),
+    PassRatePct  = round(countif(Label == "pass") * 100.0 / count(), 1),
+    AvgScore     = round(avg(Score), 2),
+    FirstSeen    = min(timestamp),
+    LastSeen     = max(timestamp)
+  by EvalName, EvalType, Variant, Mode
+| extend Confidence = iff(
+    Annotations < MinSample,
+    strcat("under-powered: ", tostring(Annotations), " of ", tostring(MinSample), " needed"),
+    "comparable")
+| project EvalName, EvalType, Variant, Mode, Annotations, Traces, Annotators, PassRatePct, AvgScore, Confidence, FirstSeen, LastSeen
+| order by EvalName asc, Mode asc, Variant asc

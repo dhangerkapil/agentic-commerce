@@ -1,0 +1,458 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="Deployment" id="deployment">
+    <mxGraphModel dx="2400" dy="1850" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2400" pageHeight="1850" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Deployment: no pipeline, no build agent, no service connection" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="14" width="1800" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="Everything here runs from a laptop with az, azd and an Entra identity holding the operator roles from view 06. That is a deliberate property of a reference implementation - the deploy path is readable end to end, and every step is a command someone can run and watch fail. ZERO NEW AZURE RESOURCE TYPES: every created object is either a logical child of an existing resource or an app hosted on an existing platform." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="54" width="2340" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="sc" value="What is reused and what is created, at resource granularity" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="116" width="1180" height="584" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-h0" value="Reused  -  never created, never modified" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="50" width="380" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-h1" value="Travel creates inside it" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="410" y="50" width="370" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-h2" value="Shopping creates inside it" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="790" y="50" width="370" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-0-0" value="Microsoft Foundry project" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="92" width="380" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-0-1" value="travel-concierge-agent&#xa;ac-travel-tools" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="410" y="92" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-0-2" value="shopping-concierge-agent&#xa;ac-shopping-tools" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="790" y="92" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-1-0" value="Azure OpenAI model deployments&#xa;5 consumed of the 23 present" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="150" width="380" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-1-1" value="nothing  -  0 created" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="410" y="150" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-1-2" value="nothing  -  0 created" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="790" y="150" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-2-0" value="Azure Cosmos DB account (shared)&#xa;serverless, Entra-only" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="208" width="380" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-2-1" value="database  ac-travel" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="410" y="208" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-2-2" value="database  ac-shopping" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="790" y="208" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-3-0" value="Azure AI Search service (shared)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="266" width="380" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-3-1" value="ac-travel-offers-idx" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="410" y="266" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-3-2" value="ac-shopping-catalog-idx&#xa;ac-shopping-reviews-idx" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="790" y="266" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-4-0" value="Application Insights (shared)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="324" width="380" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-4-1" value="nothing  -  0 created" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="410" y="324" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-4-2" value="nothing  -  0 created" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="790" y="324" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-5-0" value="Azure Container Registry" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="382" width="380" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-5-1" value="one image for ac-travel-api" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="410" y="382" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-5-2" value="one image for ac-shopping-api" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="790" y="382" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-6-0" value="Resource group  {resource-group}" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="440" width="380" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-6-1" value="ac-travel-api  -  Container Apps&#xa;ac-travel-web  -  Static Web Apps" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="410" y="440" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-6-2" value="ac-shopping-api  -  Container Apps&#xa;ac-shopping-web  -  Static Web Apps" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="790" y="440" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-7-0" value="Foundry Evaluations" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="498" width="380" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-7-1" value="ac-travel-core&#xa;ac-travel-quality" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="410" y="498" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-7-2" value="ac-shopping-core&#xa;ac-shopping-quality" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="sc">
+          <mxGeometry x="790" y="498" width="370" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-note" value="Every row on the left is pre-existing and load-bearing for other workloads. Nothing in this deployment creates, resizes, reconfigures or deletes one." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="sc">
+          <mxGeometry x="20" y="556" width="1140" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="azd" value="Two azd environments, not one" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1240" y="116" width="1130" height="240" as="geometry" />
+        </mxCell>
+        <mxCell id="azd-t" value="azd env:  ac-travel" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="azd">
+          <mxGeometry x="30" y="50" width="500" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="azd-t-v" value="COSMOS_DATABASE     = ac-travel&#xa;TOOLBOX_NAME        = ac-travel-tools&#xa;OTEL_SERVICE_NAME   = travel-concierge-agent&#xa;AC_SOLUTION         = travel" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;" vertex="1" parent="azd">
+          <mxGeometry x="30" y="86" width="500" height="88" as="geometry" />
+        </mxCell>
+        <mxCell id="azd-s" value="azd env:  ac-shopping" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="azd">
+          <mxGeometry x="570" y="50" width="530" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="azd-s-v" value="COSMOS_DATABASE     = ac-shopping&#xa;TOOLBOX_NAME        = ac-shopping-tools&#xa;OTEL_SERVICE_NAME   = shopping-concierge-agent&#xa;AC_SOLUTION         = shopping" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#8A4B08;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;" vertex="1" parent="azd">
+          <mxGeometry x="570" y="86" width="530" height="88" as="geometry" />
+        </mxCell>
+        <mxCell id="azd-n" value="Four variables carry the entire isolation boundary. One environment per solution means they cannot bleed across by being set in a shared scope, and a wrong value becomes a STARTUP FAILURE IN ONE SOLUTION rather than a cross-solution write." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="azd">
+          <mxGeometry x="30" y="182" width="1070" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="mft" value="Six things in the agent manifest that are silent when wrong" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1240" y="380" width="1130" height="320" as="geometry" />
+        </mxCell>
+        <mxCell id="mft-0h" value="1.  name: decides new agent vs new version" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="mft">
+          <mxGeometry x="30" y="50" width="520" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="mft-0b" value="It is the registered agent name and it is NOT inherited from the service key above it. It must read travel-concierge-agent or shopping-concierge-agent. Write shopping-concierge and the deploy publishes version 33 of a different, live application - and reports success." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mft">
+          <mxGeometry x="30" y="80" width="520" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="mft-1h" value="2.  env: in azure.yaml is what registers variables" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="mft">
+          <mxGeometry x="580" y="50" width="520" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="mft-1b" value="Not agent.yaml, not agent.manifest.yaml. A variable added only to those deploys, reports success, and is simply absent in the container. That is how an agent ships emitting a local build stamp from inside a hosted container." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mft">
+          <mxGeometry x="580" y="80" width="520" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="mft-2h" value="3.  APPLICATIONINSIGHTS_CONNECTION_STRING must NOT be set" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="mft">
+          <mxGeometry x="30" y="140" width="520" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="mft-2b" value="A hard 400 from the versions API - reserved for platform use, as are all FOUNDRY_* and AGENT_* names. The runtime injects the project's own at start. It is also why the deployed agent holds NO SECRET AT ALL." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mft">
+          <mxGeometry x="30" y="170" width="520" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="mft-3h" value="4.  Container deploy, not code deploy" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="mft">
+          <mxGeometry x="580" y="140" width="520" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="mft-3b" value="language: docker with docker.remoteBuild: true. The image needs a pinned agent framework and a pinned OpenTelemetry; a code deploy resolves requirements at push time. Remote build means no local Docker daemon." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mft">
+          <mxGeometry x="580" y="170" width="520" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="mft-4h" value="5.  The guardrail policy must be re-declared every deploy" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="mft">
+          <mxGeometry x="30" y="230" width="520" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="mft-4b" value="A deploy writes a fresh agent version and rai_policy is not among the keys preserved automatically. Omit the block and the deploy SILENTLY reverts the agent to the platform default." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mft">
+          <mxGeometry x="30" y="260" width="520" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="mft-5h" value="6.  USE_EXISTING_AI_PROJECT = true" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="mft">
+          <mxGeometry x="580" y="230" width="520" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="mft-5b" value="The Foundry project is shared infrastructure. This is the flag that stops azd from attempting to create or alter it." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mft">
+          <mxGeometry x="580" y="260" width="520" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="adc" value="The agent deploy chain" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="724" width="2340" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="adc-0" value="Source tree&#xa;host.py, instructions, skill bodies" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="adc">
+          <mxGeometry x="20" y="56" width="330" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="adc-1" value="azd deploy&#xa;from a laptop" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="adc">
+          <mxGeometry x="410" y="56" width="330" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="adc-2" value="Remote build in&#xa;Azure Container Registry" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="adc">
+          <mxGeometry x="800" y="56" width="330" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="adc-3" value="Image&#xa;pinned framework, pinned OTel" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="adc">
+          <mxGeometry x="1190" y="56" width="330" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="adc-4" value="A NEW VERSION of the&#xa;named agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="adc">
+          <mxGeometry x="1580" y="56" width="330" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="adc-5" value="Hosted agent container&#xa;running in Foundry" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="adc">
+          <mxGeometry x="1970" y="56" width="330" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="adce-0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=blockThin;endFill=1;strokeWidth=3;fontSize=13;fontColor=default;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" source="adc-0" target="adc-1" parent="adc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="adce-1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=blockThin;endFill=1;strokeWidth=3;fontSize=13;fontColor=default;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" source="adc-1" target="adc-2" parent="adc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="adce-2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=blockThin;endFill=1;strokeWidth=3;fontSize=13;fontColor=default;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" source="adc-2" target="adc-3" parent="adc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="adce-3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=blockThin;endFill=1;strokeWidth=3;fontSize=13;fontColor=default;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" source="adc-3" target="adc-4" parent="adc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="adce-4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=blockThin;endFill=1;strokeWidth=3;fontSize=13;fontColor=default;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" source="adc-4" target="adc-5" parent="adc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="adc-n" value="The new VERSION is the unit of change. Nothing is mutated in place: the previous version stays published and its image stays in the registry, which is the whole of the agent rollback story." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="adc">
+          <mxGeometry x="20" y="138" width="2300" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="wdc" value="The web deploy  -  the SPA and the BFF are not Foundry objects" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="924" width="2340" height="260" as="geometry" />
+        </mxCell>
+        <mxCell id="w-0" value="React + TypeScript SPA" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="wdc">
+          <mxGeometry x="20" y="56" width="330" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="w-1" value="vite build" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="wdc">
+          <mxGeometry x="400" y="56" width="330" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="w-2" value="Static Web Apps&#xa;ac-travel-web / ac-shopping-web" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="wdc">
+          <mxGeometry x="780" y="56" width="330" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="w-3" value="FastAPI BFF" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="wdc">
+          <mxGeometry x="20" y="160" width="330" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="w-4" value="ACR remote build" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="wdc">
+          <mxGeometry x="400" y="160" width="330" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="w-5" value="Container Apps&#xa;ac-travel-api / ac-shopping-api" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="wdc">
+          <mxGeometry x="780" y="160" width="330" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="we-0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=blockThin;endFill=1;strokeWidth=3;fontSize=13;fontColor=default;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" source="w-0" target="w-1" parent="wdc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="we-1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=blockThin;endFill=1;strokeWidth=3;fontSize=13;fontColor=default;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" source="w-1" target="w-2" parent="wdc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="we-2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=blockThin;endFill=1;strokeWidth=3;fontSize=13;fontColor=default;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" source="w-3" target="w-4" parent="wdc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="we-3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=blockThin;endFill=1;strokeWidth=3;fontSize=13;fontColor=default;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" source="w-4" target="w-5" parent="wdc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="we-4" value="calls" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=blockThin;endFill=1;strokeWidth=3;fontSize=13;fontColor=default;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" source="w-2" target="w-5" parent="wdc">
+          <mxGeometry relative="1" y="-6" as="geometry" />
+        </mxCell>
+        <mxCell id="ws-0k" value="BFF image" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="wdc">
+          <mxGeometry x="1180" y="56" width="200" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="ws-0v" value="Built in ACR with az acr build. No local Docker daemon." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="wdc">
+          <mxGeometry x="1394" y="60" width="920" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ws-1k" value="BFF identity" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="wdc">
+          <mxGeometry x="1180" y="94" width="200" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="ws-1v" value="System-assigned managed identity. AcrPull on the registry, Foundry Agent Consumer on the project." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="wdc">
+          <mxGeometry x="1394" y="98" width="920" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ws-2k" value="BFF ingress" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="wdc">
+          <mxGeometry x="1180" y="132" width="200" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="ws-2v" value="External, HTTPS. Entra-authenticated at the application layer." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="wdc">
+          <mxGeometry x="1394" y="136" width="920" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ws-3k" value="SPA to BFF" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="wdc">
+          <mxGeometry x="1180" y="170" width="200" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="ws-3v" value="The SPA config points at the Container App FQDN. It holds no credential and no Foundry endpoint." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="wdc">
+          <mxGeometry x="1394" y="174" width="920" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="ws-4k" value="SPA routing" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="wdc">
+          <mxGeometry x="1180" y="208" width="200" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="ws-4v" value="SPA fallback and API route config in staticwebapp.config.json." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="wdc">
+          <mxGeometry x="1394" y="212" width="920" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="wdc-n" value="The BFF reaches the Foundry agent gateway with its managed identity  -  see view 06 for the full chain. No key, no connection string, nothing to rotate." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="wdc">
+          <mxGeometry x="20" y="236" width="1140" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ord" value="Order of operations: three steps fail loudly out of sequence, one fails silently" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="1208" width="1480" height="624" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-0" value="0.  RBAC  -  ARM roles + Cosmos SQL data role" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="ord">
+          <mxGeometry x="24" y="56" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-0p" value="before everything" style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="414" y="66" width="110" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-0c" value="ARM propagation lags about a minute; Cognitive Services DATA-PLANE roles lag longer. Grant first, then go and make coffee." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="534" y="60" width="920" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-1" value="1.  Cosmos database, containers, TTL" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="ord">
+          <mxGeometry x="24" y="107" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-1p" value="before step 6" style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="414" y="117" width="110" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-1c" value="First tool call fails at runtime, inside a user's turn." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="534" y="111" width="920" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-e1" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=2;strokeColor=#3B8ED0;" edge="1" source="ord-0" target="ord-1" parent="ord">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-2" value="2.  Search index, populate, knowledge base + connection" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="ord">
+          <mxGeometry x="24" y="158" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-2p" value="before step 4" style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="414" y="168" width="110" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-2c" value="The toolbox publishes fine, then tools/list fails against a connection that does not resolve." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="534" y="162" width="920" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-e2" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=2;strokeColor=#3B8ED0;" edge="1" source="ord-1" target="ord-2" parent="ord">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-3" value="3.  Skills upload  -  guarded" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="ord">
+          <mxGeometry x="24" y="209" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-3p" value="before step 4" style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="414" y="219" width="110" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-3c" value="The toolbox references a skill version that does not exist." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="534" y="213" width="920" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-e3" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=2;strokeColor=#3B8ED0;" edge="1" source="ord-2" target="ord-3" parent="ord">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-4" value="4.  Toolbox publish" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="ord">
+          <mxGeometry x="24" y="260" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-4p" value="before step 6" style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="414" y="270" width="110" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-4c" value="THE GOOD FAILURE. The agent asserts its pinned retrieval tools by name at cold start and refuses to start. Loud, immediate, unmissable." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="534" y="264" width="920" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-e4" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=2;strokeColor=#3B8ED0;" edge="1" source="ord-3" target="ord-4" parent="ord">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-5" value="5.  Guardrail policy" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="ord">
+          <mxGeometry x="24" y="311" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-5p" value="before step 6" style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="414" y="321" width="110" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-5c" value="THE SILENT ONE. Deploy succeeds with the platform default policy and nothing anywhere says so." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="534" y="315" width="920" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-e5" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=2;strokeColor=#3B8ED0;" edge="1" source="ord-4" target="ord-5" parent="ord">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-6" value="6.  azd deploy  -  the agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="ord">
+          <mxGeometry x="24" y="362" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-6p" value="before step 7" style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="414" y="372" width="110" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-6c" value="The BFF has nothing to call." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="534" y="366" width="920" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-e6" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=2;strokeColor=#3B8ED0;" edge="1" source="ord-5" target="ord-6" parent="ord">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-7" value="7.  Container App  -  the BFF" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="ord">
+          <mxGeometry x="24" y="413" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-7p" value="before step 8" style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="414" y="423" width="110" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-7c" value="The SPA has nothing to call." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="534" y="417" width="920" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-e7" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=2;strokeColor=#3B8ED0;" edge="1" source="ord-6" target="ord-7" parent="ord">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-8" value="8.  Static Web App  -  the SPA" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="ord">
+          <mxGeometry x="24" y="464" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-8p" value="before step 10" style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="414" y="474" width="110" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-8c" value="No way in." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="534" y="468" width="920" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-e8" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=2;strokeColor=#3B8ED0;" edge="1" source="ord-7" target="ord-8" parent="ord">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-9" value="9.  Evaluation objects + dataset" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="ord">
+          <mxGeometry x="24" y="515" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-9p" value="before step 10" style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="414" y="525" width="110" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-9c" value="The isolation test has nothing to assert against." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="534" y="519" width="920" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-e9" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=2;strokeColor=#3B8ED0;" edge="1" source="ord-8" target="ord-9" parent="ord">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-10" value="10.  Smoke test + isolation test" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="ord">
+          <mxGeometry x="24" y="566" width="380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-10p" value="before -" style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="414" y="576" width="110" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-10c" value="The isolation test is the one that matters: prove travel traffic never appears under the shopping filters, and vice versa." style="text;html=1;fontSize=11;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ord">
+          <mxGeometry x="534" y="570" width="920" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="ord-e10" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=2;strokeColor=#3B8ED0;" edge="1" source="ord-9" target="ord-10" parent="ord">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="idem" value="Two idempotency traps in step 0" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1540" y="1208" width="830" height="270" as="geometry" />
+        </mxCell>
+        <mxCell id="idem-1" value="Cosmos SQL role assignment duplicates instead of failing" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="idem">
+          <mxGeometry x="24" y="50" width="780" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="idem-1t" value="create without --role-assignment-id mints a fresh GUID on every call, so a re-run does not error - it ADDS another identical assignment. Derive the id as a UUIDv5 over (account, principal, role, scope) and a re-run becomes a genuine no-op." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="idem">
+          <mxGeometry x="24" y="84" width="780" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="idem-2" value="Role names in this tenant differ from the documentation" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="idem">
+          <mxGeometry x="24" y="152" width="780" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="idem-2t" value="Azure AI User does not exist here; the role is Foundry User. A grant script must try the real name, and must REPORT an unknown role rather than swallow the error - a silently skipped grant surfaces as a 403 inside a user's turn, hours later." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="idem">
+          <mxGeometry x="24" y="186" width="780" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="rb" value="Rollback is version selection. There is no blue/green, no traffic split." style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1540" y="1498" width="830" height="366" as="geometry" />
+        </mxCell>
+        <mxCell id="rb-0k" value="Agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rb">
+          <mxGeometry x="24" y="50" width="140" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="rb-0v" value="Repoint to the previous version. The image is still in ACR." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rb">
+          <mxGeometry x="178" y="54" width="626" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="rb-1k" value="Toolbox" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rb">
+          <mxGeometry x="24" y="88" width="140" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="rb-1v" value="Publish the previous version as default. Takes effect at the next agent COLD START, not immediately." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rb">
+          <mxGeometry x="178" y="92" width="626" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="rb-2k" value="Skills" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rb">
+          <mxGeometry x="24" y="126" width="140" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="rb-2v" value="Bump the pin in the toolbox definition back and republish." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rb">
+          <mxGeometry x="178" y="130" width="626" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="rb-3k" value="BFF" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rb">
+          <mxGeometry x="24" y="164" width="140" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="rb-3v" value="Container Apps revision." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rb">
+          <mxGeometry x="178" y="168" width="626" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="rb-4k" value="SPA" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rb">
+          <mxGeometry x="24" y="202" width="140" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="rb-4v" value="Redeploy the previous build." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rb">
+          <mxGeometry x="178" y="206" width="626" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="rb-5k" value="Cosmos" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=12;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rb">
+          <mxGeometry x="24" y="240" width="140" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="rb-5v" value="NO ROLLBACK. Schema changes must be additive." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rb">
+          <mxGeometry x="178" y="244" width="626" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="rb-n" value="Read the toolbox row twice. A toolbox change is not live until containers cycle, so &quot;I rolled the toolbox back&quot; and &quot;the agent is using the rolled-back toolbox&quot; are two different statements, and the gap between them is however long the current containers stay warm." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rb">
+          <mxGeometry x="24" y="288" width="780" height="70" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

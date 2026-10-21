@@ -1,0 +1,57 @@
+// Thumbs up / thumbs down by source, per day.
+//
+// Answers "is satisfaction moving", split by who is judging. Builders and end users are
+// never summed: a builder's thumbs-down is a bug report filed by someone who knows what
+// the agent should have done, an end user's is a disappointment from someone who does
+// not. Averaged together they produce a number that answers neither question, and the
+// mix between them shifts whenever a review session happens — so a combined trend line
+// moves for reasons that have nothing to do with the product.
+//
+// Source: "Annotate traces with human feedback" on Microsoft Learn ("Summarize feedback
+// by source and day"), with the eval-name key corrected (see 01) and trace correlation
+// read from the operation_Id column rather than a custom dimension (see below).
+//
+// Restricted to boolean metrics. A five-point rating has no thumbs, and counting a 1/5
+// as a "thumbs down" quietly reclassifies "this was poor" as "this failed" — which are
+// different claims and lead to different fixes.
+
+let Window = 30d;
+let Solution = "shopping";
+customEvents
+| where timestamp > ago(Window)
+| where name == "gen_ai.evaluation.result"
+| where tostring(customDimensions["ac.solution"]) == Solution
+| extend
+    EvalName  = tostring(customDimensions["gen_ai.evaluation.name"]),
+    Score     = todouble(customDimensions["gen_ai.evaluation.score.value"]),
+    Label     = tostring(customDimensions["gen_ai.evaluation.score.label"]),
+    Source    = tostring(customDimensions["microsoft.gen_ai.human_evaluation.source"]),
+    ActorType = tostring(customDimensions["microsoft.gen_ai.evaluation.actor.type"]),
+    Internal  = parse_json(tostring(customDimensions["internal_properties"])),
+    // CHANGE 2 vs the Learn sample, which reads customDimensions["trace_id"]. The
+    // Azure Monitor OTel exporter maps a log record's trace context onto the
+    // operation_Id / operation_ParentId COLUMNS; it does not copy them into
+    // customDimensions. The sample's key is therefore empty on every row, and the
+    // resulting column looks like "annotations are not correlated to traces" when in
+    // fact they are. operation_Id is also indexed and is what joins to dependencies,
+    // requests and traces, so it is the better column regardless.
+    TraceId   = operation_Id,
+    SpanId    = operation_ParentId
+| extend EvalType = tostring(Internal["gen_ai.evaluation.type"])
+| where ActorType == "human" and Source in ("builder", "end_user")
+| where EvalType == "boolean"
+| summarize
+    ThumbsUp        = countif(Score == 1.0),
+    ThumbsDown      = countif(Score == 0.0),
+    Total           = count(),
+    // Correlation health, carried alongside the counts rather than in a separate
+    // query: an annotation that did not attach to a trace still counts as a
+    // satisfaction data point but cannot be clicked through to, so a run where this
+    // column drops is a run where the drill-down from "satisfaction fell" to "here is
+    // the conversation" has stopped working.
+    CorrelatedPct   = round(countif(isnotempty(TraceId)) * 100.0 / count(), 1),
+    DistinctTraces  = dcount(TraceId)
+  by Source, bin(timestamp, 1d)
+| extend ThumbsUpPct = round(ThumbsUp * 100.0 / Total, 1)
+| project timestamp, Source, Total, ThumbsUp, ThumbsDown, ThumbsUpPct, DistinctTraces, CorrelatedPct
+| order by timestamp desc, Source asc

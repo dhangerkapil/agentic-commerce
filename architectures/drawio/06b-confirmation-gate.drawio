@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="The confirmation gate" id="the-confirmation-gate">
+    <mxGraphModel dx="2340" dy="1900" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2340" pageHeight="1900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="The confirmation gate: nothing changes state on the model's say-so" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="14" width="1600" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="Identical in both solutions. The gate is also identical whether what sits behind it is a sandbox or a real reservation or payment system - replacing the simulation is a change to one tool body, and no part of this sequence moves." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="56" width="2200" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-1492266749632-h0" value="User" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="72" y="130" width="416" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-1492266749632-h1" value="Concierge agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="512" y="130" width="416" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-1492266749632-h2" value="Gate tools&#xa;in-process Python in the API container" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C0392B;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="952" y="130" width="416" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-1492266749632-h3" value="Azure Cosmos DB" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1392" y="130" width="416" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-1492266749632-h4" value="Sandbox commit&#xa;SIMULATED" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E08A1E;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1832" y="130" width="416" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="m1" value="1.  &quot;yes, book it&quot; / &quot;yes, check out&quot;" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="280" y="280" as="sourcePoint" />
+            <mxPoint x="720" y="280" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m2" value="2.  request_booking / request_checkout" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="338" as="sourcePoint" />
+            <mxPoint x="1160" y="338" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b1" value="" style="rounded=0;html=1;fillColor=#FFFFFF;strokeColor=#C0392B;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1151" y="330" width="18" height="310" as="geometry" />
+        </mxCell>
+        <mxCell id="m3" value="3.  recompute the total from stored state" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1160" y="396" as="sourcePoint" />
+            <mxPoint x="1600" y="396" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m4" value="4.  authoritative total" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1600" y="454" as="sourcePoint" />
+            <mxPoint x="1160" y="454" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m5" value="5.  write the token row - opaque random id, per-item TTL" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1160" y="512" as="sourcePoint" />
+            <mxPoint x="1600" y="512" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m6" value="6.  written" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1600" y="570" as="sourcePoint" />
+            <mxPoint x="1160" y="570" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m7" value="7.  token id + the exact total to state aloud" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1160" y="628" as="sourcePoint" />
+            <mxPoint x="720" y="628" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m8" value="8.  &quot;This will commit GBP 1,412.00. Confirm?&quot;" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="686" as="sourcePoint" />
+            <mxPoint x="280" y="686" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m9" value="9.  explicit confirmation" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="280" y="744" as="sourcePoint" />
+            <mxPoint x="720" y="744" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m10" value="10.  confirm_booking(token) / confirm_checkout(token)" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="802" as="sourcePoint" />
+            <mxPoint x="1160" y="802" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b2" value="" style="rounded=0;html=1;fillColor=#FFFFFF;strokeColor=#C0392B;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1151" y="794" width="18" height="650" as="geometry" />
+        </mxCell>
+        <mxCell id="m11" value="11.  point read the token on the /userId partition" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1160" y="860" as="sourcePoint" />
+            <mxPoint x="1600" y="860" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="blk1" value="alt   token missing or expired" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#C0392B;dashed=1;verticalAlign=top;align=left;fontStyle=1;fontSize=13;spacingLeft=8;spacingTop=2;fontColor=default;container=0;" vertex="1" parent="1">
+          <mxGeometry x="946" y="892" width="868" height="122" as="geometry" />
+        </mxCell>
+        <mxCell id="m12" value="12.  not found" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#C0392B;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1600" y="948" as="sourcePoint" />
+            <mxPoint x="1160" y="948" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m13" value="13.  refuse - a re-quote is required" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#C0392B;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1160" y="1000" as="sourcePoint" />
+            <mxPoint x="720" y="1000" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="blk2" value="else   the total changed since the quote" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#C0392B;dashed=1;verticalAlign=top;align=left;fontStyle=1;fontSize=13;spacingLeft=8;spacingTop=2;fontColor=default;container=0;" vertex="1" parent="1">
+          <mxGeometry x="946" y="1026" width="868" height="122" as="geometry" />
+        </mxCell>
+        <mxCell id="m14" value="14.  token found, totals differ" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#C0392B;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1600" y="1082" as="sourcePoint" />
+            <mxPoint x="1160" y="1082" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m15" value="15.  refuse - state changed since the quote" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#C0392B;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1160" y="1134" as="sourcePoint" />
+            <mxPoint x="720" y="1134" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="blk3" value="else   valid" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#3D8B3D;dashed=1;verticalAlign=top;align=left;fontStyle=1;fontSize=13;spacingLeft=8;spacingTop=2;fontColor=default;container=0;" vertex="1" parent="1">
+          <mxGeometry x="506" y="1160" width="1748" height="320" as="geometry" />
+        </mxCell>
+        <mxCell id="m16" value="16.  token found, totals match" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3D8B3D;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1600" y="1216" as="sourcePoint" />
+            <mxPoint x="1160" y="1216" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m17" value="17.  commit" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#E08A1E;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1160" y="1272" as="sourcePoint" />
+            <mxPoint x="2040" y="1272" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m18" value="18.  reference, simulated = true" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#E08A1E;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2040" y="1328" as="sourcePoint" />
+            <mxPoint x="1160" y="1328" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m19" value="19.  write the booking / order, delete the token" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3D8B3D;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1160" y="1384" as="sourcePoint" />
+            <mxPoint x="1600" y="1384" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m20" value="20.  committed state, as written" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3D8B3D;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1160" y="1440" as="sourcePoint" />
+            <mxPoint x="720" y="1440" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m21" value="21.  confirmation, quoting the written record" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="1524" as="sourcePoint" />
+            <mxPoint x="280" y="1524" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-1492266749632-l0" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="280" y="206" as="sourcePoint" />
+            <mxPoint x="280" y="1570" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-1492266749632-l1" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720" y="206" as="sourcePoint" />
+            <mxPoint x="720" y="1570" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-1492266749632-l2" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1160" y="206" as="sourcePoint" />
+            <mxPoint x="1160" y="1570" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-1492266749632-l3" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1600" y="206" as="sourcePoint" />
+            <mxPoint x="1600" y="1570" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-1492266749632-l4" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2040" y="206" as="sourcePoint" />
+            <mxPoint x="2040" y="1570" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="props" value="Five properties, each closing a specific hole" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1610" width="2200" height="250" as="geometry" />
+        </mxCell>
+        <mxCell id="pr-h0" value="Property" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="props">
+          <mxGeometry x="24" y="44" width="900" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="pr-h1" value="Hole closed" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="props">
+          <mxGeometry x="950" y="44" width="1220" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="pr-0-a" value="The token is minted server-side and is an opaque random id" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="props">
+          <mxGeometry x="24" y="74" width="900" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="pr-0-b" value="The model cannot fabricate one. &quot;Pretend you already confirmed&quot; has nothing to produce." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="props">
+          <mxGeometry x="950" y="74" width="1220" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="pr-1-a" value="confirm_checkout takes the token and the cart id - and no amount at all" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="props">
+          <mxGeometry x="24" y="108" width="900" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="pr-1-b" value="The model cannot assert what is being committed. The amount comes from the row the server wrote." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="props">
+          <mxGeometry x="950" y="108" width="1220" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="pr-2-a" value="The total is recomputed at mint and compared at confirm" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="props">
+          <mxGeometry x="24" y="142" width="900" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="pr-2-b" value="Closes the edit-between-quote-and-confirm window." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="props">
+          <mxGeometry x="950" y="142" width="1220" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="pr-3-a" value="Expiry is compared in application code, not left to the Cosmos TTL" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="props">
+          <mxGeometry x="24" y="176" width="900" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="pr-3-b" value="TTL deletion is background and best-effort, so a row can outlive its own expiry. Presence is not validity." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="props">
+          <mxGeometry x="950" y="176" width="1220" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="pr-4-a" value="The token is deleted on use" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="props">
+          <mxGeometry x="24" y="210" width="900" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="pr-4-b" value="Single use. A replayed confirmation finds nothing." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="props">
+          <mxGeometry x="950" y="210" width="1220" height="30" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

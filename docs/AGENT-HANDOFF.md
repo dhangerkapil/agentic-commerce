@@ -1,0 +1,478 @@
+# Agent handoff: architecture refresh and private repository transfer
+
+Snapshot: **2026-10-21 UTC**. Architecture refresh: **2026-10-20**.
+
+This is the continuation entry point for an agent working on another machine.
+Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
+sequence of decisions. This document separates work completed in this conversation
+from older project evidence and work still pending.
+
+## 1. Current assignment and status
+
+The user requested:
+
+1. Understand the complete project before changing its architecture diagrams.
+2. Back up the Travel and Shopping flow diagrams, then update them for the actual
+   Microsoft Decision-1 integration using **FAF-Architect-Agent**.
+3. Use **gpt-6-astra or claude-opus-5.5** with that architect agent.
+4. Stop further diagram verification because the user will verify the diagrams.
+5. Export the project to the user's **private**
+   [agentic-commerce repository](https://github.com/dhangerkapil/agentic-commerce)
+   so it can be continued on another machine.
+6. Include conversation history and a clear engineering handoff in the export.
+
+| Work | Status at this snapshot |
+| --- | --- |
+| End-to-end implementation investigation | Completed before diagram changes |
+| Original diagram and image backups | Completed; original/copy SHA-256 equality checked |
+| Architect design | Completed with FAF-Architect-Agent on gpt-6-astra |
+| Updated drawing generator, two drawings and four exports | Saved |
+| Focused architecture contracts | Four tests passed |
+| Final visual sign-off | **User-owned and pending**; do not silently resume redesign |
+| Curated Decision datasets in export selection | Fixed; four required inputs now included |
+| Offline scorer validation in isolated export | **62 passed**, zero failures |
+| OneDrive asset recovery | Six assets recovered; see section 8 |
+| Infrastructure-template recovery | Unavailable; the user explicitly approved publishing without both originals |
+| Protected PowerPoint publication | Excluded with user approval; original protection preserved |
+| Approved export inventory | 501 files staged; only the three approved omissions |
+| Final local secret-pattern scan | 464 text files checked; zero unreviewed findings, four exact synthetic fixtures reviewed |
+| GitHub publication | Approved snapshot prepared; remote verification still pending at this snapshot |
+
+**This is an explicitly approved partial transfer, not a deployment-complete
+release.** On being told the exact limitations, the user chose
+"Push the available source, diagrams and handoff now; clearly document the omissions."
+
+The current session changed documentation/diagrams and export selection, **not
+application behavior**. It did not deploy resources, deploy models, change permissions,
+enable guards, turn on native Memory, promote a candidate or move production traffic.
+
+## 2. Read these sources first
+
+1. [Project README](../README.md): purpose, layout and offline entry point.
+2. [Shared Azure contract](../SHARED_AZURE_RESOURCES.md): resource-sharing and
+   per-application ownership boundaries.
+3. [Decision-1 implementation plan](11-decision1-multi-agent-plan.md): source-level
+   design, settings and acceptance gates.
+4. [Decision-1 rollout/evaluation runbook](12-decision1-rollout-and-evaluation.md):
+   dated rollout evidence, failures, request budgets and outstanding approvals.
+5. [Architecture guide](../architectures/README.md): refreshed diagrams, backup
+   location, generator, testing and native export instructions.
+6. [Travel README](../travel-concierge/README.md) and
+   [Shopping README](../shopping-concierge/README.md): independent solution setup.
+7. [Historical validation report](../FINAL_VALIDATION_REPORT.md): older validation
+   and review findings. It is not a current cloud acceptance certificate.
+
+When older prose or images disagree with code, trace the relevant current source and
+use the dated rollout evidence to distinguish implemented, built, deployed and
+accepted. Do not resolve a contradiction by inventing a deployment.
+
+## 3. Project map
+
+The repository contains two independent sandbox applications:
+
+| Surface | Travel | Shopping |
+| --- | --- | --- |
+| Python package | [travel_concierge](../travel-concierge/src/travel_concierge/) | [shopping_concierge](../shopping-concierge/src/shopping_concierge/) |
+| HTTP application | [api.py](../travel-concierge/src/travel_concierge/api.py) | [api.py](../shopping-concierge/src/shopping_concierge/api.py) |
+| Foundry-hosted entry point | [host.py](../travel-concierge/src/travel_concierge/host.py) | [host.py](../shopping-concierge/src/shopping_concierge/host.py) |
+| Agent construction | [agent.py](../travel-concierge/src/travel_concierge/agent.py) | [agent.py](../shopping-concierge/src/shopping_concierge/agent.py) |
+| Multi-agent composition | [orchestration.py](../travel-concierge/src/travel_concierge/orchestration.py) | [orchestration.py](../shopping-concierge/src/shopping_concierge/orchestration.py) |
+| Decision client and typed verdicts | [decision.py](../travel-concierge/src/travel_concierge/decision.py) | [decision.py](../shopping-concierge/src/shopping_concierge/decision.py) |
+| Deterministic domain tools | [tools](../travel-concierge/src/travel_concierge/tools/) | [tools](../shopping-concierge/src/shopping_concierge/tools/) |
+| Configuration contract | [config.py](../travel-concierge/src/travel_concierge/config.py), [.env.example](../travel-concierge/.env.example) | [config.py](../shopping-concierge/src/shopping_concierge/config.py), [.env.example](../shopping-concierge/.env.example) |
+| React/Vite UI | [web](../travel-concierge/web/) | [web](../shopping-concierge/web/) |
+| Application tests | [tests](../travel-concierge/tests/) | [tests](../shopping-concierge/tests/) |
+| Infrastructure and deployment inputs | [infra](../travel-concierge/infra/) | [infra](../shopping-concierge/infra/) |
+
+Other important package modules in both applications are `conversation.py`,
+`turns.py`, `identity.py`, `policy.py`, `pricing.py`, `offercache.py`, `store.py`,
+`memoryguard.py`, `activity.py`, `telemetry.py`, `feedback.py`, `judge.py`, `kpi.py`,
+`planner.py` and `offline.py`.
+
+Both [Python manifests](../travel-concierge/pyproject.toml) /
+[Shopping manifest](../shopping-concierge/pyproject.toml) require Python >=3.11 and
+declare Agent Framework core, Foundry and hosting distributions separately. Do not
+replace that deliberate split with the broad convenience package. The manifests
+and committed frontend lockfiles, not an old machine's environment, define an
+installation on the next machine.
+
+The domain tools, price arithmetic, policies and offline planner are
+framework-neutral. Inventory and money are simulated. There is **no real supplier
+booking, real payment processor or active Azure AI Search query client**. Reserved
+Search settings/index names do not imply a live Search implementation.
+
+## 4. Runtime and Decision-1 architecture
+
+### Independent entry points
+
+- Browser -> Container App/FastAPI -> its own in-process coordinator.
+- Foundry hosted runtime -> `ResponsesHostServer` -> a separately constructed
+  coordinator.
+- **There is no API-to-hosted-agent proxy in this implementation.**
+- The two applications share platform resources but not application databases,
+  agent identities, preference namespaces or telemetry service identities.
+
+Optional multi-agent mode composes specialists **as tools**, not as independently
+deployed services. Each has a scoped client/session with `store=False`,
+`propagate_session=False`, no inherited providers/history and no parallel tool
+calls. These are logical context boundaries, **not OS/process isolation**.
+
+| Application | Specialist/tool ownership | Domain total |
+| --- | --- | --- |
+| Travel | offers 6; itinerary 5; budget 3; booking 3; coordinator preferences 3 | 20 |
+| Shopping | offers 8; inventory 1; cart/pricing 8; orders 4; coordinator preferences 3 | 24 |
+
+`rank_candidates` is an additional orchestration tool; it is not counted among the
+20/24 domain tools. The architecture AST tests distinguish the `travel_tool` and
+`shop_tool` decorators.
+
+### Model responsibilities
+
+- The generative model plans, converses, calls tools and explains results.
+- Decision-1 returns structured numerical decisions:
+  - `choice`: routing and associated probabilities.
+  - `score`: probability-weighted ordinal scoring/ranking.
+  - `noul`: a binary-probability judgment.
+- Decision-1 **does not produce a prose rationale**.
+- Its inference path is the account-level
+  `/providers/microsoft/v1/systemone`, not Chat Completions or Responses.
+- Confident routing forces the first specialist handoff. Uncertainty requests
+  clarification without specialist delegation.
+- Ranking is restricted to 2-5 real, current owner/session cache IDs, not invented
+  or cross-session identifiers.
+
+Configuration names/defaults recorded in the example contracts:
+
+| Setting | Default/meaning |
+| --- | --- |
+| `AC_TRAVEL_MULTI_AGENT` / `AC_SHOPPING_MULTI_AGENT` | `0`; independent per-app opt-in |
+| `AC_DECISION_ENABLED` | `0` |
+| `AC_DECISION_TIMEOUT_S` | `8` |
+| `AC_DECISION_MIN_PROBABILITY` | `0.80` |
+| `AC_DECISION_MIN_MARGIN` | `0.15` |
+| `AC_DECISION_MAX_CALLS` | `8` |
+| `AC_DECISION_RUBRIC` | `baseline` |
+| `AC_DECISION_GUARDRAILS_MODE` | `off`; modes are `off`, `observe`, `enforce` |
+| `AC_DECISION_MIN_SAFE_PROBABILITY` | `0.95` |
+| `AC_DECISION_QUALITY_MIN_SCORE` | `3.0` |
+
+Enabled guard modes reserve a call for final grading and buffer response text.
+Inspect current configuration/code before changing defaults or budgets; this table
+is a handoff snapshot, not a second configuration source.
+
+### Authorization, consent and failure behavior
+
+Decision action checks never replace deterministic domain authorization. Transaction
+commit requires original-user approval in a **later turn**, bound to the relevant
+contents and total through an expiring, single-use confirmation. Model output or a
+specialist summary must not manufacture user consent.
+
+The optional guards cover input/session context, tool results, specialist summaries
+and the final response. Final factual grounding uses **same-turn domain evidence**,
+not specialist summaries treated as authoritative facts.
+
+A failed assessment after a write requires **reconciliation**. Do not claim the
+write was rolled back or blindly retry it.
+
+Native Foundry Memory was off in the recorded candidates. Cosmos profile
+preferences are a separate mechanism; do not draw or describe those as native
+Memory being enabled.
+
+Official references verified during the architecture refresh:
+
+- [Microsoft Learn: Decision models](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision)
+- [Microsoft Command Line: Decision-1](https://commandline.microsoft.com/microsoft-decision-1-model-foundry/)
+
+## 5. What this session changed
+
+| File/group | Change |
+| --- | --- |
+| [Flow generator](../architectures/_build_flow_diagrams.py) | Reworked the existing generator for the traced architecture; deterministic UTF-8 without BOM and LF output |
+| [Flow contracts](../architectures/test_flow_diagrams.py) | Added four offline unittest cases: generated-source equality, XML references/bounds, topology/guard contracts and AST specialist/tool counts |
+| [Travel drawing](../architectures/drawio/11-flow-travel.drawio) | Independent runtimes, specialist composition, typed Decision duties, consent, optional guards, reconciliation and rollout limits |
+| [Shopping drawing](../architectures/drawio/12-flow-shopping.drawio) | Same architecture rules, with Shopping-specific specialists/tools |
+| [Travel PNG](../architectures/img/11-flow-travel.png), [Travel SVG](../architectures/img/11-flow-travel.svg), [Shopping PNG](../architectures/img/12-flow-shopping.png), [Shopping SVG](../architectures/img/12-flow-shopping.svg) | Regenerated canonical exports |
+| [Architecture README](../architectures/README.md) | Reading guide, backup link, evidence dates, official sources and regeneration/testing/export commands |
+| [Blog](../blog/agentic-commerce-on-microsoft-foundry.md) | Dated refresh note and corrected descriptions of the two flows; historical measurements were not rewritten |
+| [.gitignore](../.gitignore) | Include only four curated Foundry datasets; exclude editor `.bkp` files while retaining deliberate diagram backups |
+| [This handoff](AGENT-HANDOFF.md), [conversation record](CHAT-HISTORY.md), [documentation index](README.md), [project README](../README.md) | Portable continuation material and entry links |
+
+The successful architect run used **gpt-6-astra**. An earlier invocation failed
+before startup because the configured Claude Sonnet 4.6 was unavailable. It did
+not edit the diagrams. The user then explicitly authorized the alternative models.
+
+### Original backups
+
+The [timestamped backup directory](../architectures/drawio/backups/20261020-184848Z/)
+contains both original drawings and both original PNG/SVG pairs. The originals were
+copied before modification and hash-verified:
+
+- Original Travel drawing SHA-256:
+  `bbf4b45fff3aa94b85c5b66a6d0a067c7e1883ad35f56b4d6a7e8b2d1d1e8186`.
+- Original Shopping drawing SHA-256:
+  `ef2e3a478e3800c30f9154ac18e82c79a4613689337623cf931849f6f1a5bb6a`.
+
+Do not replace these originals with refreshed versions.
+
+## 6. Verification and its limits
+
+### Performed in this session
+
+- Four architecture contract tests passed after the diagram/generator changes.
+- Native draw.io exports were regenerated and freshness-checked.
+- A measured edge-label overlap was adjusted. The final four exports were
+  regenerated, but **the last geometry adjustment was not remeasured** before the
+  user took over verification.
+- A whole-repository diagram check was blocked by unreadable OneDrive files.
+  A narrower check against readable runtime source/manifests passed; it is not a
+  substitute claim that the complete check passed.
+- In the isolated export, the two cross-solution scorer suites passed:
+  **62 passed in 4.21 seconds**. They exercised the four now-included datasets.
+- No VS Code test controller was registered. The tests were therefore run with
+  pytest in a dedicated local validation environment after the selected interpreter
+  reported that pytest was missing. No application dependencies were changed.
+- The five regenerated recovery images decode/parse successfully and their PNGs
+  retain content near the lower edge with nonzero margins.
+- All six original backup files are byte-identical in Git's staging index to the
+  saved source-copy hashes, including both original drawings.
+- All 135 local links checked across the new handoff/history and edited entry
+  documents resolve in the export.
+- The final selected-tree secret-pattern check passed for 464 text files with
+  four exact synthetic-fixture allowances and no other findings. This is a local
+  pattern check, not an exhaustive security audit or visual inspection of media.
+
+These are offline/static checks. No current live agent conversation, model-accuracy
+evaluation, new UI-browser acceptance or Azure E2E acceptance was performed.
+
+### Older evidence, not rerun here
+
+The [rollout runbook](12-decision1-rollout-and-evaluation.md) records, among other
+results, 760 affected offline tests, 154 guardrail controls, image protocol checks
+and frontend checks. Preserve the dates, tested environments and limitations of
+those results. Do not relabel them as fresh results from this export.
+
+## 7. Recorded deployment state and release blockers
+
+The latest deployment evidence read in this session is dated **2026-10-17**:
+
+- D135 images were deployed to isolated D136 hosted/API candidates.
+- The normal hosted routes remained Shopping 7 / Travel 6.
+- Normal API routes remained revisions 23 / 24 at 100%.
+- D136 candidates were hosted Shopping 9 / Travel 8 and API revisions
+  `d136-ch1j` / `d136-ch19`; isolation is not customer acceptance.
+- Four D139 production images include later protocol/guardrail corrections and
+  passed the documented synthetic actual-image checks, but **were not deployed**.
+- Native/authenticated acceptance and cloud E2E remained incomplete.
+- Labelled development evaluation produced no usable model results. Authentication
+  failures/timeouts and consumed requests remain evidence, not successes to erase.
+
+Specific historical failures include HTTP 424 `session_not_ready`, a credential
+failure, and HTTP 200 with terminal `response.failed` caused by missing original
+user text. CLI exit 0 or HTTP 200 alone never proves agent success.
+
+SDK authentication, native Memory/process/retention/identity gates, independent
+label review and remaining isolated-deployment acceptance still require their
+documented evidence and approvals. Recheck current cloud state before any future
+cloud work; this file does not authorize deployment, promotion or replaying an
+already-consumed sign-in/evaluation budget.
+
+## 8. Export recovery and portability
+
+### Selection and source integrity
+
+The original OneDrive workspace had **no Git metadata**. The destination GitHub
+repository was confirmed **private and empty**, with `main` as its default branch
+and push permission. This is a new source snapshot, not preservation of an existing
+local commit history. Recheck the remote immediately before a normal push; do not
+force-push over intervening work.
+
+The existing [release exporter](../scripts/release_export.py) provided the
+Git-ignore-based file enumeration. The initial corrected selection was 502 files.
+494 copied successfully with source/copy SHA-256 equality, totaling 301,027,059
+bytes. Eight source reads failed because of OneDrive validation errors.
+
+Exactly four curated inputs were newly allowed through the Foundry-cache ignore:
+
+- [Travel routing/action/ranking dataset](../travel-concierge/.foundry/datasets/travel-decision1-v1.jsonl)
+- [Travel guardrail dataset](../travel-concierge/.foundry/datasets/travel-decision1-guardrails-v1.jsonl)
+- [Shopping routing/action/ranking dataset](../shopping-concierge/.foundry/datasets/shopping-decision1-v1.jsonl)
+- [Shopping guardrail dataset](../shopping-concierge/.foundry/datasets/shopping-decision1-guardrails-v1.jsonl)
+
+These are required test inputs, not a reason to commit the rest of Foundry's local
+metadata, caches, results or credentials.
+
+### Recovered assets
+
+- [icon-b684188a.svg](../architectures/icons/icon-b684188a.svg) was recovered from
+  the intact embedded SVG in the [icon contact sheet](../architectures/drawio/_icons.drawio).
+  The decoded payload's SHA-256 is
+  `b684188aefa0eaacc079d7f428f32edcf560fd48bb0b572774910a5f8ff81f20`,
+  matching the icon's content-derived name.
+- [10b PNG](../architectures/img/10b-sequence-shopping.png) and
+  [10b SVG](../architectures/img/10b-sequence-shopping.svg) were regenerated from
+  the unchanged [10b drawing](../architectures/drawio/10b-sequence-shopping.drawio).
+- [10c PNG](../architectures/img/10c-flows-compared.png) and
+  [10c SVG](../architectures/img/10c-flows-compared.svg) were regenerated from
+  the unchanged [10c drawing](../architectures/drawio/10c-flows-compared.drawio).
+- The [icon contact-sheet PNG](../architectures/img/_icons.png) was regenerated
+  from its intact source.
+
+The native PNG scales were 1.5 for 10b, 3 for 10c and 2 for the icons. Resulting
+dimensions were 4310 x 5751, 5650 x 2668 and 3146 x 1462 respectively.
+These are legitimate regenerated assets, **not byte-identical claims about the
+unreadable original renders**. No drawing design was changed during this recovery.
+
+### Still-open recovery issues
+
+The two original `infra/main.bicep` files remain unreadable at this snapshot:
+
+- Shopping: expected source length 31,651 bytes.
+- Travel: expected source length 31,295 bytes.
+- Both source timestamps are 2026-10-02 UTC.
+- Normal reads and supported Cloud Files hydration failed with `0x8007017F`.
+- Read-only placeholder metadata reports in-sync, zero modified bytes and zero
+  locally available/validated bytes. The data is not present locally.
+- Only these two files were pinned for hydration. No global OneDrive reset,
+  forced dehydration, integrity bypass or fabricated replacement was performed.
+- Checked project-local copies and VS Code history did not yield replacements.
+- A WorkIQ recovery attempt could not initialize its connection.
+
+Additional recovery attempts found older, hash-verified template snapshots in a
+local historical archive. Those snapshots do **not** match the final source pins
+and were not substituted. The exact original edit-log location and historical
+temporary source directory are absent on this machine. An authenticated,
+read-only download attempt for the exact OneDrive path timed out; no new sign-in
+or permission change was attempted.
+
+The user then explicitly approved publishing the available source with the gaps
+documented. These are the **two absent infrastructure paths**, relative to the
+repository root:
+
+| Missing path | Expected bytes | Recorded final source SHA-256 |
+| --- | --- | --- |
+| `shopping-concierge/infra/main.bicep` | 31,651 | `01968f201303d6096693db671c0c54bc937729f520cdf51976307880a0a8b574` |
+| `travel-concierge/infra/main.bicep` | 31,295 | `d2500ac7638f102bebfabde8e7b6c2731784d17b21913656daa2ad8266991fc7` |
+
+The hashes come from the retained 2026-10-02 source checkpoint and agree with the
+recorded final-edit metadata. **Restore authoritative originals before attempting
+deployment.** The paths remain allowed by Git so recovered originals can be added
+later. No empty success-shaped stubs or guessed infrastructure replacements exist.
+
+The copied PowerPoint is an OLE/compound **encrypted package with a DRM transform**,
+not an ordinary readable OOXML ZIP. The initial local secret scanner stopped with
+`BadZipFile` at that artifact. That scan **did not pass**. Do not decrypt, remove
+protection or publish this protected binary as a side effect of transferring code.
+The [slide text](../presentations/agentic-commerce-on-microsoft-foundry.txt) and
+[presentation source](../presentations/build_deck.py) are separately available.
+The user approved keeping that binary out of the transfer. Its exact excluded
+path is `presentations/agentic-commerce-on-microsoft-foundry.pptx`; a narrow ignore
+rule now prevents accidental inclusion. The original file is unchanged, and its
+copied binary is retained outside the Git root. No decryption or protection removal
+was performed. The final selected tree was subsequently scanned successfully.
+
+The follow-up scan covered 462 text files and found the protected binary plus four
+matches in deliberate test controls. The latter were inspected: two explicitly
+fake token fixtures and two invented instrumentation-key fixtures. Only those
+exact file/rule/value combinations are eligible for a scanner allowance; test
+directories are not blanket-exempted.
+
+### Intentionally machine-local
+
+Do not transfer real `.env` files, credentials, certificates, Azure/Foundry session
+state, raw telemetry, logs, virtual environments, `node_modules`, build outputs or
+private reviewer correspondence. The existing ignore rules remain the contract.
+The deliberately timestamped diagram backups are part of the requested handoff.
+
+The original workspace and isolated export are different directories. Do not
+assume edits to one automatically reach the other. Compare/copy deliberately before
+committing, and do not initialize Git inside the OneDrive source by accident.
+
+[.gitattributes](../.gitattributes) normalizes text to LF. Source byte-copy hashes
+can differ from a later normalized clone even when text content is unchanged.
+Keep session copy/checksum evidence outside the Git root.
+
+The [release verifier](../scripts/release_verify.py) expects an exporter-created
+manifest and a synthetic parent `.env` sentinel. A plain Git clone is not that
+packaging layout. Do not commit a manifest pointing to an absent/untracked sentinel
+or announce a full release-verifier pass without its required inputs.
+
+## 9. Starting on another machine
+
+After publication is verified:
+
+```powershell
+git clone https://github.com/dhangerkapil/agentic-commerce.git
+Set-Location agentic-commerce
+```
+
+Authenticate to the private repository using the user's normal Git credential
+manager or SSH configuration. Do not copy a token into a command, file or remote URL.
+
+Use the existing per-solution setup documents. An offline Travel example from the
+clone root is below. Replace the interpreter placeholder with an already-installed
+Python >=3.11 executable; do not blindly invoke a Windows app-execution alias.
+
+```powershell
+$BasePython = 'C:\Path\To\Installed\Python\python.exe'
+Set-Location travel-concierge
+& $BasePython -m venv .venv
+$Python = Join-Path (Get-Location) '.venv\Scripts\python.exe'
+& $Python -m pip install -e '.[dev]'
+Push-Location web
+npm ci
+npm run build
+Pop-Location
+$env:AC_OFFLINE = '1'
+$env:AC_FORCE_MEMORY_STORE = '1'
+$env:AC_API_HOST = '127.0.0.1'
+$env:AC_API_PORT = '8099'
+& $Python -m travel_concierge.api
+```
+
+For Shopping, use its own folder/environment, module `shopping_concierge.api` and
+port `8098`. Offline mode uses real deterministic tools and simulated inventory;
+it is not a proxy for model-quality or cloud-authentication acceptance.
+
+For later live operation, configure approved local values from the root and
+per-solution environment examples and re-establish the appropriate Azure/Foundry
+identity. Do not copy another machine's credentials or assume recorded resource
+addresses/rollout state are still current.
+
+Focused reproducible checks, from the clone root with pytest installed in the
+selected environment:
+
+```powershell
+& $Python -m pytest evaluations\tests\test_decision1_scoring.py evaluations\tests\test_decision1_guardrail_scoring.py -q
+& $Python -m unittest architectures.test_flow_diagrams -v
+```
+
+These commands do not run model evaluations or deploy resources. For other changes,
+run the relevant application suites and existing frontend type/build commands;
+select tests for the behavior actually changed.
+
+## 10. Continuation priorities
+
+1. **Finish the approved transfer honestly:** scan the final selected tree,
+   confirm available source/datasets/lockfiles and the exact approved omissions,
+   commit and push without force, compare remote/local commit IDs and verify
+   privacy. Recover the two authoritative infrastructure templates before a
+   future deployment; do not silently remove the limitation notice.
+2. **Respect the user's review boundary:** they own final visual verification of
+   the two refreshed flow diagrams. Retain the backup and generator contract.
+3. **Establish a clean offline baseline on the next machine:** install declared
+   dependencies, run focused controls and start both UIs against their own APIs.
+4. **For future runtime enhancements:** trace and test both API and hosted entry
+   points, both applications, tool ownership/consent, UI activity, telemetry and
+   evaluators. Do not wire only one surface.
+5. **For future live validation:** follow the dated rollout runbook, preserve
+   failed attempts and request accounting, establish fresh authentication, and
+   complete isolated candidate acceptance before any proposed traffic change.
+6. **For Decision-1 evaluation:** retain dataset/query/context lineage, exact
+   thresholds, safety false-accept and benign-block measures, and unknown-usage
+   distinctions. Scripted scorer tests are not labelled live model accuracy.
+7. **Keep documentation truthful:** update current sources and dates together;
+   do not silently rewrite historical performance measurements or claim an
+   independent review that did not occur.
+
+No additional enhancement was requested or implemented during the export itself.
+Get a concrete next enhancement from the user before changing product behavior.
