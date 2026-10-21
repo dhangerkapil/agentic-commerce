@@ -34,9 +34,9 @@ The user requested:
 | OneDrive asset recovery | Six assets recovered; see section 8 |
 | Infrastructure-template recovery | Unavailable; the user explicitly approved publishing without both originals |
 | Protected PowerPoint publication | Excluded with user approval; original protection preserved |
-| Approved export inventory | 501 files staged; only the three approved omissions |
+| Approved export inventory | 501 files committed and verified in a fresh GitHub clone; only the three approved omissions |
 | Final local secret-pattern scan | 464 text files checked; zero unreviewed findings, four exact synthetic fixtures reviewed |
-| GitHub publication | Approved snapshot prepared; remote verification still pending at this snapshot |
+| GitHub publication | **Published and verified on private `main`**; see the publication receipt below |
 
 **This is an explicitly approved partial transfer, not a deployment-complete
 release.** On being told the exact limitations, the user chose
@@ -240,6 +240,9 @@ Do not replace these originals with refreshed versions.
 - The final selected-tree secret-pattern check passed for 464 text files with
   four exact synthetic-fixture allowances and no other findings. This is a local
   pattern check, not an exhaustive security audit or visual inspection of media.
+- A **fresh clone from GitHub**, not a local folder copy, contained the 501 expected
+  files, all four datasets and all six byte-identical backups. The same 62 scorer
+  tests passed there in **11.29 seconds**, and the clone remained clean.
 
 These are offline/static checks. No current live agent conversation, model-accuracy
 evaluation, new UI-browser acceptance or Azure E2E acceptance was performed.
@@ -396,9 +399,29 @@ manifest and a synthetic parent `.env` sentinel. A plain Git clone is not that
 packaging layout. Do not commit a manifest pointing to an absent/untracked sentinel
 or announce a full release-verifier pass without its required inputs.
 
+### Verified publication receipt
+
+- Repository: [dhangerkapil/agentic-commerce](https://github.com/dhangerkapil/agentic-commerce).
+- Visibility: **private**, checked again after the initial push.
+- Branch: **main**.
+- Initial source snapshot:
+  [9f02d648410183e0ac90c59e6ed3c75917f5fb84](https://github.com/dhangerkapil/agentic-commerce/commit/9f02d648410183e0ac90c59e6ed3c75917f5fb84).
+- The remote branch SHA matched the local commit, and a new clone from that remote
+  matched the expected inventory and passed the focused tests.
+- A documentation-only follow-up records these completed checks. Use
+  `git log -2 --oneline` for the snapshot and its verification record rather than
+  expecting the initial snapshot SHA to remain the branch tip.
+- Both intended demo videos were accepted by GitHub. GitHub issued nonfatal
+  recommendations because each is larger than 50 MiB; both are below the 100 MiB
+  file limit. No video was dropped and no LFS/history migration was performed.
+
+The transfer is complete **within the explicitly approved scope**. The missing
+deployment templates and protected presentation remain omissions, not passed
+deployment or presentation acceptance.
+
 ## 9. Starting on another machine
 
-After publication is verified:
+Clone the verified private repository:
 
 ```powershell
 git clone https://github.com/dhangerkapil/agentic-commerce.git
@@ -452,11 +475,11 @@ select tests for the behavior actually changed.
 
 ## 10. Continuation priorities
 
-1. **Finish the approved transfer honestly:** scan the final selected tree,
-   confirm available source/datasets/lockfiles and the exact approved omissions,
-   commit and push without force, compare remote/local commit IDs and verify
-   privacy. Recover the two authoritative infrastructure templates before a
-   future deployment; do not silently remove the limitation notice.
+1. **Restore the deployment prerequisites before deploying:** the approved
+   private transfer is complete and a remote clone was verified. Recover the two
+   authoritative infrastructure templates and compare their recorded hashes.
+   Do not substitute the older archived versions or silently remove the limitation
+   notice. The protected presentation remains deliberately local.
 2. **Respect the user's review boundary:** they own final visual verification of
    the two refreshed flow diagrams. Retain the backup and generator contract.
 3. **Establish a clean offline baseline on the next machine:** install declared

@@ -190,7 +190,7 @@ The original protected file is not modified or decrypted.
 
 ## 7. State to carry forward
 
-At the time this record was written:
+After the initial private publication and fresh-clone verification:
 
 - Architecture changes and original backups exist.
 - The user will visually verify the two refreshed diagrams.
@@ -204,11 +204,29 @@ At the time this record was written:
 - Git stages 501 files and exactly the approved omissions; all six original
   backup files retain their original bytes in the index.
 - All 135 local links checked in the new/edited entry documents resolve.
-- GitHub publication has **not yet been verified**.
+- GitHub publication is **verified** on private `main`; see the receipt below.
 - Credentials and machine-local state must be configured on the next machine.
 - No additional product enhancement has been requested during the transfer.
 
-The [handoff status table](AGENT-HANDOFF.md#1-current-assignment-and-status) and
-export section should be updated when these remaining operations finish. Keep the
-failed attempts and their limits in this chronological record; do not rewrite them
-as if they had succeeded initially.
+Keep the failed attempts and their limits in this chronological record; do not
+rewrite them as if they had succeeded initially.
+
+## 8. Assistant: publish and verify the approved snapshot
+
+- Committed and normally pushed the 501-file snapshot as
+  [9f02d648410183e0ac90c59e6ed3c75917f5fb84](https://github.com/dhangerkapil/agentic-commerce/commit/9f02d648410183e0ac90c59e6ed3c75917f5fb84).
+  No force push or existing remote history overwrite occurred.
+- Verified that remote `main` matched that local commit.
+- Checked repository metadata again: it remained **private**.
+- Cloned from GitHub into a fresh directory, confirmed the exact 501-file inventory,
+  four datasets, six original backup hashes and all three approved omissions.
+- Reran the two offline scorer suites in that remote clone:
+  **62 passed in 11.29 seconds**, and the clone remained clean.
+- GitHub accepted both demo videos with nonfatal >50 MiB size recommendations.
+- Added a documentation-only follow-up to record these results in the handoff and
+  this history. The initial source snapshot is not asserted to be the final
+  documentation commit's SHA.
+
+The requested transfer is now complete within the user-approved partial scope.
+Neither infrastructure deployment nor protected-deck publication is represented
+as completed.
