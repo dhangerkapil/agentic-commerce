@@ -185,6 +185,15 @@ of someone else's dashboard.
 
 ### Current Decision-1 integration
 
+**2026-10-21: a second PoC estate** runs both solutions with multi-agent
+orchestration and Decision-1 enabled. After live calibration of the routing and
+action-check questions, a server-built context note for specialists, and an honest
+reply when Decision-1 stops a turn, the full Travel and Shopping journeys passed
+through the API, the hosted agents and the web UI. The deterministic consent controls
+are unchanged. Evidence, rejected alternatives and known limits are in the
+[second-estate record](docs/12-decision1-rollout-and-evaluation.md#second-estate-live-calibration-and-end-to-end-2026-10-21).
+The rest of this section describes the first estate.
+
 Both solutions implement the supplied Decision-model reference pattern: a real
 Agent Framework coordinator with four specialists, typed `choice` routing,
 batched `score` ranking, and `noul` action checks. Independent server-side

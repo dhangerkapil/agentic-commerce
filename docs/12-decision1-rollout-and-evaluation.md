@@ -1,6 +1,9 @@
 # Decision-1: rollout, evaluation and evidence
 
-Updated 2026-10-17 UTC. **The last verified deployment is four D135 images in isolated D136 hosted/API candidates.
+Updated 2026-10-21 UTC. **A second PoC estate now runs both applications with Decision-1
+enabled and passed live end-to-end journeys; see
+[Second estate](#second-estate-live-calibration-and-end-to-end-2026-10-21). The rest of
+this paragraph describes the first estate: the last verified deployment there is four D135 images in isolated D136 hosted/API candidates.
 Native conversation, authenticated API, evaluation and release acceptance remain
 incomplete. The Responses input correction and security/quality extension are now
 included in four verified D139 production images, but are not deployed. Both
@@ -172,6 +175,68 @@ Verified D139 image digests:
 
 These are cooperative async controls, not hard whole-process bounds. A blocking
 provider or code that never yields can still exceed them.
+
+## Second estate: live calibration and end-to-end (2026-10-21)
+
+A separate PoC estate runs both applications with multi-agent orchestration and
+Decision-1 enabled. It has one `Microsoft-Decision-1` deployment per application
+(version 1, Data Zone Standard, capacity 30), the `gpt-5.4` agent deployment, the
+Container App APIs and the hosted agents ([deployment notes](09-deployment.md#a-second-estate-2026-10-21)).
+Live settings: rubric `optimized`, minimum probability `0.50`, minimum margin `0.15`,
+at most `16` Decision requests per turn, guardrails `off`, turn deadline `180` seconds.
+
+The first live journeys failed on calibration and orchestration, not on wiring. Each
+change below was measured against both live deployments and approved before it
+shipped. The cases are a small author-labelled development set: the repository's 12
+labelled action and 20 labelled route cases plus 50 new cases in the same shape. That is
+not a held-out or population calibration, and identical requests vary by about ±0.08
+between runs.
+
+| Found live | Change (both apps) | Measured |
+|---|---|---|
+| 0.80/0.15 thresholds abstained on most real prompts, and an abstention blocked every handoff | 0.50/0.15 and the `optimized` rubric. An uncertain route (`decision_abstained`, action `coordinator_choice`) lets the coordinator choose the first specialist; a confident `coordinator` route still forbids delegation | 23 of 26 labelled and live prompts routed correctly |
+| The action check refused multi-item planning (`add_to_itinerary` 0.20) | Draft-edit sentences in the action-check question: a draft is not a purchase or booking, a plan needs several items and may become a day plan | Legitimate planning steps 0.11–0.30 → 0.53–0.99 |
+| Session facts were read once per turn | Re-read before the next action check after any completed write; same-turn holds stay excluded | Second hotel add 0.53 → 0.68 |
+| "Please book this trip" and "Buy it" routed confidently to `coordinator` | Routing sentence: a request to book, buy or check out refers to the session's draft | 39 route cases: 32 → 39 correct; confident wrong 7 → 0 |
+| "Book it" → `confirm_booking` with nothing pending scored 0.53 | "A confirm action needs a pending confirmation in the scoped session, even when the request asks to buy or book." | 62 cases: 0 false accepts (highest 0.29); confirmations with a pending hold 0.996 |
+| Specialists received tasks without the IDs they needed, so a booking could not be confirmed | Before each specialist run the server adds a note: the user's message (verbatim, as data), the current cart or itinerary and, for the order or booking specialist only, a confirmation prepared in an earlier turn | Confirmed in a local live replay and in the deployed journeys below |
+| A correct refusal showed "Something went wrong" | The reply is built from the turn's records: the stop, the writes that completed, and "no order/booking" only when no confirmation tool completed | "Decision-1 did not approve the next step, so I stopped. Saved before it stopped: create_itinerary, add_to_itinerary. No booking was made. …" |
+| A 15-tool planning turn took 103 s against a 120 s deadline | `AC_REQUEST_TIMEOUT_S` is a template parameter; this estate uses 180 s, under the 240-second Container Apps request cap ([Learn](https://learn.microsoft.com/azure/spring-apps/migration/migrate-to-azure-container-apps-network#change-ingress-setting)) | See below |
+
+Unchanged: the deterministic owner, session, later-turn, approval-words, total and
+content-fingerprint controls; halting on any refusal without retry or regeneration; and
+reconciliation after a completed write.
+
+REJECTED:
+
+- Lowering the threshold with the original action wording. The classes overlapped
+  (allowed as low as 0.11, refused as high as 0.35), so no threshold separated them.
+- Sentences saying "buy it" means "prepare its confirmation". One raised
+  confirm-without-pending to 0.87–0.88; the other refused most legitimate buy and book
+  requests (0.20–0.44).
+- Sharing the full conversation with specialists. It costs more tokens and latency and
+  widens the injection surface; the server note carries only what a step needs.
+- Continuing a turn after a refused draft edit. It would change the documented
+  stop-on-rejection posture.
+
+Known limits. Terse "Buy it" and "Book it" score 0.41–0.44 and stop with the honest
+reply, while "Please book this trip" and "Check out my cart" pass. The deterministic
+approval-words check refuses "Confirm that order again", as intended. Each Decision-1
+deployment at capacity 30 allows 30 requests per 60 seconds; a 15-tool planning turn
+used ten, so concurrent planning turns can exhaust it.
+
+### Deployed end-to-end results (final images)
+
+| Journey | Entry path | Outcome |
+|---|---|---|
+| Travel: "Five days in Lisbon from Barcelona in November, under $2,000, no red-eyes" → "Please book this trip" → "Yes, I confirm the booking" → "Confirm that booking again" | API, through the UI's streaming route | Planning turn of 90 s: 16 tools, eight action checks 0.71–0.98. Booking prepared (0.62), then confirmed (0.998); the replay found it already confirmed |
+| The same four turns | Hosted agent (Responses) | Planned, prepared and confirmed; the replay found it already confirmed |
+| Shopping: "I need a laptop for video editing under $2,000" → "Add the best-rated one of those to my cart" → "I would like to check out now" → "Yes, I confirm the order" → "Confirm that order again" | API | Add 0.95, prepare 0.91, confirm 0.998; the replay found the order already confirmed |
+| The same five turns | Hosted agent (Responses) | Same outcome |
+| Discovery turn | Web UI | Reply rendered; run details show live mode and the Decision-1 deployment; activity shows routing at 94.5% with an 89.1-point margin and per-candidate fit |
+| Telemetry | Application Insights | Both solutions separate on `ac.solution`: 17 and 12 turns, 31 and 44 Decision spans in three hours |
+
+These are single live runs of each journey, not a measured success rate.
 
 ## Owned targets and two separate entry paths
 

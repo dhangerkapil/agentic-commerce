@@ -164,6 +164,10 @@ _STALE_THREAD_MARKERS = (
     "no such conversation",
     "conversation not found",
     "response not found",
+    # A stored thread that ends in a function call with no output: left behind when a
+    # turn was halted mid-tool-call. The service refuses every later request on it with a
+    # 400, so it is as unusable as a forgotten thread, and the same repair applies.
+    "no tool output found for function call",
 )
 
 
@@ -173,12 +177,26 @@ def _is_stale_thread(exc: BaseException) -> bool:
     Requires both halves: a not-found status *and* a message naming the thing that was
     not found. A 404 alone is too broad — a mistyped deployment name is also a 404, and
     restarting the conversation would neither fix it nor make it visible.
+
+    Both halves are read from one exception anywhere in the chain. The framework wraps
+    the SDK's error in its own client exception, which carries neither the status nor
+    the service's wording at the top level.
     """
-    status = getattr(exc, "status_code", None) or getattr(exc, "status", None)
-    if status not in (400, 404):
-        return False
-    text = str(exc).casefold()
-    return any(marker in text for marker in _STALE_THREAD_MARKERS)
+    chain: list[BaseException] = []
+    pending: list[Any] = [exc]
+    while pending and len(chain) < 8:
+        current = pending.pop()
+        if not isinstance(current, BaseException) or any(current is seen for seen in chain):
+            continue
+        chain.append(current)
+        pending.extend((current.__cause__, current.__context__, *current.args))
+    for current in chain:
+        status = getattr(current, "status_code", None) or getattr(current, "status", None)
+        if status in (400, 404) and any(
+            marker in str(current).casefold() for marker in _STALE_THREAD_MARKERS
+        ):
+            return True
+    return False
 
 
 def _voided_bookings(guardrails: list[dict[str, Any]]) -> tuple[frozenset[str], bool]:
@@ -321,7 +339,9 @@ class Concierge:
                     detail=f"{type(exc).__name__}: {exc}",
                 )
                 result.error = f"{type(exc).__name__}"
-                result.reply = (
+                from .orchestration import stopped_turn_reply
+
+                result.reply = stopped_turn_reply() or (
                     "Something went wrong while I was working on that. The details are "
                     "in the trace for this turn. Try rephrasing, or ask me to pick up "
                     "where we left off."

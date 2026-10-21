@@ -1,4 +1,4 @@
-// Shopping Concierge — infrastructure for the API surface only.
+// Travel Concierge — infrastructure for the API surface only.
 //
 // ## What this deliberately does not create
 //
@@ -9,7 +9,7 @@
 // either fail on the first `azd provision` or, worse, succeed and reconfigure a
 // resource another team depends on.
 //
-// The agent is not here either. `azure.yaml`'s `shopping-agent` service is applied by the
+// The agent is not here either. `azure.yaml`'s `travel-agent` service is applied by the
 // Foundry agent extension during `azd deploy`, not by this template.
 //
 // ## What it does create, and why each one is justified
@@ -66,8 +66,8 @@ param foundryProjectPrincipalId string = ''
 @description('Cosmos DB account endpoint. Shared account; this solution uses its own database inside it.')
 param cosmosEndpoint string
 
-@description('Azure AI Search endpoint. Shared service; this solution uses its own index inside it.')
-param searchEndpoint string
+@description('Azure AI Search endpoint, passed through for configuration parity only. No code path queries Search (the offers are in-process), so an estate without a Search service leaves this empty.')
+param searchEndpoint string = ''
 
 @description('Chat model deployment name.')
 param modelDeployment string
@@ -97,19 +97,71 @@ param minReplicas int = 0
 // Setting them true here is not evidence either object attached, and `entered` there is
 // not evidence either object answers a request; only telemetry from a served turn is.
 
-@description('Whether the hosted API composes the agent with the Foundry toolbox `ac-shopping-tools`, reached over MCP. Requires the `Foundry User` project grant that scripts/grant_roles.sh makes. Set false to deploy with the in-image tools alone; the API starts either way.')
+@description('Whether the hosted API composes the agent with the Foundry toolbox `ac-travel-tools`, reached over MCP. Requires the `Foundry User` project grant that scripts/grant_roles.sh makes. Set false to deploy with the in-image tools alone; the API starts either way.')
 param toolboxEnabled bool = true
 
-@description('Whether the hosted API composes the agent with the Foundry memory store `ac-shopping-memory` — the platform-maintained conversation summary and observed shopper profile. Separate from toolboxEnabled because the two fail independently: an unreachable memory store costs continuity, an unreachable toolbox costs discovery.')
+@description('Whether the hosted API composes the agent with the Foundry memory store `ac-travel-memory` — the platform-maintained conversation summary and observed traveller profile. Separate from toolboxEnabled because the two fail independently: an unreachable memory store costs continuity, an unreachable toolbox costs discovery.')
 param memoryEnabled bool = true
 
+// --- multi-agent composition and Microsoft-Decision-1 ------------------------------
+// The hosted agent receives these from azure.yaml; these give the Container App's own
+// in-process coordinator the same composition. Defaults equal config.py's, so a
+// deployment that sets nothing keeps the single-agent, Decision-off behaviour.
+
+@description('`1` composes the coordinator with four specialist agents (agents-as-tools). Required when decisionEnabled is `1`.')
+@allowed([
+  '0'
+  '1'
+])
+param multiAgent string = '0'
+
+@description('`1` turns on Microsoft-Decision-1 routing, candidate ranking and action checks. Requires multiAgent, decisionEndpoint and decisionDeployment; the API refuses to start without them rather than falling back to the offline planner.')
+@allowed([
+  '0'
+  '1'
+])
+param decisionEnabled string = '0'
+
+@description('Origin of the Foundry resource that serves the Decision API (https://<resource>.services.ai.azure.com). Not the project endpoint.')
+param decisionEndpoint string = ''
+
+@description('Name of this application\'s Microsoft-Decision-1 deployment. The Decision API takes the deployment name, not the catalog model name.')
+param decisionDeployment string = ''
+
+@description('Routing rubric sent with every Decision-1 routing question.')
+@allowed([
+  'baseline'
+  'optimized'
+])
+param decisionRubric string = 'baseline'
+
+@description('Per-turn Decision-1 request ceiling, an integer from 1 through 16 (validated by the app at startup). Every mutating tool call and every ranking spends one.')
+param decisionMaxCalls string = '8'
+
+@description('Minimum Decision-1 probability for a confident route and for approving a proposed action, 0.5 through 1 (validated by the app at startup). Calibrate against labelled cases before lowering it.')
+param decisionMinProbability string = '0.80'
+
+@description('Minimum gap between the first and second routing choices for a confident route, 0 through 1.')
+param decisionMinMargin string = '0.15'
+
+@description('Optional Decision-1 screening of input, tool results and the final answer.')
+@allowed([
+  'off'
+  'observe'
+  'enforce'
+])
+param decisionGuardrailsMode string = 'off'
+
+@description('Wall-clock budget for the tool-calling loop of one turn, in seconds. Container Apps ends HTTP requests at 240 seconds, so keep this below that.')
+param requestTimeoutS string = '120'
+
 // --- who the caller is -------------------------------------------------------------
-// Every cart, order and stored preference is partitioned on a shopper id. These decide
-// where that id comes from, and the choice is made here rather than defaulted in the
-// image: the API refuses to start on a deployed environment whose authentication
+// Every itinerary, booking and stored preference is partitioned on a traveller id. These
+// decide where that id comes from, and the choice is made here rather than defaulted in
+// the image: the API refuses to start on a deployed environment whose authentication
 // posture nobody stated. See docs/09-deployment.md.
 
-@description('How the API decides who a caller is. `demo` serves every caller as the same shopper and is what a public demo with no sign-in actually is — published deliberately and visible on /api/health, not defaulted into. `platform` puts Container Apps built-in authentication in front of the container and trusts the principal header it injects. `bearer` makes the API validate the Authorization token itself.')
+@description('How the API decides who a caller is. `demo` serves every caller as the same traveller and is what a public demo with no sign-in actually is — published deliberately and visible on /api/health, not defaulted into. `platform` puts Container Apps built-in authentication in front of the container and trusts the principal header it injects. `bearer` makes the API validate the Authorization token itself.')
 @allowed([
   'demo'
   'platform'
@@ -163,9 +215,9 @@ var browserSignIn = platformAuth && !empty(authClientSecret)
 var extraClients = filter(map(split(authAllowedClientIds, ','), id => trim(id)), id => !empty(id))
 var allowedClients = union([authClientId], extraClients)
 
-// Names this solution owns. `ac-shopping-` is the namespace; nothing outside it is
+// Names this solution owns. `ac-travel-` is the namespace; nothing outside it is
 // created, and `scripts/check_name_collisions.py` fails a deploy that leaves it.
-var prefix = 'ac-shopping'
+var prefix = 'ac-travel'
 var uniqueSuffix = uniqueString(resourceGroup().id, environmentName)
 // Registry names are alphanumeric-only and globally unique, so this one cannot follow
 // the hyphenated convention the others use.
@@ -173,7 +225,7 @@ var registryName = replace('${prefix}${environmentName}${uniqueSuffix}', '-', ''
 var apiServiceName = '${prefix}-api'
 
 var commonTags = {
-  'ac-solution': 'shopping'
+  'ac-solution': 'travel'
   'azd-env-name': environmentName
 }
 
@@ -304,7 +356,7 @@ resource containerEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
 // declares the app, and ARM rejects the whole template with `Circular dependency detected`
 // rather than resolving it. `fetch-container-image.bicep` explains that in full.
 module runningImage 'fetch-container-image.bicep' = {
-  name: 'ac-shopping-api-running-image'
+  name: 'ac-travel-api-running-image'
   params: {
     name: apiServiceName
     exists: apiExists
@@ -316,7 +368,7 @@ var runningApiImage = empty(runningImage.outputs.image) ? apiImage : runningImag
 resource api 'Microsoft.App/containerApps@2024-03-01' = {
   name: apiServiceName
   location: location
-  // `azd-service-name` is how azd matches the `ac-shopping-api` service in azure.yaml to
+  // `azd-service-name` is how azd matches the `ac-travel-api` service in azure.yaml to
   // the resource that hosts it. Without this tag azd provisions successfully and then
   // has nowhere to deploy the image to.
   tags: union(commonTags, {
@@ -392,7 +444,7 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
             // prefix-unique across this estate, so filtering on them is wrong.
             {
               name: 'OTEL_SERVICE_NAME'
-              value: 'shopping-concierge-api'
+              value: 'travel-concierge-api'
             }
             {
               name: 'AC_ENV'
@@ -404,7 +456,7 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
             }
             {
               name: 'AC_AGENT_NAME'
-              value: 'shopping-concierge-agent'
+              value: 'travel-concierge-agent'
             }
             // The toolbox and memory store. Named by the image's own defaults, switched
             // on here — see the parameters above for why the image ships with them off.
@@ -477,18 +529,11 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
             // Application objects this solution owns inside it.
             {
               name: 'COSMOS_DATABASE'
-              value: 'ac-shopping'
+              value: 'ac-travel'
             }
             {
-              name: 'SEARCH_CATALOG_INDEX'
-              value: 'ac-shopping-catalog-idx'
-            }
-            // Catalogue facts and review text are separate corpora with different trust
-            // levels: a review is attacker-controlled text, which is why the review
-            // injection guardrail exists.
-            {
-              name: 'SEARCH_REVIEWS_INDEX'
-              value: 'ac-shopping-reviews-idx'
+              name: 'SEARCH_OFFERS_INDEX'
+              value: 'ac-travel-offers-idx'
             }
             {
               name: 'AC_MODEL_DEPLOYMENT'
@@ -497,6 +542,46 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'AC_EMBEDDING_DEPLOYMENT'
               value: embeddingDeployment
+            }
+            {
+              name: 'AC_TRAVEL_MULTI_AGENT'
+              value: multiAgent
+            }
+            {
+              name: 'AC_DECISION_ENABLED'
+              value: decisionEnabled
+            }
+            {
+              name: 'AC_DECISION_ENDPOINT'
+              value: decisionEndpoint
+            }
+            {
+              name: 'AC_DECISION_DEPLOYMENT'
+              value: decisionDeployment
+            }
+            {
+              name: 'AC_DECISION_RUBRIC'
+              value: decisionRubric
+            }
+            {
+              name: 'AC_DECISION_MAX_CALLS'
+              value: decisionMaxCalls
+            }
+            {
+              name: 'AC_DECISION_MIN_PROBABILITY'
+              value: decisionMinProbability
+            }
+            {
+              name: 'AC_DECISION_MIN_MARGIN'
+              value: decisionMinMargin
+            }
+            {
+              name: 'AC_DECISION_GUARDRAILS_MODE'
+              value: decisionGuardrailsMode
+            }
+            {
+              name: 'AC_REQUEST_TIMEOUT_S'
+              value: requestTimeoutS
             }
             {
               name: 'AZURE_CLIENT_ID'
@@ -563,7 +648,7 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
 // without a token would be refused the very page whose job is to send it to the login.
 // Anonymous *reach* is not anonymous *access*: every `/api` route except health and
 // `/api/auth` resolves an identity inside the container and refuses without one, which
-// is what actually protects a shopper's cart and orders. The platform decides who may
+// is what actually protects a traveller's itineraries. The platform decides who may
 // enter the building; the application still checks the room.
 //
 // Created only when there is a client id to create it with — see `platformAuth`. Asking
@@ -636,7 +721,7 @@ output AZURE_CONTAINER_REGISTRY_ENDPOINT string = registry.properties.loginServe
 output AZURE_CONTAINER_APPS_ENVIRONMENT_ID string = containerEnv.id
 
 @description('Public URL of the API and UI.')
-output AC_SHOPPING_API_URI string = 'https://${api.properties.configuration.ingress.fqdn}'
+output AC_TRAVEL_API_URI string = 'https://${api.properties.configuration.ingress.fqdn}'
 
 @description('Principal id of the solution identity. Pass this to scripts/grant_roles.sh; the data-plane grants on Cosmos, AI Search and Foundry are deliberately not made by this template.')
-output AC_SHOPPING_IDENTITY_PRINCIPAL_ID string = identity.properties.principalId
+output AC_TRAVEL_IDENTITY_PRINCIPAL_ID string = identity.properties.principalId

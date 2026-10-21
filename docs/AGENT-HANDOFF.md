@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-21 UTC**. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-21 UTC**, updated after the second-estate deployment. Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -8,6 +8,30 @@ sequence of decisions. This document separates work completed in this conversati
 from older project evidence and work still pending.
 
 ## 1. Current assignment and status
+
+### Latest continuation: second PoC estate (2026-10-21)
+
+The user then asked for icon-first, low-text Decision-1 flows and for both solutions
+to be deployed to a separate PoC tenant, reusing an existing Foundry resource and
+project, then tested end to end. Estate identifiers stay in two local azd
+environments, one per application, never in tracked files.
+
+| Work | Status |
+| --- | --- |
+| Icon-first flows from the backups, via FAF-Architect-Agent on gpt-6-astra | [`architectures/drawio/decision1-flows/`](../architectures/drawio/decision1-flows/): generator, two drawings, HD PNG and SVG |
+| `infra/main.bicep` × 2 | Restored from sync-conflict copies with `git mv`; extended with the multi-agent, Decision and `requestTimeoutS` parameters ([docs/09](09-deployment.md#a-second-estate-2026-10-21)) |
+| Estate | Per-app resource groups, hosted agents, APIs, a serverless Cosmos account in its own resource group, Decision-1 deployments per app, skills, toolboxes and memory stores |
+| Approved by the user, in order | Cosmos policy exclusion tag on the Cosmos resource group only; advisory abstention at 0.50/0.15 with the `optimized` rubric; draft-edit action-check sentences, facts refresh after writes and the honest stop reply; the book/buy/check-out routing sentence; the server-built specialist context note; the confirm-needs-pending sentence and a 180-second turn deadline |
+| Live journeys | Travel and Shopping passed through the API, the hosted agents and the web UI ([docs/12](12-decision1-rollout-and-evaluation.md#second-estate-live-calibration-and-end-to-end-2026-10-21)) |
+| Tests | Shared evaluations 462 passed; Shopping 1219 passed, Travel 1100 passed, each with the same seven pre-existing failures; diagram contracts 4 passed |
+| Repository state | Changes are local and uncommitted until the user approves a commit |
+
+Open after this continuation: terse "Buy it" and "Book it" stop with the honest reply
+(0.41–0.44); each Decision-1 deployment allows 30 requests per minute; the seven
+pre-existing failing tests per application are unchanged (contamination, guardrail
+descriptions, memory boundary, identity regex, edge telemetry).
+
+### Earlier in this conversation
 
 The user requested:
 
@@ -136,8 +160,9 @@ calls. These are logical context boundaries, **not OS/process isolation**.
 - Decision-1 **does not produce a prose rationale**.
 - Its inference path is the account-level
   `/providers/microsoft/v1/systemone`, not Chat Completions or Responses.
-- Confident routing forces the first specialist handoff. Uncertainty requests
-  clarification without specialist delegation.
+- Confident routing forces the first specialist handoff. Since 2026-10-21 an
+  uncertain route leaves the first handoff to the coordinator; a confident
+  `coordinator` route still means clarification without specialist delegation.
 - Ranking is restricted to 2-5 real, current owner/session cache IDs, not invented
   or cross-session identifiers.
 
@@ -475,11 +500,10 @@ select tests for the behavior actually changed.
 
 ## 10. Continuation priorities
 
-1. **Restore the deployment prerequisites before deploying:** the approved
-   private transfer is complete and a remote clone was verified. Recover the two
-   authoritative infrastructure templates and compare their recorded hashes.
-   Do not substitute the older archived versions or silently remove the limitation
-   notice. The protected presentation remains deliberately local.
+1. **Deployment prerequisites:** both infrastructure templates were restored from
+   sync-conflict copies on 2026-10-21 and have deployed a second PoC estate. The
+   originals with the recorded hashes remain unrecovered; do not substitute the older
+   archived versions. The protected presentation remains deliberately local.
 2. **Respect the user's review boundary:** they own final visual verification of
    the two refreshed flow diagrams. Retain the backup and generator contract.
 3. **Establish a clean offline baseline on the next machine:** install declared

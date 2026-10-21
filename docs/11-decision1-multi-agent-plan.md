@@ -82,7 +82,7 @@ is a separate demo, not evidence that these commerce applications passed its tes
 | Reference pattern | Shopping and Travel implementation |
 | --- | --- |
 | Typed numerical decisions, not generated rationales | `choice` for specialist routing; `score` for offer ranking and final grounding/helpfulness; `noul` for action, input, result and final-answer screening |
-| Confidence policy and an uncertainty path | Probability and margin thresholds; uncertain routing stays with the coordinator for clarification |
+| Confidence policy and an uncertainty path | Probability and margin thresholds. Since 2026-10-21 an uncertain route leaves the first handoff to the coordinator, while a confident `coordinator` route means answer or clarify without delegating |
 | Decisions separated from action authority | Original-message, identity/session, budget, stock/expiry and single-use consent controls remain authoritative |
 | Multiple agents with distinct responsibilities | Coordinator plus four isolated specialists per application, using agents-as-tools rather than replacing the solution with a payment workflow |
 | Observable decisions and measured evaluation | Numerical activity events and model usage, per-app labelled development/held-out datasets, baseline-versus-candidate scoring |
@@ -328,14 +328,24 @@ read/replan flow. Booking still requires the original traveler's confirmation.
 1. Make routing a real execution control, not an extra label on an unchanged chat.
 2. Include an abstention/coordinator option. Initial confidence/margin thresholds
    are provisional and must be evaluated, not advertised as calibrated guarantees.
+   Live testing on 2026-10-21 showed that forbidding every delegation on low
+   confidence blocked carts, checkout and booking, so an uncertain route is now
+   advisory: the coordinator chooses the first specialist, and every mutation still
+   passes its own action check and the deterministic consent controls.
 3. Rank a small bounded set of already retrieved, owner-scoped candidate IDs.
    Deterministic availability, expiration, arithmetic and budget constraints win.
 4. Verify proposed specialist actions with bounded questions. A positive model
    result never grants consent, ownership, tool permission or replay authority.
+   The question states that building or editing a draft cart or itinerary is a
+   step toward the user's goal, not a purchase or booking, and the session facts
+   are re-read after each completed write. Both changes were calibrated live on
+   2026-10-21; see [docs/12](12-decision1-rollout-and-evaluation.md#second-estate-live-calibration-and-end-to-end-2026-10-21).
 5. Retain exact typed parsing, finite probability checks, option membership,
    request/response size limits, one-call timeouts and an overall turn budget.
 6. No automatic network retry, uncertain-write replay or hidden model fallback.
-   Failures and abstentions must be visible in the response and telemetry.
+   Failures and abstentions must be visible in the response and telemetry. A
+   refusal still stops the turn; the reply says so and lists only the writes the
+   turn's own records show as completed.
 7. Do not send credentials, identity claims, raw private traces or payment details
    as decision state. Never put model credentials in the browser.
 8. Show numerical decisions and their source. Any written explanation comes from

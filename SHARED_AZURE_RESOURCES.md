@@ -61,9 +61,9 @@ the complete set of shared infrastructure both solutions touch.
 | Region | `AZURE_LOCATION` | both | |
 | Foundry project | `FOUNDRY_PROJECT_ENDPOINT` | both | hosts the agents, toolboxes, evaluations |
 | Azure OpenAI surface | `AZURE_OPENAI_ENDPOINT` | both | **account** path, not the project path — the SDK appends `/openai/deployments/…` and the project route 404s for chat completions |
-| Existing Decision-1 target | `AC_DECISION_ENDPOINT`, `AC_DECISION_DEPLOYMENT` | both | Separate per-application deployment selection; the numerical client uses the account origin and Cognitive Services token scope, not the payments example's audience |
+| Existing Decision-1 target | `AC_DECISION_ENDPOINT`, `AC_DECISION_DEPLOYMENT` | both | Separate per-application deployment selection; the numerical client uses the account origin and Cognitive Services token scope, not the payments example's audience. Callers need **Cognitive Services User** on the Foundry resource; `scripts/grant_roles.sh` assigns it only when `AC_DECISION_ENABLED` is on |
 | Application Insights | `APPLICATIONINSIGHTS_CONNECTION_STRING` | both | **shared** → see §4 telemetry isolation |
-| Cosmos DB account | `COSMOS_ENDPOINT` | both | serverless, local auth disabled, Entra-only |
+| Cosmos DB account | `COSMOS_ENDPOINT` | both | serverless, local auth disabled, Entra-only. Set `COSMOS_RESOURCE_GROUP` when the account lives outside `AZURE_RESOURCE_GROUP`; only the Cosmos scopes move |
 | Azure AI Search | `SEARCH_ENDPOINT` | both | already carries other workloads' indexes. **Index names are reserved, not queried** — see §4 |
 | Container Registry | `AZURE_CONTAINER_REGISTRY_LOGIN_SERVER` | both | remote build target for the agent images |
 

@@ -134,6 +134,10 @@ done
 SUB="${AZURE_SUBSCRIPTION_ID:?source the root .env first}"
 RG="${AZURE_RESOURCE_GROUP:?source the root .env first}"
 RG_SCOPE="/subscriptions/$SUB/resourceGroups/$RG"
+# The Cosmos account may live in a different group from the Foundry account; when it
+# does, COSMOS_RESOURCE_GROUP names it. Unset, both are read from AZURE_RESOURCE_GROUP.
+COSMOS_RG="${COSMOS_RESOURCE_GROUP:-$RG}"
+COSMOS_RG_SCOPE="/subscriptions/$SUB/resourceGroups/$COSMOS_RG"
 
 host_of() {  # host_of <url> -> the first dns label
   printf '%s' "${1#*://}" | cut -d/ -f1 | cut -d: -f1 | cut -d. -f1
@@ -174,8 +178,8 @@ PROJECT_SCOPE="$FOUNDRY_ACCOUNT_SCOPE/projects/$PROJECT_NAME"
 # account holds the other solution's data and the root application's; an account-scoped
 # data role would reach all of it, which is the difference between sharing an account
 # and sharing a dataset.
-COSMOS_DB_SCOPE="$RG_SCOPE/providers/Microsoft.DocumentDB/databaseAccounts/$COSMOS_NAME/dbs/$DATABASE"
-COSMOS_DATA_CONTRIBUTOR="/subscriptions/$SUB/resourceGroups/$RG/providers/Microsoft.DocumentDB/databaseAccounts/$COSMOS_NAME/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002"
+COSMOS_DB_SCOPE="$COSMOS_RG_SCOPE/providers/Microsoft.DocumentDB/databaseAccounts/$COSMOS_NAME/dbs/$DATABASE"
+COSMOS_DATA_CONTRIBUTOR="$COSMOS_RG_SCOPE/providers/Microsoft.DocumentDB/databaseAccounts/$COSMOS_NAME/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002"
 
 echo "solution   : $SOLUTION"
 echo "principal  : $PRINCIPAL"
@@ -261,6 +265,25 @@ else
 fi
 
 echo
+echo "== Microsoft-Decision-1 (a Foundry Model, not an OpenAI one) =="
+# Decision-1 is called on the Foundry resource itself, /providers/microsoft/v1/systemone.
+# Neither grant above reaches it: Cognitive Services OpenAI User covers OpenAI models only,
+# and Foundry User is scoped to the project. Without this every Decision call fails
+# `401 Principal does not have access to API/Operation`, and a Decision-enabled turn stops
+# at routing. Microsoft Learn's keyless-authentication guide for Foundry Models names
+# Cognitive Services User on the Foundry resource. Made only when Decision-1 is enabled.
+case "$(printf '%s' "${AC_DECISION_ENABLED:-0}" | tr '[:upper:]' '[:lower:]')" in
+  1|true|yes|on)
+    assign "Cognitive Services User" "$FOUNDRY_ACCOUNT_SCOPE" \
+           "Microsoft-Decision-1 calls on the Foundry resource" \
+      || FAILED=$((FAILED + 1))
+    ;;
+  *)
+    echo "  - no grant. AC_DECISION_ENABLED is off, so nothing calls the Decision API."
+    ;;
+esac
+
+echo
 echo "== Azure AI Search =="
 # Printed rather than silently absent. An operator who knows the solution reserves index
 # names will look for this grant, and "it is missing" and "it was decided against" are
@@ -283,7 +306,7 @@ else
   ASSIGNMENT_ID="$(printf '%s' "$PRINCIPAL-$DATABASE" | sha1sum | cut -c1-8)"
   ASSIGNMENT_ID="00000000-0000-0000-0000-0000${ASSIGNMENT_ID}"
   if err=$(az cosmosdb sql role assignment create \
-             --account-name "$COSMOS_NAME" --resource-group "$RG" \
+             --account-name "$COSMOS_NAME" --resource-group "$COSMOS_RG" \
              --role-assignment-id "$ASSIGNMENT_ID" \
              --role-definition-id "$COSMOS_DATA_CONTRIBUTOR" \
              --principal-id "$PRINCIPAL" \

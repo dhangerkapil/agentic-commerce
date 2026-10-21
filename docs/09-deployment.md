@@ -11,6 +11,9 @@ belongs to other people as much as to this project.
 
 This section is first because everything after it reads differently depending on it.
 
+A second PoC estate was deployed end to end on 2026-10-21; what it changed is in
+[A second estate](#a-second-estate-2026-10-21).
+
 | | State | Evidence |
 |---|---|---|
 | `azure.yaml` × 2 | Written against the published schema | `scripts/check_name_collisions.py` exits 0 for both |
@@ -816,6 +819,30 @@ project in place. That is reassuring and it is not the risk. The risk is the res
 group, which holds the Foundry account and project, the Search service, the Cosmos
 accounts, a Key Vault, ML workspaces, and a large number of other people's agents.
 Teardown is a scoped script that removes only this solution's own objects.
+
+---
+
+## A second estate (2026-10-21)
+
+Both applications were deployed again into a separate PoC tenant: an existing Foundry
+resource and project, new per-application resource groups, and a new serverless Cosmos
+account in its own resource group. Identifiers stay in the local azd environments. The
+procedure in [Deploying](#deploying) held; this run added the following.
+
+| Finding | Change |
+|---|---|
+| Only sync-conflict copies of `infra/main.bicep` were present | Restored with `git mv`. The template now carries the multi-agent and Decision settings (`multiAgent`, `decisionEnabled`, `decisionEndpoint`, `decisionDeployment`, `decisionRubric`, `decisionMaxCalls`, `decisionMinProbability`, `decisionMinMargin`, `decisionGuardrailsMode`), off or empty by default, and the turn deadline `requestTimeoutS` (default 120). `searchEndpoint` is optional |
+| The Cosmos account lives in its own resource group | `COSMOS_RESOURCE_GROUP` moves only the Cosmos scopes in `provision_cosmos.sh` and `grant_roles.sh` |
+| Decision-1 returned 401 `PermissionDenied` to identities holding Cognitive Services OpenAI User | `grant_roles.sh` adds **Cognitive Services User** on the Foundry resource when Decision is enabled ([Learn](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/configure-entra-id#troubleshooting)) |
+| Memory search returned 401 | The Foundry **project's** managed identity needs **Foundry User** on the resource ([Learn](https://learn.microsoft.com/azure/foundry/agents/how-to/memory-usage#prerequisites)). Granted by hand: it is not an application identity |
+| Hosted-agent identities are Entra Agent IDs (`ServiceIdentity`, object id equals app id) | Grant them by that id, like the Container App identity |
+| An inherited governance policy (modify effect) set `publicNetworkAccess=Disabled` on the new Cosmos account | With the subscription owner's approval, the policy's own exclusion tag was applied to the Cosmos resource group only. Private networking is the stronger option and was not built |
+| `SERVICE_<name>_RESOURCE_EXISTS` stayed `false` after the first deploy | Set it to `true` before provisioning again, or the template restores the placeholder image ([above](#provisioning-twice-used-to-undo-deploying-once)) |
+| Each Decision-1 deployment at capacity 30 allows 30 requests per 60 seconds (read back from its `rateLimits`) | One planning turn can spend up to `AC_DECISION_MAX_CALLS` (16 here), so two concurrent planning turns can exhaust it. Raise capacity before a multi-user demo |
+| A 15-tool planning turn took 103 s against the 120 s turn deadline | `AC_REQUEST_TIMEOUT_S=180` in this estate, passed to the API through `requestTimeoutS` and to the hosted agent through `azure.yaml`. Container Apps ends HTTP requests at 240 seconds ([Learn](https://learn.microsoft.com/azure/spring-apps/migration/migrate-to-azure-container-apps-network#change-ingress-setting)) |
+
+Calibration and end-to-end results are in
+[docs/12](12-decision1-rollout-and-evaluation.md#second-estate-live-calibration-and-end-to-end-2026-10-21).
 
 ---
 

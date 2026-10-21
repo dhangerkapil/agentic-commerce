@@ -1374,6 +1374,50 @@ async def test_a_tool_name_this_application_does_not_publish_is_recorded():
 
 
 @pytest.mark.anyio
+async def test_orchestration_tools_are_published_only_in_their_own_composition(monkeypatch):
+    """Delegations and Decision-1's ``rank_candidates`` are this application's functions.
+
+    They exist only in multi-agent, Decision-enabled composition. There, flagging them as
+    hallucinated tools filled the deployed telemetry with false ``unknown_tool_selected``
+    events on every ranked or delegated turn; outside it, they are unknown again.
+    """
+    from shopping_concierge import config
+
+    async def call_next() -> None:
+        return None
+
+    def unknown() -> list[str]:
+        return [
+            r["tool"] for r in telemetry._recent
+            if r.get("kind") == "guardrail" and r.get("name") == "unknown_tool_selected"
+        ]
+
+    names = ("delegate_offers", "rank_candidates")
+    monkeypatch.setenv("AC_SHOPPING_MULTI_AGENT", "1")
+    monkeypatch.setenv("AC_DECISION_ENABLED", "1")
+    config.reset_settings()
+    for name in names:
+        await agent.record_tool_selection(
+            SimpleNamespace(function=SimpleNamespace(name=name), tools=[]), call_next,
+        )
+    assert not [tool for tool in unknown() if tool in names]
+    sources = {
+        r["tool"]: r.get("source") for r in telemetry._recent
+        if r.get("stage") == "tool_selection" and r.get("tool") in names
+    }
+    assert sources == {"delegate_offers": "specialist", "rank_candidates": "decision"}
+
+    monkeypatch.setenv("AC_SHOPPING_MULTI_AGENT", "0")
+    monkeypatch.setenv("AC_DECISION_ENABLED", "0")
+    config.reset_settings()
+    for name in names:
+        await agent.record_tool_selection(
+            SimpleNamespace(function=SimpleNamespace(name=name), tools=[]), call_next,
+        )
+    assert [tool for tool in unknown() if tool in names] == list(names)
+
+
+@pytest.mark.anyio
 async def test_the_selection_stage_does_not_contain_the_execution():
     """Selection is an instant; the span must not be charged with the tool's duration.
 

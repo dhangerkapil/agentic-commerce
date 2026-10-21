@@ -1319,6 +1319,10 @@ def _run_grant(tmp_path, *args, **overrides):
     env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
     env.pop("COSMOS_DATABASE", None)  # the script's default is what is under test
     env.pop("COSMOS_ACCOUNT", None)   # force derivation from the endpoint
+    if "COSMOS_RESOURCE_GROUP" not in overrides:
+        env.pop("COSMOS_RESOURCE_GROUP", None)  # the single-group estate is the baseline
+    if "AC_DECISION_ENABLED" not in overrides:
+        env.pop("AC_DECISION_ENABLED", None)    # Decision-1 off is the baseline
 
     bash = shutil.which("bash")
     assert bash, "these tests drive a shell script and need bash on PATH"
@@ -1404,6 +1408,49 @@ def test_the_cosmos_grant_stops_at_this_solutions_own_database(tmp_path):
     assert len(cosmos) == 1, calls
     assert f"/dbs/ac-{SOLUTION}" in cosmos[0], cosmos[0]
     assert f"ac-{SIBLING}" not in cosmos[0], cosmos[0]
+
+
+def test_a_cosmos_account_in_its_own_group_moves_only_the_cosmos_grant(tmp_path):
+    """The shared estate may span groups: Foundry in one, the Cosmos account in another.
+
+    ``COSMOS_RESOURCE_GROUP`` names the second. Unset, every scope stays in
+    ``AZURE_RESOURCE_GROUP``; set, only the Cosmos command and both of its ids move, and
+    the ARM grants on the Foundry account stay exactly where they were.
+    """
+    _, single = _run_grant(tmp_path, "--principal", PRINCIPAL, "--apply")
+    cosmos = [c for c in single if c.startswith("cosmosdb sql role assignment create")]
+    assert len(cosmos) == 1 and "--resource-group rg-example " in cosmos[0], single
+
+    _, split = _run_grant(
+        tmp_path, "--principal", PRINCIPAL, "--apply", COSMOS_RESOURCE_GROUP="rg-example-data",
+    )
+    cosmos = [c for c in split if c.startswith("cosmosdb sql role assignment create")]
+    assert len(cosmos) == 1, split
+    assert "--resource-group rg-example-data " in cosmos[0], cosmos[0]
+    assert cosmos[0].count("/resourceGroups/rg-example-data/providers/Microsoft.DocumentDB/") == 2, cosmos[0]
+    assert "/resourceGroups/rg-example/" not in cosmos[0], cosmos[0]
+    arm = [c for c in split if c.startswith("role assignment create")]
+    assert arm and all("/resourceGroups/rg-example/providers/Microsoft.CognitiveServices/" in c for c in arm), arm
+
+
+def test_decision_1_gets_its_foundry_models_grant_on_the_resource_only_when_enabled(tmp_path):
+    """Decision-1 is a Foundry Model called on the resource, not the project.
+
+    Cognitive Services OpenAI User covers OpenAI models only and Foundry User stops at the
+    project, so a Decision-enabled identity without this grant fails every call with
+    ``401 Principal does not have access to API/Operation``. Off, nothing calls it and
+    nothing is granted.
+    """
+    _, off = _run_grant(tmp_path, "--principal", PRINCIPAL, "--apply")
+    assert not [c for c in off if "Cognitive Services User" in c], off
+
+    proc, on = _run_grant(tmp_path, "--principal", PRINCIPAL, "--apply", AC_DECISION_ENABLED="1")
+    assert proc.returncode == 0, proc.stderr
+    decision = [c for c in on if "--role Cognitive Services User " in c]
+    assert len(decision) == 1, on
+    scope = decision[0].split("--scope ", 1)[1].split(" ", 1)[0]
+    assert scope.endswith("/accounts/example-foundry"), scope
+    assert "/projects/" not in scope, scope
 
 
 def test_model_inference_is_granted_on_the_account_and_the_agent_role_on_the_project(tmp_path):
@@ -1558,6 +1605,8 @@ def _run_provision(tmp_path, *args, **overrides):
     }
     env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
     env.pop("COSMOS_DATABASE", None)
+    if "COSMOS_RESOURCE_GROUP" not in overrides:
+        env.pop("COSMOS_RESOURCE_GROUP", None)
 
     proc = subprocess.run(
         [shutil.which("bash"), str(PROVISION_SCRIPT), *args],
@@ -1576,6 +1625,13 @@ def _declared_containers() -> dict[str, str]:
     """``CONTAINERS`` as the package defines it, imported the way the script reads it."""
     import importlib
     return dict(importlib.import_module(f"{PACKAGE}.store").CONTAINERS)
+
+
+def test_a_cosmos_account_in_its_own_group_is_provisioned_there(tmp_path):
+    """``COSMOS_RESOURCE_GROUP`` outranks ``AZURE_RESOURCE_GROUP`` for the one account."""
+    _, calls = _run_provision(tmp_path, "--apply", COSMOS_RESOURCE_GROUP="rg-example-data")
+    assert calls, "no az calls to inspect"
+    assert all("--resource-group rg-example-data " in c for c in calls), calls
 
 
 def test_store_points_at_a_provisioning_script_that_exists():
