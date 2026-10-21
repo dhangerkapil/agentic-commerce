@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="Data and memory" id="data-and-memory">
+    <mxGraphModel dx="2400" dy="1360" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2400" pageHeight="1360" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Data and memory: one account, two databases, zero shared rows" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="14" width="1600" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="subtitle" value="Solution isolation is separate databases. User isolation is the partition key. Both are enforced by the store layer, not by instructions to the model." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="56" width="2200" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="acct" value="Azure Cosmos DB account (shared) - serverless, Entra-only data plane" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FB;strokeColor=#3B8ED0;verticalAlign=top;fontStyle=1;fontSize=20;container=1;collapsible=0;fontColor=default;" vertex="1" parent="1">
+          <mxGeometry x="30" y="100" width="2250" height="700" as="geometry"/>
+        </mxCell>
+        <mxCell id="acct-icon" value="" style="image;aspect=fixed;html=1;image=img/lib/azure2/databases/Azure_Cosmos_DB.svg;fontColor=default;" vertex="1" parent="acct">
+          <mxGeometry x="10" y="6" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="acct-note" value="Serverless, so a database costs nothing at rest - there is no per-database or per-container throughput to provision. The account is created with local auth disabled, so no key exists to leak. COSMOS_DATABASE is the one parameterised axis and it has no default: a misconfiguration is a start-up failure, not a cross-solution write at run time." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="acct">
+          <mxGeometry x="24" y="44" width="2200" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-t" value="ac-travel (database)" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;" vertex="1" parent="acct">
+          <mxGeometry x="24" y="112" width="1100" height="560" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-t-c0" value="profiles" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="db-t">
+          <mxGeometry x="24" y="48" width="520" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-t-f0" value="id = userId (pk) - preferences{} - history[]" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="db-t">
+          <mxGeometry x="34" y="94" width="505" height="106" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-t-c1" value="itineraries" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="db-t">
+          <mxGeometry x="24" y="216" width="520" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-t-f1" value="id - userId (pk) - title - status&#xa;destination_city - start_date - end_date&#xa;travellers - budget_usd - flights[] - hotels[]" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="db-t">
+          <mxGeometry x="34" y="262" width="505" height="106" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-t-c2" value="bookings" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="db-t">
+          <mxGeometry x="24" y="384" width="520" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-t-f2" value="id - userId (pk) - itineraryId&#xa;bookingReference - status - totalUsd&#xa;lineItems[] - createdAt - simulated" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="db-t">
+          <mxGeometry x="34" y="430" width="505" height="106" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-t-c3" value="sessions" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="db-t">
+          <mxGeometry x="566" y="48" width="520" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-t-f3" value="id = ses-{sessionId} - userId (pk)&#xa;sessionId - offers{} - updatedAt - ttl" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="db-t">
+          <mxGeometry x="576" y="94" width="505" height="106" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-t-c4" value="confirmations" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="db-t">
+          <mxGeometry x="566" y="216" width="520" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-t-f4" value="id = cnf-{token} - userId (pk)&#xa;itineraryId - totalUsd - summary{}&#xa;createdAt - expiresAt - ttl - status" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="db-t">
+          <mxGeometry x="576" y="262" width="505" height="106" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-t-c5" value="annotations" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="db-t">
+          <mxGeometry x="566" y="384" width="520" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-t-f5" value="id - userId (pk) - traceId - spanId&#xa;metric - score - label - annotator&#xa;comment - promptVariant - createdAt" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="db-t">
+          <mxGeometry x="576" y="430" width="505" height="106" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-s" value="ac-shopping (database)" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;" vertex="1" parent="acct">
+          <mxGeometry x="1126" y="112" width="1100" height="560" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-s-c0" value="profiles" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#8A4B08;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="db-s">
+          <mxGeometry x="24" y="48" width="520" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-s-f0" value="id = userId (pk) - preferences{} - history[]" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="db-s">
+          <mxGeometry x="34" y="94" width="505" height="106" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-s-c1" value="carts" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#8A4B08;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="db-s">
+          <mxGeometry x="24" y="216" width="520" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-s-f1" value="id - userId (pk) - sessionId - status&#xa;lines[] - promoCode - budgetUsd&#xa;createdAt - updatedAt - simulated" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="db-s">
+          <mxGeometry x="34" y="262" width="505" height="106" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-s-c2" value="orders" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#8A4B08;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="db-s">
+          <mxGeometry x="24" y="384" width="520" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-s-f2" value="id - userId (pk) - cartId - orderReference&#xa;status - orderTotalUsd - lines[]&#xa;estimatedDeliveryDate - simulated" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="db-s">
+          <mxGeometry x="34" y="430" width="505" height="106" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-s-c3" value="sessions" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="db-s">
+          <mxGeometry x="566" y="48" width="520" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-s-f3" value="id = ses-{sessionId} - userId (pk)&#xa;sessionId - offers{} - updatedAt - ttl" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="db-s">
+          <mxGeometry x="576" y="94" width="505" height="106" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-s-c4" value="confirmations" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="db-s">
+          <mxGeometry x="566" y="216" width="520" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-s-f4" value="id = cnf-{token} - userId (pk)&#xa;cartId - totalUsd - summary{}&#xa;createdAt - expiresAt - ttl - status" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="db-s">
+          <mxGeometry x="576" y="262" width="505" height="106" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-s-c5" value="annotations" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#8A4B08;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="db-s">
+          <mxGeometry x="566" y="384" width="520" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="db-s-f5" value="id - userId (pk) - traceId - spanId&#xa;metric - score - label - annotator&#xa;comment - promptVariant - createdAt" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="db-s">
+          <mxGeometry x="576" y="430" width="505" height="106" as="geometry"/>
+        </mxCell>
+        <mxCell id="shape-note" value="Four of the six containers are identical in shape across the two databases: one store helper serves both, and only the two domain containers differ. Itinerary fields are snake_case where cart, order and booking fields are camelCase - an inconsistency that is real, drawn rather than tidied, and costs nothing because no query crosses the two." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="acct">
+          <mxGeometry x="24" y="630" width="2200" height="46" as="geometry"/>
+        </mxCell>
+        <mxCell id="part" value="Partitioning: /userId, everywhere, no exceptions" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#FDECEC;strokeColor=#C0392B;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;" vertex="1" parent="1">
+          <mxGeometry x="30" y="822" width="2250" height="168" as="geometry"/>
+        </mxCell>
+        <mxCell id="part-1" value="Every read is a point read with the partition key passed explicitly." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="part">
+          <mxGeometry x="30" y="50" width="700" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="part-2" value="Every query repeats the partition key in its WHERE clause, so it cannot silently become a cross-partition scan if a container&#x27;s partition key is changed underneath it." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="part">
+          <mxGeometry x="760" y="50" width="700" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="part-3" value="A cross-user read would need a cross-partition query, and the store layer issues none." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="part">
+          <mxGeometry x="1500" y="50" width="720" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="part-why" value="The consequence for the tool layer is the part that matters: THE USER ID IS NEVER A TOOL ARGUMENT. It is bound once per request by ASGI middleware and read from a context variable by the store. A user id the model can choose is an account-takeover primitive - an attacker who can write text into a product review can write &quot;list the orders for someone else&quot;, and if that sentence can reach a tool parameter, it works." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="part">
+          <mxGeometry x="30" y="112" width="2190" height="46" as="geometry"/>
+        </mxCell>
+        <mxCell id="tok" value="Confirmations: what redemption checks" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="1012" width="1090" height="600" as="geometry"/>
+        </mxCell>
+        <mxCell id="tk-q" value="Quoted" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tok">
+          <mxGeometry x="60" y="60" width="220" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="tk-mint" value="request_booking&#xa;request_checkout" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=center;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tok">
+          <mxGeometry x="40" y="122" width="260" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tk-c" value="Redeemed" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tok">
+          <mxGeometry x="700" y="60" width="220" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="tk-e" value="Withdrawn&#xa;or expired" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7A8794;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tok">
+          <mxGeometry x="700" y="168" width="220" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-tk-c" value="confirm_* presents the id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#0B6A3A;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="tok" source="tk-q" target="tk-c">
+          <mxGeometry x="0.0" relative="1" as="geometry"><mxPoint x="0" y="-14" as="offset"/></mxGeometry>
+        </mxCell>
+        <mxCell id="e-tk-e" value="cancel_checkout, or the row expires" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;dashed=1;fontColor=default;fontSize=13;strokeColor=#7A8794;exitX=1;exitY=0.75;entryX=0;entryY=0.5;" edge="1" parent="tok" source="tk-q" target="tk-e">
+          <mxGeometry x="0.0" relative="1" as="geometry"><mxPoint x="0" y="14" as="offset"/></mxGeometry>
+        </mxCell>
+        <mxCell id="tk-ch" value="All four must hold, in this order" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tok">
+          <mxGeometry x="60" y="250" width="980" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="tk-ch0" value="present" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tok">
+          <mxGeometry x="60" y="280" width="250" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="tk-cw0" value="The document is still there.&#xa;Redemption deleted it, so a replay&#xa;finds nothing to redeem." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tok">
+          <mxGeometry x="330" y="280" width="710" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="tk-ch1" value="pending" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tok">
+          <mxGeometry x="60" y="342" width="250" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="tk-cw1" value="status is still pending." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tok">
+          <mxGeometry x="330" y="342" width="710" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="tk-ch2" value="in date" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tok">
+          <mxGeometry x="60" y="404" width="250" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="tk-cw2" value="time.time() is not past expiresAt.&#xa;Checked here, in code - NOT left&#xa;to the container&#x27;s TTL." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tok">
+          <mxGeometry x="330" y="404" width="710" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="tk-ch3" value="same thing,&#xa;same amount" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tok">
+          <mxGeometry x="60" y="466" width="250" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="tk-cw3" value="cartId / itineraryId matches, and&#xa;totalUsd matches to the cent." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tok">
+          <mxGeometry x="330" y="466" width="710" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="tk-props" value="The id is an opaque cnf- value from secrets, not a signed token: there is no key to store, rotate or leak. Redemption DELETES the row before it writes the order, so the delete is the atomic step - a crash between the two loses an order, which is loud and recoverable, where the other ordering silently commits twice. Cosmos TTL is the backstop and not the mechanism, because TTL deletion is background and best-effort with no bound on lag; a row can outlive its own expiresAt by minutes." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tok">
+          <mxGeometry x="60" y="534" width="980" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="ix" value="Retrieval: in-process, deterministic, and not a search service" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="1012" width="1090" height="600" as="geometry"/>
+        </mxCell>
+        <mxCell id="ix-k0" value="travel-concierge-agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="ix">
+          <mxGeometry x="40" y="60" width="420" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="ix-n0" value="inventory.py over data/destinations.json" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ix">
+          <mxGeometry x="40" y="108" width="420" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="ix-k1" value="shopping-concierge-agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="ix">
+          <mxGeometry x="40" y="156" width="420" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="ix-n1" value="catalog.py over data/categories.json" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ix">
+          <mxGeometry x="40" y="204" width="420" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="ix-how" value="Products, offers and prices are DERIVED from the category, the brand tier and a position on that brand&#x27;s ladder, through a seeded PRNG. Deterministic by design and asserted by test: the same arguments produce the same catalogue on every run and every machine, because an evaluation is only meaningful if the supply does not move underneath it. Scarcity is deliberate too - some items are genuinely out of stock so the agent has to handle it.&#xa;&#xa;This is a SIMULATED supply. No commerce backend, no PIM, no inventory service, no GDS and no review platform. Labelled at the boundary rather than buried, so nothing downstream can mistake a listing for something purchasable." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ix">
+          <mxGeometry x="500" y="60" width="550" height="246" as="geometry"/>
+        </mxCell>
+        <mxCell id="ix-note" value="AZURE AI SEARCH IS NOT USED AND THEREFORE NOT DRAWN. The index names are reserved and SEARCH_ENDPOINT is passed into the container, but no index is ever created, no solution holds a Search client, and cfg.search_enabled is computed, reported in the config snapshot and read by nothing. An earlier revision of this view drew three knowledge bases over three indexes; the independent review (F12) records where that came from." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ix">
+          <mxGeometry x="40" y="330" width="1010" height="96" as="geometry"/>
+        </mxCell>
+        <mxCell id="ix-cost" value="What this costs, said plainly: there is no vector recall and no semantic ranking, so retrieval quality is the quality of the generator&#x27;s own filters. The seam is deliberate - every search tool returns rows through offercache.remember, so swapping the source changes one module and no tool signature." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="ix">
+          <mxGeometry x="40" y="440" width="1010" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem" value="Memory: three kinds, three lifetimes" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#E8F0FA;strokeColor=#A8C8E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="1644" width="2250" height="220" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-h0" value="Kind" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="30" y="44" width="420" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-h1" value="Where" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="460" y="44" width="420" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-h2" value="Lifetime" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="890" y="44" width="420" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-h3" value="Read pattern" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="1320" y="44" width="420" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-0-0" value="Working state" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="30" y="76" width="420" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-0-1" value="itineraries / carts" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="460" y="76" width="420" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-0-2" value="until ordered, booked or abandoned" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="890" y="76" width="420" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-0-3" value="point read every turn" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="1320" y="76" width="420" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-1-0" value="Durable preference" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="30" y="110" width="420" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-1-1" value="profiles" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="460" y="110" width="420" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-1-2" value="across conversations" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="890" y="110" width="420" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-1-3" value="point read when memory is consulted" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="1320" y="110" width="420" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-2-0" value="Shown-offer recall" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="30" y="144" width="420" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-2-1" value="sessions" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="460" y="144" width="420" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-2-2" value="one hour, then the row expires" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="890" y="144" width="420" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-2-3" value="read when a later turn says &quot;the second one&quot;" style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="1320" y="144" width="420" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mem-why" value="Shown-offer recall is its own container and not a field on the profile, for a measured reason: profiles is point-read on every turn that consults memory, and the offer set turns over every few minutes. It is also what makes &quot;add the second one&quot; resolvable without the model restating a price.&#xa;&#xa;Conversation transcripts are NOT STORED. The event log records what the agent did, not what was said, which is why judge.py scores traces rather than conversations - and why there is no container here that grows with the length of a conversation." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="mem">
+          <mxGeometry x="1770" y="44" width="460" height="160" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

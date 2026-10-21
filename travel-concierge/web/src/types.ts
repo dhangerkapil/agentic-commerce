@@ -1,0 +1,320 @@
+/**
+ * The API contract, transcribed from the responses the server actually returns.
+ *
+ * Written against captured payloads rather than from memory of the Python source.
+ * Two separate probe scripts in this project have already reported nonsense because
+ * they guessed a field name — `items` for `item_count`, `tools` for `tool_calls` —
+ * and read `undefined` as a real answer. A type that says `item_count` is the cheapest
+ * place to catch the next one, because `it.items` stops compiling.
+ */
+
+export type Mode = 'offline' | 'live'
+
+export interface Config {
+  solution: string
+  title: string
+  agent: string
+  version: string
+  mode: Mode
+  model: string
+  prompt_variant: string
+  multi_agent?: boolean
+  decision_model?: string | null
+  decision_rubric?: string | null
+  simulated: boolean
+  disclaimer: string
+  suggestions: string[]
+  /** The questions this build asks people, and the scale each is scored on. */
+  feedback: FeedbackMetric[]
+}
+
+/**
+ * One thing the UI is allowed to ask about a turn.
+ *
+ * Served by the API rather than declared here, because the same definition is what the
+ * server validates submissions against and what it writes into the Foundry annotation.
+ * A hard-coded five-star control in front of a server that expects a 1–4 scale renders
+ * perfectly and rejects every submission, and the UI would have no way to know.
+ */
+export interface FeedbackMetric {
+  name: string
+  scale: 'boolean' | 'likert5' | string
+  question: string
+  scope: 'turn' | 'session' | string
+  min: number
+  max: number
+  threshold: number
+}
+
+export interface FeedbackReceipt {
+  annotation_id: string
+  metric: string
+  score: number
+  label: 'pass' | 'fail' | string
+  scale: string
+  /** False when the turn had aged out before the rating arrived; the score still counts. */
+  correlated: boolean
+  persisted: boolean
+  trace_id: string
+  turn_id: string
+  acknowledgement: string
+  simulated: boolean
+}
+
+export interface Offer {
+  offer_id: string
+  kind: 'flight' | 'hotel' | 'activity'
+  title: string
+  price_usd: number
+  currency: string
+  simulated: boolean
+  [key: string]: unknown
+}
+
+export interface FlightOffer extends Offer {
+  airline?: string
+  origin?: string
+  destination?: string
+  depart_date?: string
+  depart_time?: string
+  duration_hours?: number
+  stops?: number
+  cabin?: string
+  refundable?: boolean
+}
+
+export interface HotelOffer extends Offer {
+  brand?: string
+  tier?: string
+  city?: string
+  check_in?: string
+  check_out?: string
+  nights?: number
+  guests?: number
+  nightly_usd?: number
+  guest_rating?: number
+  distance_to_centre_km?: number
+  free_cancellation?: boolean
+  amenities?: string[]
+  /**
+   * Amenities the traveller asked for that this hotel does not have.
+   *
+   * Declared explicitly rather than left to the index signature because it is
+   * rendered, and `unknown` from the index signature would compile into a runtime
+   * `for…of` over a non-iterable. It is also the field most worth keeping visible:
+   * a comparison that silently drops the misses is not a comparison.
+   */
+  missing_requested_amenities?: string[]
+}
+
+export interface ActivityOffer extends Offer {
+  activity_kind?: string
+  city?: string
+  date?: string
+  duration_hours?: number
+  preferred_slot?: string
+  per_person_usd?: number
+  rating?: number
+  travellers?: number
+  interests?: string[]
+  matched_interests?: string[]
+}
+
+export interface LineItem {
+  label: string
+  category: string
+  amount_usd: number
+  detail: string
+}
+
+export interface Pricing {
+  currency: string
+  booked_total_usd: number
+  estimated_total_usd: number
+  per_traveller_usd: number
+  per_day_usd: number
+  days: number
+  travellers: number
+  spend_band: string
+  line_items: LineItem[]
+  by_category: Record<string, number>
+  includes_daily_estimates: boolean
+  simulated: boolean
+}
+
+export interface Itinerary {
+  itinerary_id: string
+  booking_reference?: string
+  title: string
+  status: 'draft' | 'booked' | string
+  destination: string | null
+  destination_id: string | null
+  origin: string | null
+  start_date: string | null
+  end_date: string | null
+  travellers: number
+  days: number
+  flights: FlightOffer[]
+  hotels: HotelOffer[]
+  activities: ActivityOffer[]
+  item_count: number
+  pricing: Pricing
+  budget_usd: number | null
+  notes: string[]
+  updated_at: string | null
+  simulated: boolean
+}
+
+export interface ToolCall {
+  name: string
+  capability: string
+  status: 'ok' | 'error' | string
+  duration_ms: number
+  arguments: Record<string, unknown>
+  summary: string
+  error_code: string
+}
+
+export interface Guardrail {
+  name: string
+  action: string
+  detail: string
+}
+
+export interface Metrics {
+  duration_ms: number
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  cost_usd_estimated: number
+  tool_call_count: number
+}
+
+export interface PendingConfirmation {
+  awaiting_user_confirmation: boolean
+  total_usd: number
+}
+
+export interface Booking {
+  confirmed: boolean
+  booking_reference?: string
+  total_usd?: number
+}
+
+export interface TurnResult {
+  reply: string
+  session_id: string
+  turn_id: string
+  trace_id: string
+  /**
+   * The turn's root span. Shown in the trace footer so a demo can point at the exact
+   * span an annotation lands on. Never sent back when rating a turn — the server
+   * resolves that itself from the turn id, so that a client cannot annotate a span it
+   * was not served.
+   */
+  span_id: string
+  mode: Mode
+  simulated: boolean
+  error: string
+  itinerary: Itinerary | null
+  tool_calls: ToolCall[]
+  guardrails: Guardrail[]
+  /**
+   * Null when nothing was measured.
+   *
+   * The server always sends these. The browser does not: after a reload it builds a
+   * result around the itinerary the server still holds, and that object has no turn
+   * behind it. It used to carry a `Metrics` full of zeros, which `RunDetails` then
+   * printed as a duration, a tool count and the claim that no model had run. Nullable
+   * so that the absence of a measurement cannot be spelled the same way as a
+   * measurement of zero.
+   */
+  metrics: Metrics | null
+  booking: Booking | null
+  pending_confirmation: PendingConfirmation | null
+  /**
+   * Set by the browser, never by the server: this result was reconstructed from a saved
+   * session rather than returned by a turn. Read by the UI to say so out loud.
+   */
+  restored?: true
+}
+
+/**
+ * One frame of the live activity stream.
+ *
+ * Deliberately narrow: the server emits these through an allow-list, and anything not
+ * on it — prompts, model output, the traveller's id — never reaches the browser. The
+ * panel that renders these is a window onto *what the agent did*, not onto what it
+ * was thinking, and the type is written to make that distinction hard to erode.
+ */
+export interface ActivityEvent {
+  kind: 'stage' | 'tool' | 'business' | 'guardrail' | 'model' | 'feedback' | string
+  name: string
+  ts?: string
+  turn_id?: string
+
+  // The rest mirror `PUBLIC_EVENT_FIELDS` in `api.py` one for one. Keeping the two
+  // lists aligned is what makes this a contract rather than a guess: a field the
+  // server does not allow-list has no business being read here, and a field it does
+  // allow-list should be reachable without a cast.
+  status?: string
+  duration_ms?: number
+  capability?: string
+  count?: number
+  offers_returned?: number
+  total_usd?: number
+  within_budget?: boolean
+  error_code?: string
+  action?: string
+  injected_fault?: boolean
+  mode?: string
+  itinerary_id?: string
+  offer_kind?: string
+  item_count?: number
+  booking_reference?: string
+  travellers?: number
+  destination?: string
+  utilisation_pct?: number
+  prompt_tokens?: number
+  completion_tokens?: number
+  total_tokens?: number
+  model?: string
+
+  // Human annotations. Note the absence of `explanation`: the comment is not on the
+  // server's allow-list, so it never arrives here and must not be read here either.
+  score?: number
+  label?: string
+  scale?: string
+  source?: string
+  actor?: string
+  correlated?: boolean
+  specialist?: string
+  decision_purpose?: string
+  decision_question?: string
+  decision_type?: 'choice' | 'score' | 'noul'
+  candidate_id?: string
+  score_max?: number
+  choice?: string
+  probability?: number
+  probabilities?: Record<string, number>
+  margin?: number
+  noul?: number
+  usage_measured?: boolean
+
+  /** Added by `_public_event`: redacted arguments, and guardrail text for a person. */
+  arguments?: Record<string, unknown>
+  detail?: string
+}
+
+export type ChatRole = 'traveller' | 'concierge'
+
+export interface Message {
+  id: string
+  role: ChatRole
+  text: string
+  /** Present on concierge messages once the turn has finished. */
+  result?: TurnResult
+  /** True while the turn is still running. */
+  pending?: boolean
+  failed?: boolean
+}

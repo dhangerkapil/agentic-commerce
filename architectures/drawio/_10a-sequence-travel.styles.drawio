@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="Travel end to end" id="travel-end-to-end">
+    <mxGraphModel dx="2900" dy="2760" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2900" pageHeight="2760" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Travel Concierge: one complete turn, from trip intent to a gated booking" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="14" width="2000" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="This is the HARDEST turn in the flow - the one that plans, delegates, retrieves, writes state and reaches the confirmation gate. Every simpler turn is a subset of it. Included here are the parts usually left out of a sequence diagram: where telemetry is emitted, what is written to Cosmos, and which side of the containment boundary each piece of text stays on." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="54" width="2840" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2763964632768-h0" value="Traveller" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="42" y="150" width="256" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2763964632768-h1" value="ac-travel-web&#xa;Static Web Apps" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="322" y="150" width="256" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2763964632768-h2" value="ac-travel-api&#xa;Container Apps" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="602" y="150" width="256" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2763964632768-h3" value="Foundry agent&#xa;gateway" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="882" y="150" width="256" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2763964632768-h4" value="travel-concierge-agent&#xa;hosted" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1162" y="150" width="256" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2763964632768-h5" value="discovery_agent&#xa;sub-agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1442" y="150" width="256" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2763964632768-h6" value="ac-travel-tools&#xa;over MCP" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1722" y="150" width="256" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2763964632768-h7" value="ac-travel-offers-idx&#xa;via Foundry IQ" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="2002" y="150" width="256" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2763964632768-h8" value="Cosmos database&#xa;ac-travel" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="2282" y="150" width="256" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="sq-2763964632768-h9" value="Application Insights&#xa;(shared)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="2562" y="150" width="256" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="t1" value="1.  &quot;5 nights somewhere warm in March, under GBP 1500&quot;" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="170" y="266" as="sourcePoint" />
+            <mxPoint x="450" y="266" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t2" value="2.  POST /chat with an Entra bearer token" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="450" y="308" as="sourcePoint" />
+            <mxPoint x="730" y="308" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t3" value="3.  resolve the traveller, reuse the conversation id" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="730" y="344" as="sourcePoint" />
+            <mxPoint x="730" y="390" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="840" y="344" />
+              <mxPoint x="840" y="390" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t4" value="4.  POST /responses, authenticated by managed identity" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="730" y="432" as="sourcePoint" />
+            <mxPoint x="1010" y="432" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t4n" value="x-client-user-id and x-client-conversation-id.   The ONLY forwarded prefix: the middleware strips everything else, so no caller can assert an identity the gateway will believe." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="750" y="452" width="380" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="t5" value="5.  invoke" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1010" y="530" as="sourcePoint" />
+            <mxPoint x="1290" y="530" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t6" value="6.  span invoke_agent,  ac.solution = travel" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#7A8794;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="572" as="sourcePoint" />
+            <mxPoint x="2690" y="572" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t7" value="7.  point read  profiles  on partition /userId" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="614" as="sourcePoint" />
+            <mxPoint x="2410" y="614" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t8" value="8.  budget ceiling, cabin, accessibility" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2410" y="656" as="sourcePoint" />
+            <mxPoint x="1290" y="656" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t8n" value="Plan on gpt-5.4.   Constraints are DATA, loaded before the first model call - never remembered from earlier in the conversation." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="686" width="380" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="t9" value="9.  ask_discovery_agent" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="744" as="sourcePoint" />
+            <mxPoint x="1570" y="744" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t9n" value="The delegation span carries ac.delegated_to and ac.user_intent, truncated with an explicit flag." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="762" width="380" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="t10" value="10.  search_offers  -  facet destination, then flight, then hotel" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1570" y="832" as="sourcePoint" />
+            <mxPoint x="1850" y="832" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t11" value="11.  knowledge base retrieval, planned and decomposed" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1850" y="874" as="sourcePoint" />
+            <mxPoint x="2130" y="874" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t12" value="12.  documents, price and date fields VERBATIM" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2130" y="916" as="sourcePoint" />
+            <mxPoint x="1850" y="916" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t13" value="13.  offers" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1850" y="958" as="sourcePoint" />
+            <mxPoint x="1570" y="958" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t14" value="14.  shortlist summary  -  supplier prose withheld" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1570" y="1000" as="sourcePoint" />
+            <mxPoint x="1290" y="1000" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t14n" value="CONTAINMENT BOUNDARY. Supplier-authored text is read inside discovery_agent and never crosses this line. The concierge - which is about to hold a booking token - never sees it." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="1018" width="660" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="t15" value="15.  apply constraints, rank candidates" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="1082" as="sourcePoint" />
+            <mxPoint x="1290" y="1128" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1400" y="1082" />
+              <mxPoint x="1400" y="1128" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t16" value="16.  create_itinerary  -  upsert on partition /userId" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="1170" as="sourcePoint" />
+            <mxPoint x="2410" y="1170" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t17" value="17.  itinerary id and segments AS WRITTEN" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2410" y="1212" as="sourcePoint" />
+            <mxPoint x="1290" y="1212" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t18" value="18.  estimate_trip_cost over the stored segments" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="1248" as="sourcePoint" />
+            <mxPoint x="1290" y="1294" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1400" y="1248" />
+              <mxPoint x="1400" y="1294" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t18n" value="Arithmetic over rows, not a model recalling numbers. Every figure the traveller sees traces to the write at step 16." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="1302" width="380" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="t19" value="19.  proposed itinerary,  GBP 1412.00" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="1362" as="sourcePoint" />
+            <mxPoint x="170" y="1362" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t20" value="20.  &quot;looks good, book it&quot;" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="170" y="1404" as="sourcePoint" />
+            <mxPoint x="1290" y="1404" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="gate" value="the confirmation gate      -      the total is computed TWICE, and the second computation is the one allowed to refuse" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#7A8794;dashed=1;verticalAlign=top;align=left;fontStyle=1;fontSize=13;spacingLeft=8;spacingTop=2;fontColor=default;container=0;" vertex="1" parent="1">
+          <mxGeometry x="36" y="1432" width="2788" height="690" as="geometry" />
+        </mxCell>
+        <mxCell id="t21" value="21.  request_booking" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="1476" as="sourcePoint" />
+            <mxPoint x="2410" y="1476" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t21n" value="Recompute the total server-side. Write an opaque, single-use id with a per-item TTL." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="1494" width="1220" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="t22" value="22.  token id and the authoritative total" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2410" y="1564" as="sourcePoint" />
+            <mxPoint x="1290" y="1564" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t23" value="23.  &quot;This commits GBP 1412.00. Confirm?&quot;" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="1606" as="sourcePoint" />
+            <mxPoint x="170" y="1606" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t24" value="24.  explicit confirmation" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="170" y="1648" as="sourcePoint" />
+            <mxPoint x="1290" y="1648" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t25" value="25.  confirm_booking, presenting the token" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="1690" as="sourcePoint" />
+            <mxPoint x="2410" y="1690" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="alt" value="alt      the token has expired, or the recomputed total no longer matches the quote" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#7A8794;dashed=1;verticalAlign=top;align=left;fontStyle=1;fontSize=13;spacingLeft=8;spacingTop=2;fontColor=default;container=0;" vertex="1" parent="1">
+          <mxGeometry x="36" y="1714" width="2788" height="384" as="geometry" />
+        </mxCell>
+        <mxCell id="t26" value="26.  absent, or mismatched" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#C0392B;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2410" y="1754" as="sourcePoint" />
+            <mxPoint x="1290" y="1754" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t27" value="27.  span  ac.guardrail.action = confirmation_rejected" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#C0392B;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="1796" as="sourcePoint" />
+            <mxPoint x="2690" y="1796" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t28" value="28.  refuse, re-quote  -  nothing was written" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#C0392B;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="1838" as="sourcePoint" />
+            <mxPoint x="170" y="1838" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="alt-d" value="" style="html=1;endArrow=none;strokeColor=#7A8794;dashed=1;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="36" y="1864" as="sourcePoint" />
+            <mxPoint x="2824" y="1864" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="alt-d-l" value="else      the token is present, unexpired, and the total still matches" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="44" y="1868" width="700" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="t29" value="29.  token matches" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2410" y="1904" as="sourcePoint" />
+            <mxPoint x="1290" y="1904" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t30" value="30.  SANDBOX commit  -  no airline, no payment, no PNR" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;strokeColor=#E08A1E;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="1936" as="sourcePoint" />
+            <mxPoint x="1290" y="1982" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1400" y="1936" />
+              <mxPoint x="1400" y="1982" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t31" value="31.  write booking  simulated = true,  DELETE the token" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="2018" as="sourcePoint" />
+            <mxPoint x="2410" y="2018" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t32" value="32.  booking reference" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2410" y="2060" as="sourcePoint" />
+            <mxPoint x="1290" y="2060" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t33" value="33.  flush spans,  gen_ai.usage INCLUDING sub-agent tokens" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#7A8794;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="2150" as="sourcePoint" />
+            <mxPoint x="2690" y="2150" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t34" value="34.  streamed response" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#0B6A3A;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="2192" as="sourcePoint" />
+            <mxPoint x="1010" y="2192" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t35" value="35.  stream" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1010" y="2234" as="sourcePoint" />
+            <mxPoint x="730" y="2234" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t36" value="36.  append the transcript for this conversation" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="730" y="2276" as="sourcePoint" />
+            <mxPoint x="2410" y="2276" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t37" value="37.  stream" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="730" y="2318" as="sourcePoint" />
+            <mxPoint x="450" y="2318" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t38" value="38.  itinerary and booking reference" style="html=1;rounded=0;endArrow=openThin;dashed=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="450" y="2360" as="sourcePoint" />
+            <mxPoint x="170" y="2360" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2763964632768-l0" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="170" y="226" as="sourcePoint" />
+            <mxPoint x="170" y="2400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2763964632768-l1" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="450" y="226" as="sourcePoint" />
+            <mxPoint x="450" y="2400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2763964632768-l2" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="730" y="226" as="sourcePoint" />
+            <mxPoint x="730" y="2400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2763964632768-l3" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1010" y="226" as="sourcePoint" />
+            <mxPoint x="1010" y="2400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2763964632768-l4" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="226" as="sourcePoint" />
+            <mxPoint x="1290" y="2400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2763964632768-l5" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1570" y="226" as="sourcePoint" />
+            <mxPoint x="1570" y="2400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2763964632768-l6" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1850" y="226" as="sourcePoint" />
+            <mxPoint x="1850" y="2400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2763964632768-l7" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2130" y="226" as="sourcePoint" />
+            <mxPoint x="2130" y="2400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2763964632768-l8" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2410" y="226" as="sourcePoint" />
+            <mxPoint x="2410" y="2400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sq-2763964632768-l9" value="" style="html=1;strokeColor=#8FA6BC;dashed=1;dashPattern=6 6;endArrow=none;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2690" y="226" as="sourcePoint" />
+            <mxPoint x="2690" y="2400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rn" value="Reading notes" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#E8F0FA;strokeColor=#A8C8E8;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="2430" width="2840" height="308" as="geometry" />
+        </mxCell>
+        <mxCell id="rn-0k" value="step 7" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rn">
+          <mxGeometry x="24" y="46" width="150" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="rn-0v" value="Happens BEFORE any model call. Constraints are data loaded from profiles, not something the model is trusted to remember." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rn">
+          <mxGeometry x="190" y="50" width="2620" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="rn-1k" value="step 14" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rn">
+          <mxGeometry x="24" y="98" width="150" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="rn-1v" value="The containment boundary. Supplier prose stays inside discovery_agent; the concierge receives a summary of fields." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rn">
+          <mxGeometry x="190" y="102" width="2620" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="rn-2k" value="step 17" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rn">
+          <mxGeometry x="24" y="150" width="150" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="rn-2v" value="Returns segments AS WRITTEN, not as requested. Every figure the traveller subsequently sees traces to that write." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rn">
+          <mxGeometry x="190" y="154" width="2620" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="rn-3k" value="steps 21-32" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rn">
+          <mxGeometry x="24" y="202" width="150" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="rn-3v" value="The gate. Recompute, quote, confirm, compare, commit, delete. The second recompute is the one that can refuse." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rn">
+          <mxGeometry x="190" y="206" width="2620" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="rn-4k" value="step 33" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="rn">
+          <mxGeometry x="24" y="254" width="150" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="rn-4v" value="Not incidental: sub-agent usage lives on the sub-agent's own response. Unaccumulated, the portal prices the turn at the concierge's share alone." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="rn">
+          <mxGeometry x="190" y="258" width="2620" height="44" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

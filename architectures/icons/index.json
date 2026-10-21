@@ -1,0 +1,85 @@
+{
+  "icon-02d8bbfe": [
+    "Operator - Foundry portal"
+  ],
+  "icon-1396f59a": [
+    "Azure Monitor"
+  ],
+  "icon-20b3064d": [
+    "Insights and optimizer"
+  ],
+  "icon-3401feac": [
+    "Azure Load Testing"
+  ],
+  "icon-36c73dea": [
+    "Application Insights"
+  ],
+  "icon-3cf4ba92": [],
+  "icon-4859f2c7": [
+    "Reasoning model",
+    "Fast model",
+    "Failover model",
+    "Embedding model"
+  ],
+  "icon-4d2b2eac": [],
+  "icon-5e88e521": [
+    "Microsoft Entra ID"
+  ],
+  "icon-649cdb59": [
+    "Azure Blob Storage - seed and eval data"
+  ],
+  "icon-6e02b7c9": [
+    "Evaluations"
+  ],
+  "icon-712b426f": [
+    "Azure Key Vault"
+  ],
+  "icon-76146613": [
+    "AI Red Teaming Agent"
+  ],
+  "icon-7a244a8d": [
+    "Log Analytics"
+  ],
+  "icon-7aef6aec": [
+    "Alert rules"
+  ],
+  "icon-7c08aa63": [
+    "Shopper - browser"
+  ],
+  "icon-89010df2": [
+    "Developer - notebooks and CLI"
+  ],
+  "icon-b53c7e6b": [
+    "C2 &#183; API / BFF - external ingress",
+    "C7 &#183; payment vault - internal ingress",
+    "Retail order system - MCP server &#183; not owned here"
+  ],
+  "icon-b684188a": [
+    "AI Content Safety"
+  ],
+  "icon-b6f1f2af": [
+    "C6 &#183; Azure Cosmos DB - keyless, Entra ID only"
+  ],
+  "icon-bad6673e": [
+    "Entra app registration - sign-in"
+  ],
+  "icon-c134b0a4": [
+    "Azure Container Registry - agent image"
+  ],
+  "icon-c3075406": [
+    "C1 &#183; Static Web Apps - chat SPA"
+  ],
+  "icon-c56ef74a": [
+    "C4 &#183; Foundry Toolbox - governed MCP tool surface"
+  ],
+  "icon-d69843a7": [],
+  "icon-d8c441ac": [
+    "C3 &#183; concierge agent - hosted agent"
+  ],
+  "icon-f7af1213": [
+    "C5 &#183; Azure AI Search - agentic retrieval"
+  ],
+  "icon-fa2e0fb8": [
+    "Managed identities"
+  ]
+}

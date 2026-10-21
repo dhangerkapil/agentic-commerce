@@ -1,0 +1,416 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="Observability" id="observability">
+    <mxGraphModel dx="2360" dy="1900" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2360" pageHeight="1900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Observability: one shared component, three isolation dimensions" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="14" width="1600" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="Both solutions emit OpenTelemetry to ONE shared Application Insights component, alongside every other workload in the project. Sharing is not a compromise - Foundry Evaluations, Agent Insights and continuous monitoring all read the project's component, so emitting somewhere private would produce a parallel universe with better hygiene and none of the tooling. The engineering work is therefore all in SEPARABILITY." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="54" width="2300" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="iso" value="The three isolation dimensions" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="116" width="1150" height="560" as="geometry" />
+        </mxCell>
+        <mxCell id="iso-appi" value="Application Insights (shared)" style="image;aspect=fixed;html=1;perimeter=ellipsePerimeter;image=img/lib/azure2/management_governance/Application_Insights.svg;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;fontSize=14;fontStyle=1;" vertex="1" parent="iso">
+          <mxGeometry x="60" y="60" width="65" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="iso-mix" value="Every span from every workload in the project:  the pre-existing application, roughly twenty other agents, and both of these solutions." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3F0FA;strokeColor=#7A5FA8;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="iso">
+          <mxGeometry x="230" y="50" width="880" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="dim-0" value="1.  cloud_RoleName&#xa;OTEL_SERVICE_NAME" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="iso">
+          <mxGeometry x="60" y="162" width="400" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="dim-t0" value="travel-concierge-agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="iso">
+          <mxGeometry x="520" y="164" width="280" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="dim-s0" value="shopping-concierge-agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="iso">
+          <mxGeometry x="520" y="200" width="280" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="dim-1" value="2.  customDimensions ac.solution&#xa;explicit span attribute" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="iso">
+          <mxGeometry x="60" y="254" width="400" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="dim-t1" value="travel" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="iso">
+          <mxGeometry x="520" y="256" width="280" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="dim-s1" value="shopping" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="iso">
+          <mxGeometry x="520" y="292" width="280" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="dim-2" value="3.  application_Version&#xa;derived build stamp" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="iso">
+          <mxGeometry x="60" y="346" width="400" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="dim-t2" value="ac-travel@..." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="iso">
+          <mxGeometry x="520" y="348" width="280" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="dim-s2" value="ac-shopping@..." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="iso">
+          <mxGeometry x="520" y="384" width="280" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="kql" value="dependencies&#xa;| where cloud_RoleName == 'travel-concierge-agent'&#xa;| where customDimensions['ac.solution'] == 'travel'&#xa;| where application_Version startswith 'ac-travel@'" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;" vertex="1" parent="iso">
+          <mxGeometry x="830" y="164" width="280" height="156" as="geometry" />
+        </mxCell>
+        <mxCell id="iso-why" value="WHY ONE DIMENSION IS NOT ENOUGH&#xa;&#xa;cloud_RoleName alone is structurally blind. A Foundry-hosted PROMPT agent runs inside Foundry's own process and reports a platform role name that every prompt agent in the project shares. Both of these solutions are CONTAINER hosted agents and do set their own, so dimension 1 works for them today - and stops working, silently, the moment anyone adds a prompt agent.&#xa;&#xa;application_Version alone mixes builds. App Insights keeps every span forever, so a bug fixed at lunchtime is still in the table at midnight. A check scoped only by time reports a failure that no longer exists, and a check that cries wolf after every deploy is a check people learn to skip.&#xa;&#xa;ac.solution alone is the right idea with the wrong granularity. It separates the two solutions but not the two BUILDS of one solution, which is exactly the comparison an optimization run needs." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="iso">
+          <mxGeometry x="60" y="440" width="1050" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="stamp" value="The build stamp" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="116" width="1120" height="260" as="geometry" />
+        </mxCell>
+        <mxCell id="stamp-v" value="ac-travel@hosted-4f2b91c7ad03" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=20;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;fontFamily=Courier New;" vertex="1" parent="stamp">
+          <mxGeometry x="40" y="50" width="520" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="stamp-p" value="ac-travel@ / ac-shopping@   -   the solution. startswith is the intended operator.&#xa;&#xa;hosted / local   -   separates a laptop smoke run from container traffic. Both emit under the same cloud_RoleName and cloud_RoleInstance is a GUID in both cases. It defaults to local: a manifest that forgets to set it should UNDER-claim, because &quot;this is production traffic&quot; is the assertion that misleads.&#xa;&#xa;sha256[:12]   -   over host.py, the instruction files and the skill bodies: everything that decides what the agent does. DERIVED, NOT DECLARED, because a hand-bumped number is correct only until the first person who edits a prompt and forgets - and it is that person's traffic the comparison most needs to separate. Path is fed in alongside content, or moving text between two instruction files leaves the hash unchanged." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="stamp">
+          <mxGeometry x="40" y="112" width="1040" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="tree" value="The span tree for one turn" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="706" width="1150" height="820" as="geometry" />
+        </mxCell>
+        <mxCell id="n0" value="POST /responses   -   server span" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="60" y="756" width="1060" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="n1" value="invoke_agent  travel-concierge-agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="116" y="802" width="1004" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="n2" value="chat  gpt-5.4   -   planning turn" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="172" y="848" width="948" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="n3" value="delegate  discovery_agent   -   ac.delegated_to, ac.user_intent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="172" y="894" width="948" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="n4" value="invoke_agent  discovery_agent" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="228" y="940" width="892" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="n5" value="chat  gpt-5.4-mini" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="284" y="986" width="836" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="n6" value="execute_tool  search_offers   -   ac.tool.status = toolbox" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="284" y="1032" width="836" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="n7" value="HTTP   -   MCP to the Foundry Toolbox" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="340" y="1078" width="780" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="n8" value="chat  gpt-5.4   -   continuation" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="172" y="1124" width="948" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="n9" value="execute_tool  add_to_itinerary   -   ac.tool.status = in_container" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="172" y="1170" width="948" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="n10" value="Cosmos upsert   -   partition /userId" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="228" y="1216" width="892" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="n11" value="execute_tool  request_booking   -   ac.guardrail.action = quoted" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="172" y="1262" width="948" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="n12" value="chat  gpt-5.4   -   final answer" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="172" y="1308" width="948" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="rail-n1" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="82" y="792" as="sourcePoint" />
+            <mxPoint x="82" y="820" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tick-n1" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="82" y="820" as="sourcePoint" />
+            <mxPoint x="116" y="820" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rail-n2" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="138" y="838" as="sourcePoint" />
+            <mxPoint x="138" y="866" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tick-n2" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="138" y="866" as="sourcePoint" />
+            <mxPoint x="172" y="866" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rail-n3" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="138" y="838" as="sourcePoint" />
+            <mxPoint x="138" y="912" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tick-n3" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="138" y="912" as="sourcePoint" />
+            <mxPoint x="172" y="912" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rail-n4" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="194" y="930" as="sourcePoint" />
+            <mxPoint x="194" y="958" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tick-n4" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="194" y="958" as="sourcePoint" />
+            <mxPoint x="228" y="958" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rail-n5" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="250" y="976" as="sourcePoint" />
+            <mxPoint x="250" y="1004" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tick-n5" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="250" y="1004" as="sourcePoint" />
+            <mxPoint x="284" y="1004" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rail-n6" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="250" y="976" as="sourcePoint" />
+            <mxPoint x="250" y="1050" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tick-n6" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="250" y="1050" as="sourcePoint" />
+            <mxPoint x="284" y="1050" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rail-n7" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="306" y="1068" as="sourcePoint" />
+            <mxPoint x="306" y="1096" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tick-n7" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="306" y="1096" as="sourcePoint" />
+            <mxPoint x="340" y="1096" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rail-n8" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="138" y="838" as="sourcePoint" />
+            <mxPoint x="138" y="1142" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tick-n8" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="138" y="1142" as="sourcePoint" />
+            <mxPoint x="172" y="1142" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rail-n9" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="138" y="838" as="sourcePoint" />
+            <mxPoint x="138" y="1188" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tick-n9" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="138" y="1188" as="sourcePoint" />
+            <mxPoint x="172" y="1188" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rail-n10" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="194" y="1206" as="sourcePoint" />
+            <mxPoint x="194" y="1234" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tick-n10" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="194" y="1234" as="sourcePoint" />
+            <mxPoint x="228" y="1234" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rail-n11" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="138" y="838" as="sourcePoint" />
+            <mxPoint x="138" y="1280" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tick-n11" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="138" y="1280" as="sourcePoint" />
+            <mxPoint x="172" y="1280" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rail-n12" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="138" y="838" as="sourcePoint" />
+            <mxPoint x="138" y="1326" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tick-n12" value="" style="html=1;endArrow=none;strokeColor=#8FA6BC;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="138" y="1326" as="sourcePoint" />
+            <mxPoint x="172" y="1326" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tree-note" value="Every span in this tree carries ac.solution and gen_ai.conversation.id, including the ones this project never creates - invoke_agent, chat and execute_tool are all built inside the agent framework. That is why identity is stamped by a SpanProcessor and not by constructor arguments: id= and name= on an Agent reach only the invoke_agent span." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1360" width="1090" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="tree-note2" value="Three sharp constraints on that processor:   on_start is the only writable hook - OpenTelemetry freezes attributes at on_end and drops later writes with a warning.   Register it AFTER configure_azure_monitor - registering before attaches it to the no-op default provider and does nothing at all, with no error, which looks exactly like the bug being fixed.   Write identity only where absent, but write the VERSION unconditionally: it is a fact about the process, true of every span in it." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1432" width="1090" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="attr" value="Span attributes and the two that silently break everything" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="406" width="1120" height="1120" as="geometry" />
+        </mxCell>
+        <mxCell id="at-h0" value="Attribute" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="46" width="380" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="at-h1" value="On" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="46" width="200" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="at-h2" value="Purpose" style="text;html=1;fontSize=13;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="46" width="450" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="at-0-0" value="ac.solution" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="74" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-0-1" value="every span" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="74" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-0-2" value="isolation dimension 2" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="74" width="450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-1-0" value="gen_ai.conversation.id" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="104" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-1-1" value="every span" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="104" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-1-2" value="the grouping key every query here uses" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="104" width="450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-2-0" value="gen_ai.agent.id" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="134" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-2-1" value="every span" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="134" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-2-2" value="platform canonical name:version" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="134" width="450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-3-0" value="gen_ai.agent.name" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="164" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-3-1" value="every span" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="164" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-3-2" value="what the portal groups by" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="164" width="450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-4-0" value="gen_ai.agent.version" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="194" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-4-1" value="every span" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="194" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-4-2" value="LOAD-BEARING - see below" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="194" width="450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-5-0" value="gen_ai.conversation.id" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="224" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-5-1" value="best effort" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="224" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-5-2" value="the conventional name, for the portal" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="224" width="450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-6-0" value="ac.delegated_to" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="254" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-6-1" value="delegation spans" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="254" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-6-2" value="which specialist was asked" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="254" width="450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-7-0" value="ac.user_intent" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="284" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-7-1" value="delegation spans" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="284" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-7-2" value="truncated, with an explicit flag" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="284" width="450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-8-0" value="ac.delegation_tool_calls" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="314" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-8-1" value="delegation spans" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="314" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-8-2" value="zero means it answered from thin air" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="314" width="450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-9-0" value="ac.tool.status" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="344" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-9-1" value="tool spans" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="344" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-9-2" value="in_container or toolbox - the view 04 split, queryable" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="344" width="450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-10-0" value="ac.model_primary / _actual / _fallback" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="374" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-10-1" value="throttled spans" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="374" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-10-2" value="which model actually answered" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="374" width="450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-11-0" value="ac.rate_limited, ac.throttle_scope" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="404" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-11-1" value="throttled spans" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="404" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-11-2" value="deployment vs account" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="404" width="450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-12-0" value="ac.guardrail.action" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="434" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-12-1" value="gate spans" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="420" y="434" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="at-12-2" value="quoted, committed, confirmation_rejected, confirmation_double_spend" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="630" y="434" width="450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="attr-v" value="gen_ai.agent.version is the one that silently breaks everything" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="480" width="1050" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="attr-v-t" value="A trace-based evaluation or Insights scan selects its input with an agent_filter, and that filter is a NAME AND VERSION PAIR. Miss either half and the run does not grade badly - it finds nothing at all, while the portal's Traces tab, which matches on gen_ai.agent.name, shows the traffic the entire time. That gap is the trap: the traces are ingested, visible and complete, and the only thing wrong is an attribute nobody displays. Setting gen_ai.agent.id to the composite name:version is necessary and NOT SUFFICIENT." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="520" width="1050" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="attr-c" value="gen_ai.conversation.id cannot be relied on for grouping" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="620" width="1050" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="attr-c-t" value="A span processor can only write at on_start; the agent framework writes that same attribute later in the span's life, putting a different value on sub-agent chat spans. Last writer wins and it is not us. The consequence is not noise, it is a wrong number that looks right: summarize by conversation over spans that mostly lack the key does not error and does not return zero rows - it buckets them all under the empty string and reports ONE conversation. gen_ai.conversation.id is a key the framework has no opinion about, and it is correct on 100% of spans." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="660" width="1050" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="attr-s" value="Sampling:  sampling_ratio = 1.0, keep everything" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="762" width="1050" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="attr-s-t" value="This is NOT the default. With neither sampling nor sampling_ratio set, the Azure Monitor distro falls back to a rate-limited sampler at a few spans per second - and one delegated turn emits the concierge span, the specialist span, several execute_tool spans and their HTTP children well inside a second. What that costs is not throughput, it is TRUTH: the sampler drops whole spans and marks survivors with an itemCount, so portal aggregates stay roughly right while individual traces go missing - and the ones it drops are disproportionately the PARENT invoke_agent spans, whose children survive. A trace-based evaluation then correlates a fraction of its rows, the rest showing a complete set of tool spans with no turn to attach them to, scoring as an agent that answered without delegating." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="802" width="1050" height="124" as="geometry" />
+        </mxCell>
+        <mxCell id="attr-t" value="Token usage:  collected, or every turn prices at zero" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="936" width="1050" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="attr-t-t" value="A sub-agent's usage sits on its own response; the concierge only ever sees a string, because delegation runs the sub-agent AS A TOOL and a tool result is text. The accumulator is a LIST, set once per request and then MUTATED - not a value reassigned per delegation. The framework runs tool calls in their own contexts and a ContextVar.set() inside one does not propagate back out, so an accumulator that reassigned would read empty at the end of every turn. There is a second consumer that is easy to miss: the Responses reply's usage field. Our spans can carry gen_ai.usage.* correctly while the reply goes out with usage null, and the portal then shows zero tokens and no estimated cost on every row." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="attr">
+          <mxGeometry x="30" y="976" width="1050" height="124" as="geometry" />
+        </mxCell>
+        <mxCell id="measure" value="WHAT IS MEASURED.   Is it working - turn success rate, ac.guardrail.action distribution, tool-call failure rate.   Is it fast - end-to-end turn latency, time to first token, per-tool duration.   Is it correct - trace-based evaluations against ac-travel-quality / ac-shopping-quality.   Is it delegating well - ac.delegated_to versus intent, and ac.delegation_tool_calls == 0 as a hard failure.   Is it grounded - did the answer cite a field present in the retrieval payload.   What does it cost - gen_ai.usage.* per conversation, concierge share versus sub-agent share.   Is capacity holding - ac.rate_limited rate, ac.throttle_scope split, share of turns on the overflow deployment.   Which build - application_Version.&#xa;&#xa;ALERTING SCOPES ON ALL THREE DIMENSIONS, NOT ONE. A rule scoped only by cloud_RoleName is one prompt agent away from being wrong, and a rule scoped only by time reports last week's fixed bug." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;verticalAlign=top;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="30" y="1556" width="1150" height="290" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

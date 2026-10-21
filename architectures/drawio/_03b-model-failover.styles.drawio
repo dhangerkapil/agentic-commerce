@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="Model tiering and failover" id="model-tiering-and-failover">
+    <mxGraphModel dx="2000" dy="1080" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2000" pageHeight="1080" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Model tiering and per-call failover" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="14" width="1400" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="Four pre-existing model deployments, none created by this project. Failover is per call, never sticky, so the share of traffic on the overflow deployment is exactly the share the primary could not take." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="56" width="1900" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="tier-box" value="Tiering" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="120" width="920" height="560" as="geometry" />
+        </mxCell>
+        <mxCell id="tier-h1" value="Tier" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tier-box">
+          <mxGeometry x="20" y="46" width="200" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="tier-h2" value="Primary" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tier-box">
+          <mxGeometry x="230" y="46" width="160" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="tier-h3" value="Overflow" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tier-box">
+          <mxGeometry x="400" y="46" width="160" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="tier-h4" value="Why this pairing" style="text;html=1;fontSize=14;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tier-box">
+          <mxGeometry x="570" y="46" width="320" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="t-0-a" value="Concierge planner" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tier-box">
+          <mxGeometry x="20" y="80" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t-0-b" value="gpt-5.4" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tier-box">
+          <mxGeometry x="230" y="80" width="160" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t-0-c" value="gpt-5.4-mini" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tier-box">
+          <mxGeometry x="400" y="80" width="160" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t-0-d" value="The strongest deployment with real headroom. It holds the&#xa;confirmation gate and it is what evaluations score." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tier-box">
+          <mxGeometry x="570" y="82" width="330" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="t-1-a" value="Sub-agents" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tier-box">
+          <mxGeometry x="20" y="198" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t-1-b" value="gpt-5.4-mini" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tier-box">
+          <mxGeometry x="230" y="198" width="160" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t-1-c" value="gpt-4.1-mini" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tier-box">
+          <mxGeometry x="400" y="198" width="160" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t-1-d" value="Retrieval and summarisation against a fixed tool surface is the&#xa;work least sensitive to which frontier model does it." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tier-box">
+          <mxGeometry x="570" y="200" width="330" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="t-2-a" value="Evaluator / judge" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#8A4B08;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tier-box">
+          <mxGeometry x="20" y="316" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t-2-b" value="gpt-4.1-mini" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tier-box">
+          <mxGeometry x="230" y="316" width="160" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t-2-c" value="none" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tier-box">
+          <mxGeometry x="400" y="316" width="160" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t-2-d" value="Built-in evaluators are prompty templates sending max_tokens.&#xa;gpt-5.4-mini rejects that with a 400 asking for max_completion_tokens." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tier-box">
+          <mxGeometry x="570" y="318" width="330" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="t-3-a" value="A/B challenger" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tier-box">
+          <mxGeometry x="20" y="434" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t-3-b" value="gpt-5.4-mini" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tier-box">
+          <mxGeometry x="230" y="434" width="160" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t-3-c" value="none" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="tier-box">
+          <mxGeometry x="400" y="434" width="160" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t-3-d" value="The is-cheaper-good-enough arm of the optimization loop." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="tier-box">
+          <mxGeometry x="570" y="436" width="330" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="claude-note" value="No Claude deployment is used by either solution. Both sit at the regional capacity ceiling with zero available quota, and the pre-existing application in this project depends on that capacity. Taking it would throttle a running app." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="30" y="700" width="920" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="pol-box" value="The per-call policy" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=18;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="120" width="960" height="560" as="geometry" />
+        </mxCell>
+        <mxCell id="p-start" value="Model call" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="pol-box">
+          <mxGeometry x="60" y="60" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="p-primary" value="Tier primary" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="pol-box">
+          <mxGeometry x="60" y="150" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="p-ok" value="Served" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=14;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="pol-box">
+          <mxGeometry x="640" y="150" width="220" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="p-class" value="Classify the 429" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E08A1E;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="pol-box">
+          <mxGeometry x="60" y="250" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="p-backoff" value="Retry the same deployment&#xa;bounded by attempts, total budget&#xa;and a per-sleep cap" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="pol-box">
+          <mxGeometry x="340" y="240" width="280" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p-fail" value="Move to the overflow deployment" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="pol-box">
+          <mxGeometry x="640" y="250" width="220" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p-note" value="Two different 429s arrive and they are indistinguishable by status code. A per-deployment quota error is a minute window that can clear while you wait. An account-wide high-demand error is the shared front door under load, and asking the same deployment again two seconds later meets the same saturated door. Only the first is retried.&#xa;&#xa;Jitter is applied before the clamp, not after, or it pushes the sleep back over the bound it was just clamped to.&#xa;&#xa;The SDK's own retry is disabled. It would otherwise spend up to two minutes of a user's time defending a model preference they cannot see, and would absorb the 429 so this layer is never told it happened." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="pol-box">
+          <mxGeometry x="60" y="350" width="800" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="q1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" source="p-start" target="p-primary" parent="pol-box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="q2" value="200" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#0B6A3A;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" source="p-primary" target="p-ok" parent="pol-box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="q3" value="429" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#C0392B;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" source="p-primary" target="p-class" parent="pol-box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="q4" value="per-deployment quota" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" source="p-class" target="p-backoff" parent="pol-box">
+          <mxGeometry relative="1" y="-14" as="geometry" />
+        </mxCell>
+        <mxCell id="q5" value="budget remains" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=0.5;exitY=0;entryX=0.75;entryY=1;" edge="1" source="p-backoff" target="p-primary" parent="pol-box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="480" y="200" />
+              <mxPoint x="210" y="200" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="q6" value="budget exhausted" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" source="p-backoff" target="p-fail" parent="pol-box">
+          <mxGeometry relative="1" y="14" as="geometry" />
+        </mxCell>
+        <mxCell id="q7" value="account-wide throttle" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#C0392B;exitX=1;exitY=0.85;entryX=0.5;entryY=1;" edge="1" source="p-class" target="p-fail" parent="pol-box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="750" y="396" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="q8" value="answered on overflow" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontColor=default;fontSize=13;strokeColor=#3B8ED0;exitX=0.5;exitY=0;entryX=0.5;entryY=1;" edge="1" source="p-fail" target="p-ok" parent="pol-box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="stamp-note" value="Every failover writes ac.model_primary, ac.model_actual and ac.model_fallback onto the current span. A failed-over turn is answered by a different model than the one the prompts were tuned against and the evaluations scored - any quality or cost comparison that mixes served-by-primary and served-by-overflow turns without saying so is not measuring what it claims to." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="700" width="960" height="80" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

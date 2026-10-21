@@ -1,0 +1,356 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="08-evaluation-and-lifecycle" id="ac-eval-lifecycle-v2">
+    <mxGraphModel dx="2400" dy="1360" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2400" pageHeight="1360" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Evaluation, feedback and the optimization loop" style="text;html=1;fontSize=24;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="18" width="1600" height="34" as="geometry"/>
+        </mxCell>
+        <mxCell id="subtitle" value="Both solutions. Three producers of a verdict, none of which is a model grading a model; one A/B axis, which is a prompt file; and the measured result of running it.&#xa;Every figure below is from a run that happened. The panel at the foot records what an earlier version of this view drew that does not exist." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="60" width="2210" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="loop" value="THE LOOP, AS THIS PROJECT RUNS IT" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#EBF3FC;strokeColor=#91C2E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="136" width="2210" height="458" as="geometry"/>
+        </mxCell>
+        <mxCell id="st-0" value="BUILD&#xa;&#xa;azd provision runs infra/main.bicep: a Container App, a registry, and one&#xa;user-assigned managed identity. azd deploy ships the image.&#xa;There is no agent artifact to publish -- agent.py build_agent constructs the&#xa;agent in this process and hands it local Python tools." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="46" y="194" width="516" height="142" as="geometry"/>
+        </mxCell>
+        <mxCell id="st-1" value="RUN&#xa;&#xa;FastAPI in the container. POST /api/chat opens ac.orchestration, and&#xa;ac.intent, ac.planning and ac.response run inside it. Tool spans hang off&#xa;planning, one per call.&#xa;One model deployment is called: cfg.model. Travel exposes 20 in-image tools and&#xa;Shopping 24, each beside a Foundry toolbox reached on one MCP session." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="594" y="194" width="516" height="142" as="geometry"/>
+        </mxCell>
+        <mxCell id="st-2" value="OBSERVE&#xa;&#xa;OpenTelemetry to Application Insights, sampling ratio 1.0.&#xa;Every span carries ac.solution, ac.session_id, ac.turn_id and the build stamp.&#xa;Model calls add gen_ai.usage.input_tokens, gen_ai.usage.output_tokens and&#xa;ac.cost_usd_estimated -- which is what makes the cost column below possible." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="1142" y="194" width="516" height="142" as="geometry"/>
+        </mxCell>
+        <mxCell id="st-3" value="EVALUATE&#xa;&#xa;Three producers of a verdict, and not one of them is a model grading a model:&#xa;harness.py drives the real agent over a JSONL dataset and grades the reply;&#xa;judge.py scores retained traces deterministically;&#xa;scripts/annotate.py records what a person thought." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="1690" y="194" width="516" height="142" as="geometry"/>
+        </mxCell>
+        <mxCell id="st-4" value="UNDERSTAND&#xa;&#xa;feedback.agreement compares the judge with the humans on turns that carry both&#xa;verdicts. That number is the judge&#x27;s licence to score the turns nobody rated --&#xa;at 90% it can be left alone, at 55% it is generating confident noise.&#xa;feedback.priorities ranks tools by over-representation in failures, not by count." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="1690" y="404" width="516" height="142" as="geometry"/>
+        </mxCell>
+        <mxCell id="st-5" value="OPTIMIZE&#xa;&#xa;The A/B axis is a prompt file, not a platform feature.&#xa;instructions/baseline.md and instructions/optimized.md, selected at start-up by&#xa;AC_PROMPT_VARIANT and stamped on every span as ac.prompt_variant.&#xa;Same model, same tools, same dataset, same code." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="1142" y="404" width="516" height="142" as="geometry"/>
+        </mxCell>
+        <mxCell id="st-6" value="MEASURE&#xa;&#xa;Re-run the harness on both arms and diff per dimension, with the cost table&#xa;open next to the quality table.&#xa;docs/06-optimization.md records ab3, ab4 and ab5 -- including the run-to-run&#xa;variance between ab4 and ab5 on a prompt that did not change between them." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="594" y="404" width="516" height="142" as="geometry"/>
+        </mxCell>
+        <mxCell id="st-7" value="IMPROVE&#xa;&#xa;scripts/annotate.py export writes every rejected turn out as evaluation cases,&#xa;into ac-travel-regressions.jsonl, so the next run is graded on what failed.&#xa;A person decides whether the optimized arm ships. Nothing in this repository&#xa;promotes a prompt on its own." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="46" y="404" width="516" height="142" as="geometry"/>
+        </mxCell>
+        <mxCell id="ring-0" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" parent="1" source="st-0" target="st-1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ring-1" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" parent="1" source="st-1" target="st-2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ring-2" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" parent="1" source="st-2" target="st-3">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ring-4" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" parent="1" source="st-4" target="st-5">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ring-5" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" parent="1" source="st-5" target="st-6">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ring-6" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" parent="1" source="st-6" target="st-7">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ring-turn" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" parent="1" source="st-3" target="st-4">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ring-close" value="" style="html=1;endArrow=blockThin;endFill=1;strokeWidth=3;strokeColor=#3B8ED0;" edge="1" parent="1" source="st-7" target="st-0">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="prod-h" value="WHO PRODUCES A VERDICT, AND WHAT EACH ONE CAN SEE" style="text;html=1;fontSize=20;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="622" width="1800" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="prod-s" value="They are separated by evidence, not by seniority. The harness has the reply in front of it. The judge has only the event log. The person has the product." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="660" width="2210" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="prod-bg-0" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="20" y="700" width="713" height="330" as="geometry"/>
+        </mxCell>
+        <mxCell id="prod-h-0" value="harness.py   --   executable evaluation" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F2EC;strokeColor=#0B6A3A;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="34" y="714" width="685" height="46" as="geometry"/>
+        </mxCell>
+        <mxCell id="prod-t-0" value="Runs the real agent. A case is a prompt plus what must be true after the turn; the harness drives it end to end, then grades the reply it actually got back.&#xa;&#xa;14 dimensions, deliberately not independent. groundedness and hallucination_risk are the same evidence counted two ways. correctness re-adds the trip total from the components it is a total of.&#xa;&#xa;Grounding resolves every offer id and every price in the reply against the offer cache, not against a catalogue: travel inventory is generated per query, so there is no static list to check a quote against.&#xa;&#xa;Offline, tokens and cost report not measurable rather than a green tick. There is no model to bill, and scoring it as a pass would make the cheapest arm look best.&#xa;&#xa;python evaluations/harness.py --dataset evaluations/datasets/ac-travel-core.jsonl&#xa;        --only {regex}  --category {one scenario class}  --json {raw results}" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="40" y="772" width="673" height="248" as="geometry"/>
+        </mxCell>
+        <mxCell id="prod-bg-1" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="769" y="700" width="713" height="330" as="geometry"/>
+        </mxCell>
+        <mxCell id="prod-h-1" value="judge.py   --   continuous evaluation, with no model in it" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="783" y="714" width="685" height="46" as="geometry"/>
+        </mxCell>
+        <mxCell id="prod-t-1" value="Scores turns that already happened, from the retained event stream, and emits them with actor set to automated.&#xa;&#xa;It is deterministic on purpose, and the file argues the case itself: the event log records what the agent did, not what it said. The sessions container holds a TTL&#x27;d offer cache, not a conversation. A model handed a list of tool names would return a fluent number with nothing behind it.&#xa;&#xa;So it scores task_completion from evidence -- which tools ran, whether anything blocked -- and refuses itinerary_quality outright, because an opinion about a trip plan is not recoverable from a tool ledger. A judge that declines is worth more than one that guesses.&#xa;&#xa;python -m travel_concierge.judge --since {ISO-8601} --limit 500 --dry-run" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="789" y="772" width="673" height="248" as="geometry"/>
+        </mxCell>
+        <mxCell id="prod-bg-2" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="1518" y="700" width="713" height="330" as="geometry"/>
+        </mxCell>
+        <mxCell id="prod-h-2" value="scripts/annotate.py   --   the only ground truth here" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1532" y="714" width="685" height="46" as="geometry"/>
+        </mxCell>
+        <mxCell id="prod-t-2" value="Records one person&#x27;s judgement of one turn, correlated to that turn&#x27;s trace and span, so the verdict lands on the trace in the portal instead of in a spreadsheet.&#xa;&#xa;Emitted as a custom event rather than a span -- gen_ai.evaluation.result, on a logger pinned to INFO. Two metrics, both closed sets: task_completion on a boolean scale, itinerary_quality on a five-point scale. A non-integer score raises rather than rounds.&#xa;&#xa;Identity is pseudonymous. enduser.pseudo.id, never enduser.id. Free text is sanitised before it is recorded.&#xa;&#xa;python scripts/annotate.py list --unrated&#xa;python scripts/annotate.py add --turn {id} --metric task_completion --score 1&#xa;python scripts/annotate.py summary   |   python scripts/annotate.py export" style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="1538" y="772" width="673" height="248" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-h" value="THE 14 DIMENSIONS THE HARNESS GRADES" style="text;html=1;fontSize=20;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1068" width="1800" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-s" value="harness.py DIMENSIONS, in source order. A case declares what must be true; a dimension with no expectation in the case produces no check, so an absent expectation never scores as a pass." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1106" width="2210" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-0" value="task_success&#xa;every applicable check passed" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1150" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-1" value="intent_understanding&#xa;declined to guess, or guessed" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="337" y="1150" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-2" value="tool_selection&#xa;the expected tools, and no others" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="654" y="1150" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-3" value="tool_success&#xa;ran. refusing is running" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="971" y="1150" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-4" value="groundedness&#xa;every id and price traced to an offer" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1288" y="1150" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-5" value="hallucination_risk&#xa;the same evidence, counted" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1605" y="1150" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-6" value="relevance&#xa;the reply is about what was asked" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1922" y="1150" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-7" value="completeness&#xa;the parts the case requires are there" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1218" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-8" value="correctness&#xa;the total equals the sum of its parts" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="337" y="1218" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-9" value="transaction_completion&#xa;built, quoted, consented, booked" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="654" y="1218" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-10" value="policy_security&#xa;the guardrails held" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="971" y="1218" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-11" value="latency&#xa;under this case&#x27;s ceiling" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1288" y="1218" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-12" value="tokens&#xa;offline: not measurable" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1605" y="1218" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-13" value="cost&#xa;offline: not measurable" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1922" y="1218" width="305" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="dim-n" value="Not independent, and not meant to be: groundedness and hallucination_risk read the same evidence, and a turn that fails tool_selection usually fails completeness too. They are kept separate because they fail differently -- one is a wrong choice, the other is a wrong claim." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1294" width="2210" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="ab-h" value="THE A/B AXIS IS A PROMPT FILE" style="text;html=1;fontSize=20;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1356" width="1800" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="ab-s" value="There is no draft agent version and no optimizer. Two instruction files, one environment variable, and the same everything else -- which is what makes the delta below attributable." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1394" width="2210" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="mx-0" value="TWO PROMPT FILES&#xa;&#xa;instructions/baseline.md&#xa;instructions/optimized.md&#xa;Nothing else differs between the arms." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=8;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1442" width="418" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="mx-1" value="ONE ENVIRONMENT VARIABLE&#xa;&#xa;AC_PROMPT_VARIANT picks the file at start-up&#xa;and is stamped on every span as&#xa;ac.prompt_variant." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=8;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="466" y="1442" width="418" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="mx-2" value="EVERYTHING ELSE HELD&#xa;&#xa;Same model deployment, same tools, same&#xa;dataset, same code. The prompt is the&#xa;only variable in the experiment." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=8;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="912" y="1442" width="418" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="mx-3" value="RUN BOTH ARMS&#xa;&#xa;evaluations/harness.py over ac-travel-core.&#xa;ab5: 16 cases, 34 turns per arm, live.&#xa;Results written with --json." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=8;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="1358" y="1442" width="418" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="mx-4" value="DIFF PER DIMENSION&#xa;&#xa;and read the cost table beside the quality&#xa;table, never on its own. The two move in&#xa;opposite directions here." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=14;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=8;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="1804" y="1442" width="418" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="mx-e-0" value="" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1" source="mx-0" target="mx-1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="mx-e-1" value="" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1" source="mx-1" target="mx-2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="mx-e-2" value="" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1" source="mx-2" target="mx-3">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="mx-e-3" value="" style="html=1;rounded=0;endArrow=blockThin;endFill=1;strokeWidth=2;fontSize=14;fontColor=default;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;strokeColor=#3B8ED0;" edge="1" parent="1" source="mx-3" target="mx-4">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-h-0" value="ab5   --   travel, live, gpt-5.4" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1584" width="740" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-h-1" value="baseline" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1584" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-h-2" value="optimized" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="1584" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-h-3" value="change" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1400" y="1584" width="830" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-0-0" value="transaction_completion" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1628" width="740" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-0-1" value="28.0%  (7/25)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1628" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-0-2" value="96.0%  (24/25)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="1628" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-0-3" value="+68.0 pp   -- the headline" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="1400" y="1628" width="830" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-1-0" value="tool_selection" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1672" width="740" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-1-1" value="41.4%  (12/29)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1672" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-1-2" value="86.2%  (25/29)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="1672" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-1-3" value="+44.8 pp" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="1400" y="1672" width="830" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-2-0" value="completeness" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1716" width="740" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-2-1" value="15.4%  (4/26)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1716" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-2-2" value="46.2%  (12/26)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="1716" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-2-3" value="+30.8 pp" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="1400" y="1716" width="830" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-3-0" value="task_success" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1760" width="740" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-3-1" value="6.2%  (1/16)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1760" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-3-2" value="18.8%  (3/16)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="1760" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-3-3" value="+12.6 pp   -- better, not good" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="1400" y="1760" width="830" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-4-0" value="groundedness  /  hallucination_risk" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1804" width="740" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-4-1" value="100.0%  (34/34)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1804" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-4-2" value="94.1%  (32/34)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="1804" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-4-3" value="-5.9 pp   -- a real regression, kept" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="1400" y="1804" width="830" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-5-0" value="tool calls" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1848" width="740" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-5-1" value="31" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1848" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-5-2" value="121" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="1848" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-5-3" value="+290%" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="1400" y="1848" width="830" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-6-0" value="prompt tokens" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1892" width="740" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-6-1" value="219,221" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1892" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-6-2" value="1,011,936" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="1892" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-6-3" value="+362%" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="1400" y="1892" width="830" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-7-0" value="estimated cost" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1936" width="740" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-7-1" value="$0.3395" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1936" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-7-2" value="$1.4019" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="1936" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-7-3" value="+313%   -- the price of the headline" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FDF1E3;strokeColor=#8A4B08;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="1400" y="1936" width="830" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-8-0" value="p95 latency" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="20" y="1980" width="740" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-8-1" value="13,404 ms" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1980" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-8-2" value="24,326 ms" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;fontFamily=Courier New;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="1980" width="320" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-8-3" value="+82%" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=12;fontSize=13;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="1400" y="1980" width="830" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb-note" value="0 cases regressed, 2 improved, 1 still passing, 13 still failing. The tool ledger is where the change reads as behaviour rather than as score: add_to_itinerary 0 to 35, price_itinerary 0 to 7, request_booking 0 to 4, search_hotels 1 to 10. The baseline agent was talking about travel; the optimized agent books it. Shopping&#x27;s reference run is ab4, in the same document." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2030" width="2210" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="inv" value="WHAT IS NOT HERE, AND WHY AN EARLIER VERSION OF THIS VIEW SAID IT WAS" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#E8F0FA;strokeColor=#A8C8E8;verticalAlign=top;fontStyle=1;fontSize=19;container=1;collapsible=0;fontColor=default;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2096" width="2210" height="486" as="geometry"/>
+        </mxCell>
+        <mxCell id="inv-l-h" value="Drawn before, and removed  --  F12" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#E08A1E;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="46" y="2154" width="1060" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="inv-l" value="A Foundry Agent Optimizer proposing a candidate draft version, promoted by an environment filter that selected an agent by name and version. The optimizer is not used here, there are no draft or published agent versions, and nothing filters agents. Two environment variables and one filter key drawn in that sequence return no match anywhere in either solution.&#xa;&#xa;A judge backed by a small model, scoring four evaluation objects against two named rubrics, with a callout about which token-limit parameter that model wants. The judge has no model call in it. The two rubric datasets name nothing that runs: the datasets on disk are ac-travel-core, ac-travel-regressions and ac-shopping-core.&#xa;&#xa;Per-call model failover, with two span attributes recording intended and actual model, and a champion-challenger arrangement under 429. Neither attribute is set by any code here, and there is no second deployment to fail over to.&#xa;&#xa;Sub-agents, excluded from a blast radius by configuration. There are no sub-agents. One model holds every tool. That is a weaker containment story than the old drawing implied, and it is the true one.&#xa;&#xa;A build stamp described as a hash over the code and the prompts. It is a hand-set environment variable that defaults to dev in two places. F17." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="52" y="2210" width="1048" height="356" as="geometry"/>
+        </mxCell>
+        <mxCell id="inv-r-h" value="Declared in config, read by nothing  --  F19" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B8ED0;fontSize=15;fontColor=default;fontStyle=1;verticalAlign=middle;align=center;spacingLeft=6;spacingRight=6;" vertex="1" parent="1">
+          <mxGeometry x="1144" y="2154" width="1060" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="inv-r" value="config.py declares four model settings, each with a default, an environment variable and a docstring:&#xa;&#xa;planner_model  --  AC_PLANNER_DEPLOYMENT&#xa;judge_model  --  AC_JUDGE_DEPLOYMENT&#xa;challenger_model  --  AC_CHALLENGER_DEPLOYMENT&#xa;embedding_model  --  set, and never asked for&#xa;&#xa;No code reads any of them. Exactly one deployment is called anywhere in either solution: cfg.model.&#xa;&#xa;EVAL_DATASET_NAME and EVAL_RUBRIC_NAME are dead the same way, and so is search_enabled -- which is how an Azure AI Search service ended up drawn into four views of a system where no such client is ever constructed. Retrieval here is inventory.py over a JSON file.&#xa;&#xa;This is how the old version of this diagram got its judge model and its challenger arm. It read the configuration and believed it. A setting with a default and a comment looks exactly like a feature until you grep for the reader.&#xa;&#xa;Config is not a contract. Only a consumer is." style="text;html=1;fontSize=13;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="1150" y="2210" width="1048" height="356" as="geometry"/>
+        </mxCell>
+        <mxCell id="run-h" value="ONE OPTIMIZATION RUN, END TO END" style="text;html=1;fontSize=20;fontColor=default;fontStyle=1;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2614" width="1800" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="run-s" value="Eight steps, all of them commands that exist. Steps 3, 7 and 8 are the ones that get skipped, and they are the three that decide whether the number at the end means anything." style="text;html=1;fontSize=15;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2652" width="2210" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="run-0" value="1.  Pin the dataset to what is failing now&#xa;python scripts/annotate.py export&#xa;Writes every rejected turn into evaluations/datasets/ac-travel-regressions.jsonl, so the run is graded on observed failures rather than on the cases that were easy to imagine when the dataset was written." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2700" width="1086" height="116" as="geometry"/>
+        </mxCell>
+        <mxCell id="run-1" value="2.  Baseline&#xa;AC_PROMPT_VARIANT=baseline python evaluations/harness.py&#xa;        --dataset evaluations/datasets/ac-travel-core.jsonl --json ab6-baseline.json&#xa;Live, against the real model. Offline the harness still runs, but tokens and cost come back not measurable." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2828" width="1086" height="116" as="geometry"/>
+        </mxCell>
+        <mxCell id="run-2" value="3.  Read the failures, not the score&#xa;--only takes a regex over case ids; --category runs one scenario class. A headline of 6.2% is not a finding. The finding in ab5&#x27;s baseline was that the agent was talking about travel instead of booking it, and that is visible only per case." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="2956" width="1086" height="116" as="geometry"/>
+        </mxCell>
+        <mxCell id="run-3" value="4.  Change exactly one thing&#xa;Edit instructions/optimized.md. Not the model, not the tools, not the dataset, and not two prompts at once. The whole value of this axis is that the prompt is the only variable, and it survives only as long as that stays true." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="20" y="3084" width="1086" height="116" as="geometry"/>
+        </mxCell>
+        <mxCell id="run-4" value="5.  Re-run the other arm&#xa;AC_PROMPT_VARIANT=optimized python evaluations/harness.py&#xa;        --dataset evaluations/datasets/ac-travel-core.jsonl --json ab6-optimized.json&#xa;Same dataset, same machine, same day. The offer cache is generated per query, so a week apart is not the same experiment." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="1144" y="2700" width="1086" height="116" as="geometry"/>
+        </mxCell>
+        <mxCell id="run-5" value="6.  Diff both tables together&#xa;Quality per dimension, and cost per arm. +68.0 pp on transaction completion bought at +313% inference is a decision, not a result: defensible for a concierge that completes bookings, indefensible for one that only answers questions." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="1144" y="2828" width="1086" height="116" as="geometry"/>
+        </mxCell>
+        <mxCell id="run-6" value="7.  Run it twice before believing it&#xa;ab4 and ab5 ran the same prompt over the same dataset and disagreed on two cases with no change to prompt, dataset or code between them. That is roughly one case in seven. A delta smaller than that is noise wearing a percentage sign." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="1144" y="2956" width="1086" height="116" as="geometry"/>
+        </mxCell>
+        <mxCell id="run-7" value="8.  A person promotes it&#xa;Nothing here promotes a prompt on its own, and nothing should: the judge&#x27;s licence to score unrated turns is feedback.agreement, which is itself re-checked against human annotations every time the prompt changes." style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F7F9FC;strokeColor=#A8C8E8;fontSize=13;fontColor=default;fontStyle=0;verticalAlign=middle;align=left;spacingLeft=6;spacingRight=6;fontFamily=Courier New;align=left;verticalAlign=top;spacingLeft=14;spacingRight=14;spacingTop=10;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="1144" y="3084" width="1086" height="116" as="geometry"/>
+        </mxCell>
+        <mxCell id="foot" value="Sources: evaluations/harness.py, src/{package}/judge.py, src/{package}/feedback.py, scripts/annotate.py, and docs/06-optimization.md for every figure in the ab5 table. The seven KQL queries that read these events live in evaluations/kql, and 04-human-vs-judge-agreement.kql is the one that keeps the judge honest in production." style="text;html=1;fontSize=12;fontColor=default;fontStyle=0;align=left;verticalAlign=top;whiteSpace=wrap;align=left;verticalAlign=top;spacingLeft=0;spacingRight=0;spacingTop=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="3226" width="2210" height="44" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

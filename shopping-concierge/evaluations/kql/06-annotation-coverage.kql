@@ -1,0 +1,95 @@
+// What fraction of turns was actually judged — by a person, and by the judge.
+//
+// The denominator query. Every satisfaction number in this pack, in the KPI drawer and
+// in the reports is computed over the turns that received a judgement, not over the
+// turns that happened. This one says how big that gap is.
+//
+// It matters for a reason that is easy to skip past: FEEDBACK IS NOT LEFT AT RANDOM.
+// People rate when something went unusually well or unusually badly, and stay silent in
+// the middle. So a pass rate over 4% coverage is not "the product's pass rate measured
+// with some noise" — it is the pass rate among people who felt strongly enough to
+// click, which is a different population and usually a more negative one. Coverage
+// cannot correct that bias, but it does say how much of the product the number is even
+// claiming to describe, and it is the fastest way to catch the case where a headline
+// figure rests on a dozen clicks.
+//
+// This is also the honest argument for the automated judge. It scores every turn, so
+// its coverage is the fix for the sampling problem — conditional on 04 showing it
+// agrees with people often enough to be worth anything.
+//
+// Turn denominator: the ac.orchestration span, which wraps exactly one turn and is
+// emitted whether or not the turn succeeded. Counting model calls or tool spans instead
+// would divide by a number that moves with how hard each turn happened to be.
+
+let Window = 30d;
+let Solution = "shopping";
+let Turns =
+    dependencies
+    | where timestamp > ago(Window)
+    | where name == "ac.orchestration"
+    | where tostring(customDimensions["ac.solution"]) == Solution
+    | project
+        TraceId = operation_Id,
+        TurnAt  = timestamp,
+        Variant = tostring(customDimensions["ac.prompt_variant"]),
+        Failed  = (success == false);
+let Judged =
+    customEvents
+    | where timestamp > ago(Window)
+    | where name == "gen_ai.evaluation.result"
+    | where tostring(customDimensions["ac.solution"]) == Solution
+    | extend
+        ActorType = tostring(customDimensions["microsoft.gen_ai.evaluation.actor.type"]),
+        Label     = tostring(customDimensions["gen_ai.evaluation.score.label"]),
+        TraceId   = operation_Id
+    | where isnotempty(TraceId)
+    | summarize
+        HumanScores   = countif(ActorType == "human"),
+        MachineScores = countif(ActorType == "automated"),
+        HumanFails    = countif(ActorType == "human" and Label == "fail")
+      by TraceId;
+Turns
+| join kind=leftouter (Judged) on TraceId
+| extend
+    HumanScores   = coalesce(HumanScores, 0),
+    MachineScores = coalesce(MachineScores, 0),
+    HumanFails    = coalesce(HumanFails, 0)
+| summarize
+    Turns             = count(),
+    TurnsWithHuman    = countif(HumanScores > 0),
+    TurnsWithJudge    = countif(MachineScores > 0),
+    TurnsWithNeither  = countif(HumanScores == 0 and MachineScores == 0),
+    HumanCoveragePct  = round(countif(HumanScores > 0) * 100.0 / count(), 1),
+    JudgeCoveragePct  = round(countif(MachineScores > 0) * 100.0 / count(), 1),
+    // Whether people are disproportionately rating the turns that went wrong. If this
+    // sits well above HumanCoveragePct, the annotated sample is skewed towards failures
+    // and the pass rate in 01 is pessimistic by an unknown amount — which is worth
+    // knowing before anyone reports it as the product's quality.
+    //
+    // Numerator and denominator are summarized separately and divided below, rather
+    // than divided in place. Dividing here on a day with no failed turns yields NaN,
+    // and a column that reads NaN gets mentally rounded to "nothing to see" — when what
+    // it actually means is that the question has no answer yet. See the null guard.
+    FailedTurns          = countif(Failed),
+    FailedTurnsWithHuman = countif(Failed and HumanScores > 0)
+  by bin(TurnAt, 1d)
+// 0/0 is not 0%, and it is not NaN either. real(null) renders as an empty cell in the
+// portal and in a workbook, which is the same claim the reports make with an em dash:
+// no failed turn happened, so "what share of failed turns got rated" has no answer.
+// This mirrors kpi._pct on the Python side deliberately — a rate whose base is empty is
+// undefined in both places or the two disagree about the same day.
+| extend FailedTurnCoveragePct = iff(
+    FailedTurns == 0,
+    real(null),
+    round(FailedTurnsWithHuman * 100.0 / FailedTurns, 1))
+// ASCII only in these two strings, deliberately. Comments in this file use em dashes
+// freely, but a caveat is worthless if it arrives unreadable, and this column is the
+// one thing here that has to survive being piped through a Windows console by the az
+// CLI — which re-encodes to cp1252 and turns a UTF-8 em dash into a replacement char.
+| extend Caveat = case(
+    TurnsWithHuman == 0,    "no human judgements: every satisfaction figure for this day is undefined, not zero",
+    HumanCoveragePct < 5.0, "coverage under 5%: quote the count, not the rate",
+    "")
+| project TurnAt, Turns, TurnsWithHuman, HumanCoveragePct, TurnsWithJudge, JudgeCoveragePct,
+          TurnsWithNeither, FailedTurns, FailedTurnCoveragePct, Caveat
+| order by TurnAt desc

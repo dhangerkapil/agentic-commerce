@@ -1,0 +1,27 @@
+00:00  Travel Concierge
+00:28  Booking a week away is not one decision
+01:02  Three things, specifically
+01:39  The request path
+02:27  Two tool surfaces, sorted by what they can damage
+03:23  It starts with a sentence, not a form
+03:39  Fourteen tool calls in one turn
+04:02  The itinerary is an object, not a paragraph
+04:31  Every stage of the turn is a span
+04:49  The gate the model cannot talk its way around
+05:12  Nothing is booked until somebody says so
+05:26  Then, and only then, it acts
+05:42  Six containers, and not one of them is a transcript
+06:09  Telemetry that can tell two agents apart
+06:38  A missing span looks exactly like a stage that did not run
+07:11  A thumbs-up writes an annotation on the trace
+07:45  Build, run, observe, evaluate — then do it again
+08:20  The effect is large and real
+08:50  Publish the cost next to the win
+09:19  A reply that cites nothing passes a grounding check trivially
+10:00  Print the denominator
+10:34  ±7 pp of run-to-run noise on a 16-case dataset
+11:09  Business KPIs, computed from the same runs
+11:25  Identity-first, least privilege, no secrets in code
+11:53  What happens when something is down
+12:14  The honest state of the project
+13:07  Build → Run → Observe → Evaluate

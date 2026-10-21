@@ -1,0 +1,240 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+
+# Travel Concierge — azd project.
+#
+# Deploys two things into an estate that already exists:
+#
+#   travel-agent    the Responses-protocol agent, registered as a new immutable
+#                   version of `travel-concierge-agent` in the shared Foundry project
+#   ac-travel-api   the BFF and the SPA, as a Container App
+#
+# ## This file provisions almost nothing, on purpose
+#
+# The Foundry project, the model deployments, Cosmos, AI Search and Application
+# Insights are all pre-existing and shared with other workloads. `ai-project` therefore
+# carries an `endpoint` and no `deployments` block: the reference is explicit that
+# setting `endpoint` connects to an existing project instead of provisioning one, and
+# that omitting a deployment leaves it unmanaged by azd. Declaring the models here
+# would hand azd authority to change SKUs and capacity on deployments other teams are
+# using.
+#
+# What `infra/` does create is only what this solution needs and nobody else has: the
+# Container Apps environment and the registry for the API image.
+#
+# ## Names
+#
+# Every name below is in this solution's namespace. The agent name is the sharp one:
+# `create_version` upserts by name in the Foundry data plane, so a collision silently
+# replaces another team's deployed agent and reports success. `scripts/check_name_
+# collisions.py` refuses to let a deploy start when a name here leaves the namespace.
+#
+# ## Reserved variables
+#
+# `APPLICATIONINSIGHTS_CONNECTION_STRING` is absent from every `env` block and must
+# stay absent — the platform injects it and declaring it fails the deploy. The
+# `FOUNDRY_` and `AGENT_` prefixes are likewise reserved, which is why this solution's
+# own agent name is `AC_AGENT_NAME` and not `FOUNDRY_AGENT_NAME`; the latter still
+# resolves in code for existing `.env` files, but it could never be set from here.
+#
+# ## Four variables were removed from the agent `env:` block, and must not come back
+#
+# `SEARCH_ENDPOINT`, `SEARCH_OFFERS_INDEX`, `AC_JUDGE_DEPLOYMENT` and
+# `AC_EMBEDDING_DEPLOYMENT` were set here and read by nothing. No search client is
+# constructed anywhere in this package — retrieval is `inventory.py` over a JSON file —
+# and `judge.py` is deterministic and makes no model call.
+#
+# They are worth a paragraph rather than a silent deletion for two reasons. First, a
+# wrong value in this file produces a successful deploy, no log line and no change in
+# behaviour, so nothing would ever have contradicted them. Second, they were load
+# bearing in the wrong direction: an architecture diagram drew a search service with
+# three indexes and a toolbox because *this file* set them, and the automated diagram
+# check passed that diagram because the identifiers really did appear in a manifest
+# that really does ship. Dead configuration does not merely mislead a reader, it
+# certifies false documentation. See F20 and F21 in the independent review.
+#
+# The closing rule was: if a future change genuinely adds search, a toolbox or a judge
+# model, add the variable in the same commit as the code that reads it. The section
+# below is that commit.
+#
+# ## `TOOLBOX_NAME` is back, and this time there is a toolbox
+#
+# It was the fifth of the five. `ac-travel-tools` now exists in the shared Foundry
+# project — created from `toolbox.yaml`, carrying a public web-search connection and
+# the four `ac-travel-*` skills by reference — and `agent.py` attaches it over MCP,
+# narrowed by `TOOLBOX_ALLOWED_TOOLS`, with the `ac-travel-memory` store as a context
+# provider beside it. Both were exercised end to end against the live project before
+# these four lines were written; see `scripts/_probe_platform_surface.py`.
+#
+# So the walk in `test_every_variable_the_agent_deploy_sets_is_actually_consumed`
+# passes for all four: manifest key → `Settings` field → a consumer in `src/`. They
+# cannot go dead again without the suite saying so, which is the only reason it is
+# safe to let a name that once certified a false diagram back into this file.
+#
+# `TOOLBOX_ENDPOINT` is deliberately *not* set here. `azd ai toolbox deploy` writes a
+# version-pinned URL (`.../versions/<n>/mcp`) into the azd environment; that is the
+# right endpoint for testing a toolbox change before publishing it, and the wrong one
+# for a deployment. Pinned here, `azd ai toolbox publish` would stop reaching the
+# running agent — which is the entire reason the toolbox is versioned. Left unset,
+# `config.py` derives the consumer endpoint from the project endpoint and follows
+# whichever version is currently default.
+#
+# ## Status
+#
+# Written against the published schema and checked by `scripts/check_name_collisions.py`
+# and `tests/test_deployment_config.py`. Executed: `azd provision` and `azd deploy` have
+# both been run against this file into an isolated resource group, and the API image is
+# built remotely in the registry `infra/` creates. Deploying is what found the two
+# prerequisites an endpoint does not imply — see `docs/09-deployment.md`, which names
+# them and records what each one fails like.
+
+name: ac-travel-concierge
+
+metadata:
+  template: ac-travel-concierge@1.0.0
+
+requiredVersions:
+  azd: ">=1.27.1"
+  extensions:
+    azure.ai.agents: ">=1.0.0-beta.8"
+    azure.ai.projects: ">=1.0.0-beta.4"
+
+services:
+  # ---------------------------------------------------------------------------------
+  # The Foundry project that already exists. Connected to, never created.
+  # ---------------------------------------------------------------------------------
+  ai-project:
+    host: azure.ai.project
+    # The *project* endpoint, not the account endpoint. The account path 404s for the
+    # Responses API, and the failure arrives at first invocation rather than at deploy.
+    endpoint: ${FOUNDRY_PROJECT_ENDPOINT}
+
+  # ---------------------------------------------------------------------------------
+  # The hosted agent.
+  # ---------------------------------------------------------------------------------
+  travel-agent:
+    host: azure.ai.agent
+    kind: hosted
+    name: travel-concierge-agent
+    description: >-
+      Plans and books multi-step trips: destination discovery, flights, hotels,
+      activities, itinerary generation and a sandboxed booking flow.
+    project: .
+    language: docker
+    uses:
+      - ai-project
+    docker:
+      path: ./Dockerfile.agent
+      # ACR builds the image, so a deploy needs no local container engine. That is not
+      # a convenience here: it is the difference between this file being deployable
+      # from a machine without a running Docker daemon and not.
+      remoteBuild: true
+    protocols:
+      # 1.0.0 and 2.0.0 are not compatible and the mismatch does not surface at deploy
+      # time — the version registers cleanly and every invocation fails afterwards.
+      # Pinned equal to `host.py::PROTOCOL_VERSION`, and a test asserts the two match.
+      - protocol: responses
+        version: 2.0.0
+    # Equal to the CMD in Dockerfile.agent. `azd ai agent run` uses this value locally
+    # while the container uses its CMD; drift between them only shows up in whichever
+    # of the two you did not test.
+    startupCommand: travel-host
+    env:
+      # Identity. AC_ENV flips application_Version to the `hosted` series so a laptop
+      # smoke run never lands in the same telemetry series as a deployment.
+      AC_AGENT_NAME: travel-concierge-agent
+      AC_ENV: hosted
+      AC_BUILD: ${AC_BUILD}
+
+      # How this process decides who a caller is, stated rather than inherited.
+      #
+      # `host.py` refuses to start on `demo` anywhere but a laptop unless somebody says
+      # so on purpose, and these two lines are that decision. They were described in
+      # `host.py`'s module docstring and never written here, which made the docstring
+      # a claim about a configuration that did not exist and made the hosted container
+      # exit at startup: `AC_AUTH_MODE` defaults to `demo`, `AC_ENV: hosted` above makes
+      # `demo_permitted()` false, and `startup_problem()` returns the refusal.
+      #
+      # `demo` is the honest mode here, not a shortcut. Foundry authenticates the caller
+      # before a request reaches this container and injects `x-agent-user-id` — but this
+      # image cannot verify that an inbound header of that name was stripped first, and
+      # `platform` mode means *believing* such a header. Claiming verification we cannot
+      # perform is worse than declaring the deployment anonymous, because `/health`
+      # publishes `identity_verified` and something has to make that field true or false
+      # correctly. `AC_AUTH_MODE: bearer` is the upgrade path and needs `AC_AUTH_AUDIENCE`
+      # plus a tenant-specific app registration, which this shared project does not have.
+      AC_AUTH_MODE: demo
+      AC_AUTH_ALLOW_DEMO: "true"
+      # Deliberately NOT `travel-concierge-api`, which is what `config.py` defaults to
+      # and what `infra/main.bicep` sets on the Container App. These are two different
+      # processes from two different images, and `cloud_RoleName` is the only field
+      # that tells them apart in a shared Application Insights. Collapsing them onto
+      # one name would make an agent-side latency regression indistinguishable from an
+      # API-side one. The disagreement is the point; it used to be undocumented.
+      OTEL_SERVICE_NAME: travel-concierge-agent
+
+      # Shared estate, addressed by endpoint and reached with the agent's own managed
+      # identity. No keys appear in this file and none are needed.
+      #
+      # `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_VERSION` are deliberately absent.
+      # This container talks to the model through `FOUNDRY_PROJECT_ENDPOINT`, which the
+      # platform injects and which must not be declared here; no code path in the image
+      # constructs an Azure OpenAI client. The endpoint variable is still real and still
+      # required — `scripts/grant_roles.sh` derives the account name from it to scope a
+      # role assignment — so it stays in `.env.example`. It just has no reader inside
+      # this process. See F22.
+      COSMOS_ENDPOINT: ${COSMOS_ENDPOINT}
+
+      # Application objects this solution owns inside that shared estate.
+      COSMOS_DATABASE: ac-travel
+
+      # The platform half of the agent. The toolbox carries read-only web context and
+      # the four behavioural skills; the memory store carries the working profile. Both
+      # are off by default in `config.py` because both need an Entra identity and a
+      # reachable project — which the offline evaluation harness has neither of, and a
+      # hosted deployment has both. This is the place where turning them on is correct.
+      #
+      # Neither is a hard dependency: `build_toolbox` degrades to the in-image tools
+      # and records a `toolbox_unavailable` guardrail rather than failing the turn.
+      TOOLBOX_NAME: ac-travel-tools
+      AC_TOOLBOX_ENABLED: "true"
+      AC_MEMORY_STORE_NAME: ac-travel-memory
+      AC_MEMORY_ENABLED: "true"
+
+      # Generative deployment plus the opt-in numerical Decision deployment.
+      # Decision-1 uses its resource-level endpoint, not the Responses endpoint.
+      AC_MODEL_DEPLOYMENT: ${AC_MODEL_DEPLOYMENT}
+      AC_TRAVEL_MULTI_AGENT: ${AC_TRAVEL_MULTI_AGENT}
+      AC_DECISION_ENABLED: ${AC_DECISION_ENABLED}
+      AC_DECISION_ENDPOINT: ${AC_DECISION_ENDPOINT}
+      AC_DECISION_DEPLOYMENT: ${AC_DECISION_DEPLOYMENT}
+      AC_DECISION_TIMEOUT_S: "8"
+      AC_DECISION_MIN_PROBABILITY: "0.80"
+      AC_DECISION_MIN_MARGIN: "0.15"
+      AC_DECISION_MAX_CALLS: "8"
+      AC_DECISION_RUBRIC: ${AC_DECISION_RUBRIC}
+
+      # Behaviour. The prompt variant is here rather than compiled in so that the
+      # optimized/baseline pair the A/B measured is the pair a deploy can choose
+      # between, without a rebuild.
+      AC_PROMPT_VARIANT: optimized
+      AC_BOOKING_MAX_TOTAL: ${AC_BOOKING_MAX_TOTAL}
+      AC_CONFIRMATION_TTL_S: ${AC_CONFIRMATION_TTL_S}
+    container:
+      resources:
+        cpu: "1.0"
+        memory: 2Gi
+
+  # ---------------------------------------------------------------------------------
+  # The BFF and the SPA it serves. Container App.
+  # ---------------------------------------------------------------------------------
+  ac-travel-api:
+    host: containerapp
+    project: .
+    language: docker
+    docker:
+      path: ./Dockerfile
+      remoteBuild: true
+
+infra:
+  provider: bicep
+  path: ./infra

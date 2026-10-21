@@ -1,0 +1,61 @@
+# Keep the build context small and, more importantly, keep secrets and local state out
+# of it. Everything a layer copies is in the image history even if a later layer deletes
+# it, so a .env that reaches the context has reached the registry.
+
+# Secrets and local configuration. `.env.example` is deliberately NOT excluded — it is
+# documentation and carries no values.
+#
+# Both the anchored and the recursive form, because they are not the same pattern. A
+# bare `.env` matches the one in this directory and nothing else: `.azure/<env>/.env`
+# carries an Application Insights connection string, matched none of the five lines this
+# comment used to sit above, and so went up with every build. Nothing COPYs it and it
+# never reached an image — but `remoteBuild` uploads the whole context to the registry
+# before the first layer is built, which is far enough.
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+
+# azd's local state: the environment file above, plus which environment is selected.
+# Nothing in the image reads either.
+.azure/
+
+# Local state written by a dev run or the test suite.
+.ac-telemetry/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+
+# A CPython install the Python manager dropped in this folder — 170 MB of interpreter,
+# 3,038 files, none of them authored here. `remoteBuild: true` means the context is
+# uploaded to the container registry before a single layer is built, so leaving this in
+# costs 170 MB on the wire per build and would bake a Windows interpreter into a Linux
+# image if any COPY were ever broad enough to catch it. The image gets its Python from
+# its base layer.
+Python/
+
+# The web build happens inside the image, from source. node_modules in the context is
+# the single largest thing that slows a build down, and a host-built dist/ would
+# silently win over the one the web stage produces.
+web/node_modules/
+web/dist/
+web/tsconfig.tsbuildinfo
+
+# Not needed at runtime. The evaluation harness and its datasets are developer tools;
+# shipping them would put the adversarial payloads into a production image for no
+# reason.
+tests/
+evaluations/
+scripts/
+
+# Version control and editor state.
+.git/
+.gitignore
+.vscode/
+.idea/
