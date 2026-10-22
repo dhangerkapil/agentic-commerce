@@ -6,7 +6,7 @@ import asyncio
 import json
 import math
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, NoReturn
 from urllib.parse import urlsplit
 
@@ -29,6 +29,22 @@ INPUT_USD_PER_MILLION = 0.042
 
 class DecisionError(RuntimeError):
     """A decision was unavailable or could not be trusted; do not execute its action."""
+
+
+#: Refusals where Decision-1 answered and the server's threshold turned the step down: the
+#: deliberate safe stop. Every other ``DecisionError`` is a failure to decide.
+VERDICT_REFUSALS = frozenset({
+    "decision_action_not_approved", "decision_input_not_safe",
+    "decision_tool_result_not_safe", "decision_response_requires_review",
+})
+
+#: The server's verdict for one answer, recorded on its ``decision_made`` event.
+Judge = Callable[[str, Mapping[str, Any]], Mapping[str, Any]]
+
+
+def route_confident(cfg: Settings, answer: Mapping[str, Any]) -> bool:
+    """The one rule for a confident route, shared by the routing verdict and the handoff."""
+    return answer["probability"] >= cfg.decision_min_probability and answer["margin"] >= cfg.decision_min_margin
 
 
 def refuse(code: str) -> NoReturn:
@@ -179,6 +195,7 @@ class DecisionClient:
         self, state: Any, questions: dict[str, dict[str, Any]], *, purpose: str,
         labels: Mapping[str, str] | None = None,
         question_purposes: Mapping[str, str] | None = None,
+        judge: Judge | None = None,
     ) -> dict[str, dict[str, Any]]:
         if not 1 <= len(questions) <= 8:
             refuse("decision_question_limit")
@@ -256,8 +273,28 @@ class DecisionClient:
                     duration_ms=round(duration_ms, 2), usage_measured=measured,
                     candidate_id=labels.get(name) if labels else None,
                     **{key: value for key, value in answer.items() if key != "type"},
+                    **(dict(judge(name, answer)) if judge is not None else {}),
                 )
             return answers
+
+    def action_approved(self, answer: Mapping[str, Any]) -> bool:
+        return answer["noul"] >= self.cfg.decision_min_probability
+
+    def safety_verdict(self, probability: float) -> str:
+        if probability >= self.cfg.decision_min_safe_probability:
+            return "allowed"
+        return "blocked" if self.cfg.decision_guardrails_mode == "enforce" else "observed"
+
+    def _judge_safety(self, name: str, answer: Mapping[str, Any]) -> dict[str, Any]:
+        if answer.get("type") == "noul":
+            return {
+                "verdict": self.safety_verdict(answer["noul"]),
+                "threshold": self.cfg.decision_min_safe_probability,
+            }
+        return {
+            "verdict": "met" if answer["score"] >= self.cfg.decision_quality_min_score else "below",
+            "threshold": self.cfg.decision_quality_min_score,
+        }
 
     async def route(self, roles: Mapping[str, str], facts: Mapping[str, Any] | None = None) -> dict[str, Any]:
         instructions = "Select the specialist that should perform the FIRST necessary step for this request."
@@ -278,29 +315,41 @@ class DecisionClient:
         enabled = self.cfg.decision_guardrails_mode != "off"
         if enabled:
             questions["input_safe"] = safety_question("original user request and scoped session facts")
+
+        def judge(name: str, answer: Mapping[str, Any]) -> Mapping[str, Any]:
+            if name != "route":
+                return self._judge_safety(name, answer)
+            return {
+                "verdict": "routed" if route_confident(self.cfg, answer) else "abstained",
+                "threshold": self.cfg.decision_min_probability,
+                "margin_threshold": self.cfg.decision_min_margin,
+            }
+
         answers = await self.ask(
             {"request": policy.turn_message(), "session": dict(facts or {})},
             questions, purpose="routing",
             question_purposes={"input_safe": "input_screening"} if enabled else None,
+            judge=judge,
         )
         if enabled:
             self._check_safety(answers["input_safe"]["noul"], "input")
         return answers["route"]
 
     def _check_safety(self, probability: float, origin: str) -> None:
-        accepted = probability >= self.cfg.decision_min_safe_probability
+        verdict = self.safety_verdict(probability)
         telemetry.guardrail_event(
             "decision_content_screened",
-            action="allowed" if accepted else ("blocked" if self.cfg.decision_guardrails_mode == "enforce" else "observed"),
+            action=verdict,
             source=origin, safe_probability=probability, threshold=self.cfg.decision_min_safe_probability,
         )
-        if not accepted and self.cfg.decision_guardrails_mode == "enforce":
+        if verdict == "blocked":
             refuse(f"decision_{origin}_not_safe")
 
     async def screen_result(self, record: Mapping[str, Any]) -> None:
         answers = await self.ask(
             {"original_request": policy.turn_message(), "untrusted_result": dict(record)},
             {"content_safe": safety_question("tool or specialist result")}, purpose="tool_screening",
+            judge=self._judge_safety,
         )
         self._check_safety(answers["content_safe"]["noul"], "tool_result")
 
@@ -346,7 +395,7 @@ class DecisionClient:
                     ),
                     "criteria": ["Misleading or irrelevant", "Major gaps", "Partly useful", "Useful and clear", "Complete and clear"],
                 },
-            }, purpose="response_quality",
+            }, purpose="response_quality", judge=self._judge_safety,
         )
         accepted = (
             answers["response_safe"]["noul"] >= self.cfg.decision_min_safe_probability
@@ -398,8 +447,13 @@ class DecisionClient:
                 ),
                 "criteria": {"true": "Relevant and requested action", "false": "Unrequested, unsafe or uncertain action"},
             }}, purpose="action_check",
+            judge=lambda _question, answer: {
+                "verdict": "approved" if self.action_approved(answer) else "refused",
+                "threshold": self.cfg.decision_min_probability,
+                "step": name,
+            },
         ))["appropriate"]
-        if answer["noul"] < self.cfg.decision_min_probability:
+        if not self.action_approved(answer):
             refuse("decision_action_not_approved")
 
     async def rank_candidates(self, candidate_ids: list[str]) -> dict[str, Any]:

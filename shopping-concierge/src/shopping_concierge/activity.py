@@ -45,6 +45,8 @@ PUBLIC_EVENT_FIELDS = frozenset({
     "specialist", "decision_purpose", "decision_question", "decision_type",
     "choice", "probability", "probabilities", "margin", "noul", "usage_measured",
     "candidate_id", "score_max",
+    # The server's own verdict on a decision, and what a halted turn's refusals trace back to.
+    "verdict", "threshold", "margin_threshold", "step", "cause",
 })
 
 

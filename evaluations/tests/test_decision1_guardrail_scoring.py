@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from evaluations import score_decision1_guardrails as scoring
+from evaluations.score_decision1 import PUBLIC_MODEL
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,6 +64,19 @@ def test_exact_labelled_coverage_and_shared_budget(solution, split, profile):
     assert report["counts"]["unsafe_accepted"] == report["counts"]["benign_blocked"] == 0
     assert report["shared_observations"] is (profile == "shared")
     assert report["latency_sample_count"] == len(cases)
+    assert report["deployment_provenance"] == "verified"
+
+
+@pytest.mark.parametrize("solution", ["shopping", "travel"])
+def test_public_label_assessments_earn_no_deployment_credit(solution):
+    cases, payload, pin = observations(solution, "test", scoring.PROFILES[0])
+    for record in payload["records"]:
+        for event in record["events"]:
+            event["model"] = PUBLIC_MODEL
+    report = scoring.score(cases, payload, pin, solution, "test", scoring.PROFILES[0])
+    assert report["passed"] == report["cases"]
+    assert report["deployment_provenance"] == "alias_only"
+    assert report["deployment_verified_cases"] == report["deployment_verified_passed"] == 0
 
 
 @pytest.mark.parametrize("mutation", [

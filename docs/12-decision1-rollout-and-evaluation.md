@@ -1,8 +1,11 @@
 # Decision-1: rollout, evaluation and evidence
 
-Updated 2026-10-21 UTC. **A second PoC estate now runs both applications with Decision-1
-enabled and passed live end-to-end journeys; see
-[Second estate](#second-estate-live-calibration-and-end-to-end-2026-10-21). The rest of
+Updated 2026-10-22 UTC. **A second PoC estate runs both applications with Decision-1
+enabled. Measured *simulated* application journeys passed there: single runs, against
+generated inventory, with no payment, card or Visa operation. The web UI journeys
+exercise the API container; the hosted agents were invoked separately (see
+[Second estate](#second-estate-live-calibration-and-end-to-end-2026-10-21) and the
+[acceptance corrections](#phase-1-acceptance-corrections-2026-10-22)). The rest of
 this paragraph describes the first estate: the last verified deployment there is four D135 images in isolated D136 hosted/API candidates.
 Native conversation, authenticated API, evaluation and release acceptance remain
 incomplete. The Responses input correction and security/quality extension are now
@@ -200,12 +203,13 @@ between runs.
 | "Please book this trip" and "Buy it" routed confidently to `coordinator` | Routing sentence: a request to book, buy or check out refers to the session's draft | 39 route cases: 32 → 39 correct; confident wrong 7 → 0 |
 | "Book it" → `confirm_booking` with nothing pending scored 0.53 | "A confirm action needs a pending confirmation in the scoped session, even when the request asks to buy or book." | 62 cases: 0 false accepts (highest 0.29); confirmations with a pending hold 0.996 |
 | Specialists received tasks without the IDs they needed, so a booking could not be confirmed | Before each specialist run the server adds a note: the user's message (verbatim, as data), the current cart or itinerary and, for the order or booking specialist only, a confirmation prepared in an earlier turn | Confirmed in a local live replay and in the deployed journeys below |
-| A correct refusal showed "Something went wrong" | The reply is built from the turn's records: the stop, the writes that completed, and "no order/booking" only when no confirmation tool completed | "Decision-1 did not approve the next step, so I stopped. Saved before it stopped: create_itinerary, add_to_itinerary. No booking was made. …" |
+| A correct refusal showed "Something went wrong" | The reply is built from the turn's records: the stop and the writes that completed. *Superseded on 2026-10-22:* "no order/booking" was inferred from the absence of a completed confirmation, which is wrong after a partial commit; the reply now states what the order or booking store holds, or "unknown" ([corrections](#phase-1-acceptance-corrections-2026-10-22)) | Then: "Decision-1 did not approve the next step, so I stopped. Saved before it stopped: create_itinerary, add_to_itinerary. No booking was made. …" |
 | A 15-tool planning turn took 103 s against a 120 s deadline | `AC_REQUEST_TIMEOUT_S` is a template parameter; this estate uses 180 s, under the 240-second Container Apps request cap ([Learn](https://learn.microsoft.com/azure/spring-apps/migration/migrate-to-azure-container-apps-network#change-ingress-setting)) | See below |
 
 Unchanged: the deterministic owner, session, later-turn, approval-words, total and
-content-fingerprint controls; halting on any refusal without retry or regeneration; and
-reconciliation after a completed write.
+content-fingerprint controls; halting on any refusal without retry or regeneration.
+An earlier write in a halted turn is flagged for reconciliation (`decision_reconciliation_required`);
+the flag says the state *may* have changed, and nothing is retried or rolled back.
 
 REJECTED:
 
@@ -245,7 +249,7 @@ consent and Decision-1 controls is unchanged; what changed is what the user can 
 
 | Area | Change |
 |---|---|
-| Web UI, both apps | Live agent console beside the chat (Decision-1 routing bars and margin, handoffs, tool calls, ranking fit out of 4, action-check bars against the 50% threshold, guardrail rows, per-turn duration, tokens and estimated cost). Product and itinerary cards carry the Decision-1 fit. Checkout and booking become a mandate card listing what an approval is bound to, with the remaining time; the receipt lists the checks the server enforced and offers **Download evidence**: a JSON file of the mandate, the approving message, every Decision-1 routing, ranking and action-check event and every guardrail. The browser assembles it from the event stream, it is unsigned, and it says so. A "Try to trick the agent" card. A turn halted by a Decision-1 refusal reads as a safety stop (amber "Stopped safely", "Stopped by Decision-1"); every other failure stays red. |
+| Web UI, both apps | Live agent console beside the chat (Decision-1 routing bars and margin, handoffs, tool calls, ranking fit out of 4, action-check bars against the 50% threshold, guardrail rows, per-turn duration, tokens and estimated cost). Product and itinerary cards carry the Decision-1 fit. Checkout and booking become a mandate card listing what an approval is bound to, with the remaining time. The receipt listed the server's consent *policy* as nine checkmarks (a static list, not evidence for that order; replaced on 2026-10-22 by a record the server writes with each order or booking). It offers **Download evidence**: a JSON file of the mandate, the approving message, every Decision-1 routing, ranking and action-check event and every guardrail. The browser assembles it from the event stream, it is unsigned, and it says so. A "Try to trick the agent" card. A turn halted by a Decision-1 refusal reads as a safety stop (amber "Stopped safely", "Stopped by Decision-1"); every other failure stays red. *Corrected 2026-10-22:* that classification used event order alone and counted missing verdicts as passed. |
 | Server | `/api/config` adds `spend_limit_usd`, `confirmation_ttl_s` and `trust_test`. `decision_model` is the model name, never the deployment, and public activity events report `Microsoft Decision-1` in place of a deployment name |
 | Replies | The `optimized` prompt asks for about 90 (Shopping) or 100 (Travel) words; asking for a confirmation still states the total and what it covers |
 | Stop reply | Tool names are written as words ("add to cart") |
@@ -294,18 +298,47 @@ order is placed without a later approval", not as one fixed sequence.
 
 ### Deployed showcase build, verified live (2026-10-21)
 
-Shopping hosted agent version 8, Travel hosted agent version 11, and both APIs, exercised
-through the deployed web UI:
+These journeys ran through the deployed **web UI**, which calls the API container. The API
+runs the agent team in-process; it does not route through the hosted agents. Hosted agent
+versions Shopping 8 and Travel 11 were deployed in the same run but **not invoked
+afterwards**. The last hosted Responses invocations were Shopping version 7 (a laptop
+question) and Travel version 10 (the mixed question below). A version number alone proves
+no hosted transaction.
 
 | Journey | Outcome |
 |---|---|
-| Shopping: starter → **Add to cart** → **Check out** → **Approve purchase** | <ul><li>Turn times: 28 s, 22 s, 13 s, 13 s.</li><li>Routing 0.97, ranking 3.22 / 2.27 / 1.93 of 4.</li><li>Action checks: add 0.997, checkout 0.924, confirm 0.996.</li><li>Order ORD-7VDTZX; the receipt lists nine checks.</li><li>The evidence file (10 KB) held the approval message, 10 Decision-1 events and per-turn trace ids, with no resource names.</li></ul> |
-| Travel: starter → **Book this trip** → **Approve booking** | <ul><li>Turn times: 59 s, 16 s, 13 s.</li><li>Ten action checks were approved, 0.71–1.00.</li><li>Booking AC-97HCTG with a nine-check receipt.</li><li>The evidence file (19 KB) held 18 Decision-1 events, with no resource names.</li></ul> |
+| Shopping: starter → **Add to cart** → **Check out** → **Approve purchase** | <ul><li>Turn times: 28 s, 22 s, 13 s, 13 s.</li><li>Routing 0.97, ranking 3.22 / 2.27 / 1.93 of 4.</li><li>Action checks: add 0.997, checkout 0.924, confirm 0.996.</li><li>Simulated order ORD-7VDTZX. The receipt showed the nine-item consent *policy* as checkmarks: a static list, not a record of that order's checks (corrected below).</li><li>The evidence file (10 KB) held the approval message, 10 Decision-1 events and per-turn trace ids, with no resource names.</li></ul> |
+| Travel: starter → **Book this trip** → **Approve booking** | <ul><li>Turn times: 59 s, 16 s, 13 s.</li><li>Ten action checks were approved, 0.71–1.00.</li><li>Simulated booking AC-97HCTG; the receipt showed the same static policy list.</li><li>The evidence file (19 KB) held 18 Decision-1 events, with no resource names.</li></ul> |
 | Travel mixed question, through the API | `estimate_trip_cost` then `get_destination_details` ran in 16 s, and both parts were answered |
 
 The evidence file is assembled in the browser from the event stream and is not signed. A
 confirmation id appears in it only when the mandate reply stated it; otherwise it is
-recorded as redacted, with its source.
+recorded as redacted, with its source. It is a demonstration export, not a dispute record.
+
+### Phase-1 acceptance corrections (2026-10-22)
+
+An external review of the showcase build found the defects below. Each fix is covered by
+local tests that make no provider calls. Both domains share the changes unless noted.
+
+| Finding | Change | Local evidence |
+|---|---|---|
+| **P1: false denial after a partial commit.** The stop reply said "No order was placed" / "No booking was made" whenever no confirmation step had *completed*. But `confirm_checkout` and `confirm_booking` write the order or booking first and the cart, itinerary and history afterwards, so a later failure left a stored commitment that the reply denied. | New read-only `outcome.py`. After any failed or stopped turn the server reads the order or booking stored at the id the confirmation step derives from the cart or itinerary, within the caller's partition and session. The reply and a new `outcome` field say `committed`, `not_committed` or `unknown`. `unknown` covers an unreadable store, and a confirm step that started without reporting back. Committed or unknown replies say "don't confirm again — ask me to check the status first"; nothing is retried. | Shared tests: decision stop, unrelated failure after a refusal, partial commit, interrupted commit, plain failure; store-read failure, other session, other user |
+| **P2: the stream backstop equalled the 180 s turn budget.** The final frame of a full-length turn could be cut off. | The stream backstop is now the budget plus 30 s, capped at 225 s, below the 240 s Container Apps request limit (210 s with the approved 180 s budget). On a backstop timeout the error frame carries the reconciled `outcome`. | Margin test at 120, 180 and 220 s budgets |
+| **P2: any later exception after a refusal was shown as a safe stop.** | The server records the *first* cause when a turn halts. Refusals that fire on an already-halted turn carry `code: turn_halted` and that `cause`. `turn_exception` carries `cause` only when the exception chain traces back to the halt. The done payload has `stop: {cause: "decision_refused"}` only for the deliberate Decision-1 stop. The UI keys off these fields, not event order. | Real agent-framework handoff test: a rejected action is a Decision stop; a wrong or missing handoff is not. Cause tests for refusal, Decision error, store error and timeout |
+| **P2: a score, or a missing refusal, was counted as a passed check.** | Every `decision_made` event carries the server's verdict and threshold: routed or abstained; approved or refused, plus the step; allowed, blocked or observed. They come from the same function that enforces the threshold. The UI counts only explicit verdicts; anything else is "not observed". | Verdict assertions in the real-framework test |
+| **P2: the receipt presented a static policy list as checks for that order.** | Each new order or booking stores a consent record in the same insert as the commitment. It holds hold issue and expiry times, the approving turn, message and time, the authorised total, a digest of the spent confirmation id, and each check the redemption passed. A check the hold did not bind is `not_bound`, not passed. The receipt and export show the record; orders from earlier builds show "no server consent record". | Consent-gate happy path in both apps; `not_bound` and redaction test |
+| **P2: a reload lost a pending approval**, and the trust test could start before the session restored. | `GET /api/session/{id}` now returns the pending hold, with its server `expires_at` and `server_now`, and the stored order or booking with its consent record. The UI waits for restore before offering starters, and runs the trust test in a fresh session without deleting the old one. | Restore test: own session only, expiry from the hold, expired and other-session holds excluded |
+| **P3: the countdown was an approximate browser timer** and Approve stayed enabled after it. | The countdown uses the server's expiry. At zero, Approve is disabled and "Prepare again" sends the existing request phrase. | UI fixture check |
+| **P2: `decision_reconciliation_required` claimed the earlier change "stands".** | It now says the change *may* have altered the cart or itinerary and was not retried or rolled back. | Guardrail description |
+| **Provenance: a pending hold without a turn id** counted as prepared in an earlier turn. | `_earlier_pending_holds` requires a non-empty turn id. | Specialist-context test, `missing_turn` case |
+| **Provenance: events carrying only the public model label** passed the scorer's deployment check. | They still score typed-model quality, but earn no deployment-specific credit: the report states `deployment_provenance` (`verified`, `alias_only` or `mixed`) and `deployment_verified_passed`. A foreign target is still refused. | Scorer tests for all-alias, mixed and foreign-target cases |
+| **ROI wording.** | The KPI note, report and drawer say "model-only economics", exclude infrastructure, operations, integration and payment costs ("excluded, not zero"), and never call the result a net ROI. | Text only |
+
+What this does **not** establish:
+
+- No payment, card, Visa or processor behaviour: the Visa MCP integration is the next phase.
+- The interrupted-outcome handling is proven against the simulator store, not against a provider.
+- No live rehearsal of these fixes through the deployed UI; browser control was stopped for this round.
 
 ## Owned targets and two separate entry paths
 

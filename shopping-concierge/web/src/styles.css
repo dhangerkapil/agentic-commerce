@@ -611,6 +611,7 @@ dl, dd { margin: 0; }
 }
 .hero-title { font: 700 27px/1.15 var(--display); letter-spacing: -0.02em; color: var(--ink); }
 .hero-sub { max-width: 54ch; margin: 9px auto 20px; color: var(--muted); font-size: 14px; }
+.hero-hint { color: var(--muted); font-size: 13px; font-weight: 600; }
 
 .starter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; text-align: left; }
 .starter-grid li { display: flex; }
@@ -1410,6 +1411,7 @@ dl, dd { margin: 0; }
 .mandate-bound li.is-clock > .icon { color: var(--pend-ink); }
 .mandate-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .mandate-actions .btn-primary { flex: 1 1 180px; }
+.mandate-expired { display: flex; align-items: center; gap: 6px; margin-top: 12px; color: var(--pend-ink); font-size: 13px; font-weight: 650; }
 
 .rail-note {
   display: flex;
@@ -1456,6 +1458,19 @@ dl, dd { margin: 0; }
 .receipt-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px 10px; margin-top: 6px; }
 .receipt-checks li { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 12px; animation: rise 0.35s ease-out both; }
 .receipt-checks li > .icon { color: var(--pass); }
+.receipt-checks li.is-unbound { color: var(--muted); }
+.receipt-checks li.is-unbound > .icon { color: var(--faint); }
+.receipt-check-result { padding: 0 6px; border-radius: 999px; background: var(--surface-3); color: var(--muted); font-size: 10.5px; font-weight: 650; white-space: nowrap; }
+.receipt-approval { display: grid; gap: 4px; margin-top: 8px; font-size: 12px; }
+.receipt-approval > div { display: flex; gap: 8px; min-width: 0; }
+.receipt-approval dt { flex: none; width: 92px; color: var(--muted); }
+.receipt-approval dd { min-width: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.receipt-missing, .receipt-reconciled { display: flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--ink-2); font-size: 12px; }
+.receipt-missing { padding: 7px 10px; border: 1px dashed var(--line-2); border-radius: 8px; background: var(--surface-2); color: var(--muted); }
+.receipt-reconciled > .icon { color: var(--muted); }
+.receipt-policy { margin-top: 10px; color: var(--muted); font-size: 11.5px; }
+.receipt-policy summary { cursor: pointer; font-weight: 600; }
+.receipt-policy ul { margin: 6px 0 0; padding-left: 18px; }
 .receipt-note { margin-top: 10px; color: var(--ink-2); font-size: 12px; }
 .receipt-actions { display: flex; margin-top: 10px; }
 .receipt-actions .btn > .icon { color: var(--pass-ink); }
@@ -1784,6 +1799,11 @@ dl, dd { margin: 0; }
 .check.is-refused { border-color: var(--block-line); background: var(--block-soft); }
 .check.is-refused .check-fill { background: linear-gradient(90deg, #F87171, #DC2626); }
 .check.is-refused .check-val, .check.is-refused .check-note { color: var(--block-ink); }
+.check.is-unknown { border-color: var(--line-2); background: var(--surface-2); }
+.check.is-unknown .check-fill { background: #CBD5E1; }
+.check.is-unknown .check-val { color: var(--muted); }
+/* A reading aid, drawn when the event carries no threshold of its own. */
+.check-tick.is-aid { background: transparent; border-left: 2px dotted var(--faint); }
 
 .child-line {
   display: flex;

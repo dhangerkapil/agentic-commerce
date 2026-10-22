@@ -65,6 +65,34 @@ def test_complete_synthetic_scoring_does_not_claim_cloud_acceptance(sample):
     assert result["counts"]["usage_unknown"] == 10
     assert result["reported_capture_mode"] == "synthetic"
     assert "retain baseline" in result["promotion"]
+    assert result["deployment_provenance"] == "verified"
+    assert result["deployment_verified_passed"] == result["deployment_verified_cases"] == 10
+
+
+@pytest.mark.parametrize("alias", ["all", "one"])
+def test_public_label_events_earn_no_deployment_credit(sample, alias):
+    """The envelope names the deployment; the events only carry the label every deployment shares."""
+    solution, cases, pin, payload, _ = sample
+    targets = payload["records"] if alias == "all" else payload["records"][:1]
+    for record in targets:
+        for event in record["events"]:
+            event["model"] = scorer.PUBLIC_MODEL
+    result = scorer.score(cases, payload, pin, solution, "test")
+    assert result["passed"] == 10, "typed-model quality is still scored"
+    if alias == "all":
+        assert result["deployment_provenance"] == "alias_only"
+        assert result["deployment_verified_cases"] == result["deployment_verified_passed"] == 0
+    else:
+        assert result["deployment_provenance"] == "mixed"
+        assert result["deployment_verified_passed"] == 9
+    assert "no deployment-specific credit" in result["provenance_note"]
+
+
+def test_an_event_from_another_target_is_still_refused(sample):
+    solution, cases, pin, payload, _ = sample
+    payload["records"][0]["events"][0]["model"] = "some-other-deployment"
+    with pytest.raises(ValueError, match="selected Decision deployment"):
+        scorer.score(cases, payload, pin, solution, "test")
 
 
 @pytest.mark.parametrize("mutation", ["missing", "duplicate", "foreign", "wrong_query", "wrong_dataset", "wrong_deployment"])

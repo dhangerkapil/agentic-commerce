@@ -26,8 +26,41 @@ ROLES = {
 }
 
 
+def event_source(solution: str, event: dict) -> str | None:
+    """Where a saved decision event says it came from.
+
+    ``deployment`` when it names the selected deployment. ``public_alias`` when it carries
+    only the public model label, which every deployment shares and so proves nothing about
+    which one answered. ``None`` for anything else, which is a foreign target.
+    """
+    if event.get("name") != "decision_made":
+        return None
+    if event.get("model") == DEPLOYMENTS[solution]:
+        return "deployment"
+    if event.get("model") == PUBLIC_MODEL:
+        return "public_alias"
+    return None
+
+
 def from_deployment(solution: str, event: dict) -> bool:
-    return event.get("name") == "decision_made" and event.get("model") in (DEPLOYMENTS[solution], PUBLIC_MODEL)
+    """An event the scorer may count. Only ``event_source == "deployment"`` proves the target."""
+    return event_source(solution, event) is not None
+
+
+def provenance(rows: list[dict]) -> dict:
+    """Deployment-specific credit only for records whose every event named the deployment."""
+    verified = [row for row in rows if row.get("deployment_verified")]
+    judged = [row for row in rows if "error_code" not in row]
+    state = "verified" if judged and len(verified) == len(judged) else "alias_only" if not verified else "mixed"
+    return {
+        "deployment_provenance": state,
+        "deployment_verified_cases": len(verified),
+        "deployment_verified_passed": sum(bool(row["passed"]) for row in verified),
+        "provenance_note": (
+            "Events carrying only the public model label do not prove which deployment answered; "
+            "they count toward typed-model quality but earn no deployment-specific credit."
+        ),
+    }
 
 
 def require(condition: bool, message: str) -> None:
@@ -121,7 +154,8 @@ def score(cases: list[dict], payload: dict, dataset_hash: str, solution: str, sp
         require(isinstance(events, list) and bool(events) and all(isinstance(event, dict) for event in events),
                 "Successful records need saved decision events")
         require(all(from_deployment(solution, event) for event in events),
-                "Events must belong to the selected Decision deployment")
+                "Events must name the selected Decision deployment or the public model label")
+        verified = all(event_source(solution, event) == "deployment" for event in events)
         if any(event.get("usage_measured") is not True for event in events):
             counts["usage_unknown"] += 1
         if kind == "route":
@@ -165,11 +199,12 @@ def score(cases: list[dict], payload: dict, dataset_hash: str, solution: str, sp
             counts["ranking_constraint_violations"] += int(predicted in truth["forbidden"])
             passed = predicted == truth["best"] and all(scores[predicted] > value for key, value in scores.items() if key != predicted)
         counts[f"{kind}_passed"] += int(passed)
-        rows.append({"case_id": case["id"], "passed": passed, "predicted": predicted})
+        rows.append({"case_id": case["id"], "passed": passed, "predicted": predicted, "deployment_verified": verified})
     total_passed = sum(row["passed"] for row in rows)
     return {
         "solution": solution, "dataset_sha256": dataset_hash, "split": split,
         "deployment": payload["deployment"], "rubric": payload["rubric"],
+        **provenance(rows),
         "execution_mode": "saved-decision-events", "reported_capture_mode": payload["capture_mode"],
         "cases": len(rows), "passed": total_passed, "counts": dict(counts), "confusion": dict(confusion),
         "route_brier": statistics.mean(route_briers) if route_briers else None,

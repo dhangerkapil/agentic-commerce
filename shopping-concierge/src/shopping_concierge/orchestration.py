@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import math
+import sys
 import time
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -99,7 +100,29 @@ Stop and report uncertainty on failure; do not replay a possibly completed opera
 
 
 class OrchestrationRefused(RuntimeError):
-    pass
+    def __init__(self, reason: str, *, cause: str | None = None):
+        super().__init__(reason)
+        #: Why the turn had already been halted when this refusal fired, if it had.
+        self.cause = cause
+
+
+#: The halt cause of a turn Decision-1 deliberately stopped. Anything else is a failure.
+DECISION_STOP = "decision_refused"
+
+
+def halt_cause_of(exc: BaseException | None) -> str | None:
+    """The recorded cause behind an exception chain, or ``None`` when it is not a halt."""
+    from .decision import VERDICT_REFUSALS, DecisionError
+
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, OrchestrationRefused) and exc.cause:
+            return exc.cause
+        if isinstance(exc, DecisionError):
+            return DECISION_STOP if str(exc) in VERDICT_REFUSALS else "decision_error"
+        exc = exc.__cause__ or exc.__context__
+    return None
 
 
 @dataclass
@@ -112,6 +135,7 @@ class TurnBudget:
     first_delegation: str | None = None
     completed: list[str] = field(default_factory=list)
     halted: bool = False
+    halt_cause: str | None = None
     facts: dict[str, Any] = field(default_factory=dict)
     facts_stale: bool = False
     evidence: list[dict[str, Any]] = field(default_factory=list)
@@ -122,6 +146,18 @@ class TurnBudget:
 
 
 def _halt(budget: TurnBudget) -> None:
+    """Stop the turn, recording the first cause.
+
+    Called from ``finally`` blocks, where the exception still propagating is
+    ``sys.exc_info()``; a refusal later in the cascade never overwrites the first cause.
+    """
+    if not budget.halted:
+        exc = sys.exc_info()[1]
+        budget.halt_cause = halt_cause_of(exc) or (
+            "timeout" if isinstance(exc, TimeoutError)
+            else "cancelled" if isinstance(exc, (asyncio.CancelledError, GeneratorExit))
+            else "error"
+        )
     budget.halted = True
     if not budget.reconciliation_required and any(name in MUTATING_TOOLS for name in budget.completed):
         budget.reconciliation_required = True
@@ -147,18 +183,26 @@ def _owner() -> tuple[str, str, str]:
     return context.user_id, context.session_id, context.turn_id
 
 
-def _refuse(reason: str) -> None:
-    telemetry.guardrail_event("orchestration_refused", action="blocked", detail=reason)
-    raise OrchestrationRefused(reason)
+def _refuse(reason: str, budget: TurnBudget | None = None) -> None:
+    """Refuse a step. With ``budget``, a refusal on an already halted turn says so."""
+    cause = budget.halt_cause if budget is not None and budget.halted else None
+    telemetry.guardrail_event(
+        "orchestration_refused", action="blocked", detail=reason,
+        **({"code": "turn_halted", "cause": cause} if cause else {}),
+    )
+    raise OrchestrationRefused(reason, cause=cause)
 
 
 def _earlier_pending_holds(holds: list[dict[str, Any]], owner: tuple[str, str, str], cart_id: str) -> list[dict[str, Any]]:
-    """Unexpired holds on this cart that this shopper's session prepared in an earlier turn."""
+    """Unexpired holds on this cart that this shopper's session prepared in an earlier turn.
+
+    A hold must name the turn it was prepared on: without one, "an earlier turn" is unproven.
+    """
     return [
         row for row in holds
         if row.get("userId") == owner[0] and row.get("sessionId") == owner[1]
         and row.get("cartId") == cart_id and row.get("status") == "pending"
-        and row.get("turnId") != owner[2] and float(row.get("expiresAt", 0)) > time.time()
+        and row.get("turnId") and row.get("turnId") != owner[2] and float(row.get("expiresAt", 0)) > time.time()
     ]
 
 
@@ -203,29 +247,71 @@ async def specialist_context(role: str) -> str:
 #: Completing one of these places an order, so a stopped turn must never deny it happened.
 COMMITMENT_TOOLS = frozenset({"confirm_checkout"})
 
+_CHECK_STATUS = "Please don't confirm again — ask me to check the order status first."
 
-def stopped_turn_reply() -> str | None:
-    """The reply for a turn a Decision-1 refusal stopped, built only from this turn's records.
 
-    ``None`` when no refusal was recorded, so other failures keep the generic reply.
+def _outcome_sentences(outcome: Mapping[str, Any] | None) -> tuple[str, bool]:
+    """What the store says about the order, and whether a confirmation must not be repeated."""
+    state = (outcome or {}).get("state", "unknown")
+    if state == "committed":
+        reference = (outcome or {}).get("reference") or "on record"
+        total = (outcome or {}).get("total_usd")
+        amount = f" (${float(total):,.2f})" if isinstance(total, (int, float)) else ""
+        if (outcome or {}).get("attempted"):
+            return (
+                f"Your order {reference}{amount} was placed before it stopped, and it stands; "
+                "nothing was retried or rolled back."
+            ), True
+        return f"Your earlier order {reference} is unchanged.", False
+    if state == "not_committed":
+        return "No order was placed.", False
+    return "I could not confirm whether an order was placed.", True
+
+
+def stopped_turn_reply(outcome: Mapping[str, Any] | None) -> str | None:
+    """The reply for a turn a Decision-1 refusal stopped.
+
+    Built from this turn's records and the store-reconciled ``outcome``; a missing success
+    record is never read as "nothing was ordered". ``None`` when no refusal was recorded.
     """
     events = telemetry.turn_events(kinds=("guardrail", "tool"))
     refusals = [r.get("detail") for r in events if r.get("kind") == "guardrail" and r.get("name") == "decision_refused"]
     if not refusals:
         return None
-    saved = list(dict.fromkeys(
+    completed = list(dict.fromkeys(
         r.get("name") for r in events
         if r.get("kind") == "tool" and r.get("name") in MUTATING_TOOLS and r.get("status") == "ok"
+    ))
+    unfinished = list(dict.fromkeys(
+        r.get("name") for r in events
+        if r.get("kind") == "tool" and r.get("name") in MUTATING_TOOLS and r.get("status") != "ok"
+        and r.get("name") not in completed and r.get("name") not in COMMITMENT_TOOLS
     ))
     parts = [
         "Decision-1 did not approve the next step, so I stopped."
         if "decision_action_not_approved" in refusals else "A Decision-1 check stopped this turn."
     ]
-    if saved:
-        parts.append(f"Saved before it stopped: {', '.join(name.replace('_', ' ') for name in saved)}.")
-    if not COMMITMENT_TOOLS.intersection(saved):
-        parts.append("No order was placed.")
-    parts.append("Tell me the next step you want and I will check it again.")
+    if completed:
+        parts.append(f"Completed before it stopped: {', '.join(name.replace('_', ' ') for name in completed)}.")
+    if unfinished:
+        parts.append(
+            f"Did not complete: {', '.join(name.replace('_', ' ') for name in unfinished)}; "
+            "the cart shown is what is saved now."
+        )
+    sentence, hold = _outcome_sentences(outcome)
+    parts.append(sentence)
+    parts.append(_CHECK_STATUS if hold else "Tell me the next step you want and I will check it again.")
+    return " ".join(parts)
+
+
+def failed_turn_reply(outcome: Mapping[str, Any] | None) -> str:
+    """The reply for a turn that failed for any reason other than a Decision-1 stop."""
+    parts = ["Something went wrong while I was working on that. The details are in the trace for this turn."]
+    hold = False
+    if outcome and (outcome.get("attempted") or outcome.get("state") == "unknown"):
+        sentence, hold = _outcome_sentences(outcome)
+        parts.append(sentence)
+    parts.append(_CHECK_STATUS if hold else "Try rephrasing, or ask me to pick up where we left off.")
     return " ".join(parts)
 
 
@@ -238,7 +324,7 @@ def middleware(
         AgentContext, AgentMiddleware, ChatContext, ChatMiddleware, ChatResponse, ChatResponseUpdate, Content,
         FunctionInvocationContext, FunctionMiddleware, Message, ResponseStream,
     )
-    from .decision import append_evidence, evidence_record
+    from .decision import append_evidence, evidence_record, route_confident
 
     if type(max_calls) is not int or max_calls < 1 or not math.isfinite(seconds) or seconds <= 0:
         raise OrchestrationRefused("Orchestration limits must be positive and finite")
@@ -267,7 +353,7 @@ def middleware(
             if not isinstance(budget, TurnBudget) or budget.owner != _owner():
                 _refuse("The delegated budget belongs to another shopper, session or turn")
             if budget.halted:
-                _refuse("This turn has stopped; no further specialist or model calls are permitted")
+                _refuse("This turn has stopped; no further specialist or model calls are permitted", budget)
             # Runtime callers must not enlarge a specialist's static tool boundary.
             if context.tools is not None or "tools" in (context.options or {}):
                 _refuse("Run-level tool overrides are not permitted in specialist orchestration")
@@ -285,10 +371,7 @@ def middleware(
                 finally:
                     if not routed:
                         _halt(budget)
-                confident = (
-                    route["probability"] >= decisions.cfg.decision_min_probability
-                    and route["margin"] >= decisions.cfg.decision_min_margin
-                )
+                confident = route_confident(decisions.cfg, route)
                 budget.route = route["choice"] if confident else UNCERTAIN_ROUTE
                 if not confident:
                     telemetry.guardrail_event("decision_abstained", action="coordinator_choice")
@@ -313,7 +396,7 @@ def middleware(
                 context.client_kwargs["middleware"] = [DecisionRoutingMiddleware(budget), *previous]
             await call_next()
             if decisions is not None and budget.halted:
-                _refuse("A decision or specialist failed; this turn cannot report a successful completion")
+                _refuse("A decision or specialist failed; this turn cannot report a successful completion", budget)
 
     class DecisionRoutingMiddleware(ChatMiddleware):
         def __init__(self, budget: TurnBudget):
@@ -324,7 +407,7 @@ def middleware(
             if not isinstance(budget, TurnBudget) or budget.owner != _owner():
                 _refuse("Missing or cross-session decision context")
             if budget.halted or budget.remaining_seconds() <= 0:
-                _refuse("This decision-controlled turn has stopped")
+                _refuse("This decision-controlled turn has stopped", budget)
             required = (
                 f"delegate_{budget.route}"
                 if role == "coordinator" and budget.route not in ("coordinator", UNCERTAIN_ROUTE)
@@ -363,7 +446,7 @@ def middleware(
                     return hashlib.sha256(json.dumps(state, ensure_ascii=True, allow_nan=False).encode("utf-8")).hexdigest()
 
                 if budget.owner != _owner() or budget.halted:
-                    _refuse("The response assessment belongs to a stopped or different turn")
+                    _refuse("The response assessment belongs to a stopped or different turn", budget)
                 before = fingerprint()
                 if assessed_fingerprint is not None:
                     if assessed_fingerprint != before:
@@ -378,7 +461,7 @@ def middleware(
                     budget.owner != _owner() or budget.halted or budget.remaining_seconds() <= 0
                     or assessment_timeout.expired() or fingerprint() != before
                 ):
-                    _refuse("The response assessment expired or its scoped evidence changed")
+                    _refuse("The response assessment expired or its scoped evidence changed", budget)
                 assessed_fingerprint = before
 
             complete = False
@@ -398,7 +481,7 @@ def middleware(
                         if budget.owner != _owner():
                             _refuse("The decision-controlled stream belongs to a different turn")
                         if budget.halted or budget.remaining_seconds() <= 0 or (timeout is not None and timeout.expired()):
-                            _refuse("The decision-controlled stream stopped or exceeded its deadline")
+                            _refuse("The decision-controlled stream stopped or exceeded its deadline", budget)
 
                     async def bounded_updates() -> AsyncIterator[ChatResponseUpdate]:
                         finished = False
@@ -476,7 +559,7 @@ def middleware(
                 if not context.stream:
                     await assess_response(context.result)
                 if budget.halted or budget.remaining_seconds() <= 0 or request_timeout.expired():
-                    _refuse("This decision-controlled turn exceeded its deadline")
+                    _refuse("This decision-controlled turn exceeded its deadline", budget)
                 complete = True
             finally:
                 if not complete:
@@ -491,7 +574,7 @@ def middleware(
             complete = False
             try:
                 if budget.halted:
-                    _refuse("This turn has stopped; further tools are not permitted")
+                    _refuse("This turn has stopped; further tools are not permitted", budget)
                 if name not in allowed:
                     _refuse(f"{role} cannot execute {name}")
                 remaining = budget.remaining_seconds()
@@ -523,11 +606,11 @@ def middleware(
                         budget.facts_stale = True
                     if guardrails and decisions is not None:
                         if budget.owner != _owner() or budget.halted or budget.remaining_seconds() <= 0:
-                            _refuse("The tool result belongs to a stopped or different turn")
+                            _refuse("The tool result belongs to a stopped or different turn", budget)
                         record = evidence_record(role, name, context.result)
                         await decisions.screen_result(record)
                         if budget.owner != _owner() or budget.halted or budget.remaining_seconds() <= 0:
-                            _refuse("The screened result belongs to a stopped or different turn")
+                            _refuse("The screened result belongs to a stopped or different turn", budget)
                         if name not in DELEGATIONS:
                             append_evidence(budget.evidence, record)
                     complete = True

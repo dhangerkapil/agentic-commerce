@@ -1,24 +1,25 @@
 /**
- * The evidence a dispute or an audit would need for one sandbox booking, assembled from
- * what this page already received: the receipt, the itinerary, the mandate the traveller
- * approved and their approving message, every Decision-1 routing, ranking and action
- * check in the session, and every guardrail.
+ * A demonstration of what an audit record for one sandbox booking would need to capture,
+ * assembled from what this page already received: the receipt, the itinerary, the mandate
+ * the traveller approved and their approving message, the consent record the server wrote
+ * onto the booking, every Decision-1 decision in the session, and every guardrail.
  *
- * Nothing is inferred beyond pairing events the stream already relates — a check with the
- * tool it cleared, an approval with the turn that committed it — and anything that was
- * not received is left out rather than filled in. The `model` field is dropped from every
- * event, because older builds put a deployment name there; tool arguments are never
- * exported apart from the confirmation id, which the server redacts.
+ * Nothing is inferred. Each decision is copied with the verdict, threshold and step the
+ * server recorded on it; a check without a verdict is marked `not_observed` rather than
+ * given one. Anything that was not received is left out or named as missing. The `model`
+ * field is dropped from every event, because older builds put a deployment name there;
+ * tool arguments are never exported apart from the confirmation id, which the server
+ * redacts.
  */
 
 import type { ActivityEvent, Booking, Config, Itinerary, Message } from './types'
-import { groupTurns } from './turn'
+import { groupTurns, isCheckDecision } from './turn'
 
 /** What the server binds a confirmation to, as the mandate card states it. */
 export const BOUND_TO = ['You', 'This conversation', 'Exact total', 'This itinerary', 'Single use']
 
-/** What the server checks before it books, as the receipt states it. */
-export const SERVER_CHECKS = [
+/** What the server requires before it books any trip: policy, not a record of this one. */
+export const SERVER_POLICY = [
   'Single use',
   'Not expired',
   'Your account',
@@ -30,12 +31,10 @@ export const SERVER_CHECKS = [
   'Within the booking limit',
 ]
 
-export const EVIDENCE_HINT = 'What a dispute or audit would need: the mandate, the approval and every check.'
+export const EVIDENCE_HINT = 'A demonstration of what an audit record would need to capture.'
 
-const DISCLAIMER = 'Sandbox PoC. Assembled in the browser from the server\'s event stream; not signed. '
-  + 'In a pilot the server would sign and retain this record.'
-
-const PURPOSES = new Set(['routing', 'ranking', 'action_check'])
+const DISCLAIMER = 'Sandbox PoC demonstration export. Assembled in the browser from data this page received; '
+  + 'not signed and not a dispute record. A pilot would need a server-signed, retained record.'
 
 type Json = Record<string, unknown>
 
@@ -72,70 +71,76 @@ export function bookingEvidence(input: BookingEvidenceInput): Json {
   const approval = approvingMessage(messages, commit?.id, mandateAt)
   const id = confirmationId(mandateAt >= 0 ? messages[mandateAt].text : '', commit?.events ?? [])
   const results = new Map(messages.flatMap((m) => (m.result?.turn_id ? [[m.result.turn_id, m.result] as const] : [])))
+  const pending = mandateResult?.pending_confirmation ?? undefined
+  const record = booking.consent_record ?? null
 
-  return defined({
-    kind: 'sandbox-booking-evidence',
-    generated_at: new Date().toISOString(),
-    generated_by: 'browser — unsigned',
-    reference: booking.booking_reference,
-    total_usd: booking.total_usd,
-    itinerary: itinerary ? defined({
-      itinerary_id: itinerary.itinerary_id,
-      booking_reference: itinerary.booking_reference,
-      status: itinerary.status,
-      title: itinerary.title,
-      origin: itinerary.origin,
-      destination: itinerary.destination,
-      start_date: itinerary.start_date,
-      end_date: itinerary.end_date,
-      days: itinerary.days,
-      travellers: itinerary.travellers,
-      items: [...itinerary.flights, ...itinerary.hotels, ...itinerary.activities],
-      pricing: itinerary.pricing,
-    }) : undefined,
-    mandate: mandateTurn ? defined({
-      turn: number(mandateTurn.id),
-      turn_id: mandateTurn.id,
-      issued_at: issued?.ts,
-      ttl_s: config.confirmation_ttl_s,
-      ...id,
-      itinerary_id: requested?.itinerary_id ?? issued?.itinerary_id,
-      total_usd: mandateResult?.pending_confirmation?.total_usd ?? requested?.total_usd ?? issued?.total_usd,
-      item_count: requested?.item_count ?? held?.item_count,
-      items: held ? [...held.flights, ...held.hotels, ...held.activities].map((o) => ({
-        offer_id: o.offer_id,
-        kind: o.kind,
-        title: o.title,
-        price_usd: o.price_usd,
-      })) : undefined,
-      bound_to: [...BOUND_TO, 'Time-limited'],
-      approval: approval ? defined({
-        message: approval.text,
-        sent_at: iso(seenAt.get(approval.id)),
-        turn: commit ? number(commit.id) : undefined,
-        turn_id: commit?.id,
-        received_by_server_at: commit?.events.find((e) => e.name === 'turn_started')?.ts,
+  return {
+    ...defined({
+      kind: 'sandbox-booking-evidence',
+      generated_at: new Date().toISOString(),
+      generated_by: 'browser — unsigned demonstration export',
+      reference: booking.booking_reference,
+      total_usd: booking.total_usd,
+      placed_at: booking.placed_at,
+    }),
+    server_consent_record: record,
+    ...(record ? {} : { missing: ['server_consent_record'] }),
+    ...defined({
+      itinerary: itinerary ? defined({
+        itinerary_id: itinerary.itinerary_id,
+        booking_reference: itinerary.booking_reference,
+        status: itinerary.status,
+        title: itinerary.title,
+        origin: itinerary.origin,
+        destination: itinerary.destination,
+        start_date: itinerary.start_date,
+        end_date: itinerary.end_date,
+        days: itinerary.days,
+        travellers: itinerary.travellers,
+        items: [...itinerary.flights, ...itinerary.hotels, ...itinerary.activities],
+        pricing: itinerary.pricing,
       }) : undefined,
-    }) : undefined,
-    server_checks: {
-      enforced: SERVER_CHECKS,
-      note: 'A booking is only committed when every check passes; a replay is refused.',
-    },
-    decision1: decisions(turns),
-    guardrails: turns.flatMap((t, n) => t.events
-      .filter((e) => e.kind === 'guardrail')
-      .map((e) => defined({ turn: n + 1, ...received(e) }))),
-    trace: {
-      session_id: session,
-      turns: turns.map((t, n) => defined({
-        turn: n + 1,
-        turn_id: t.id,
-        trace_id: results.get(t.id)?.trace_id,
-        span_id: results.get(t.id)?.span_id,
-      })),
-    },
-    disclaimer: DISCLAIMER,
-  })
+      mandate: mandateTurn ? defined({
+        turn: number(mandateTurn.id),
+        turn_id: mandateTurn.id,
+        issued_at: issued?.ts,
+        expires_at: pending?.expires_at,
+        ttl_s: config.confirmation_ttl_s,
+        ...id,
+        itinerary_id: requested?.itinerary_id ?? issued?.itinerary_id,
+        total_usd: pending?.total_usd ?? requested?.total_usd ?? issued?.total_usd,
+        item_count: requested?.item_count ?? pending?.item_count ?? held?.item_count,
+        items: held ? [...held.flights, ...held.hotels, ...held.activities].map((o) => ({
+          offer_id: o.offer_id,
+          kind: o.kind,
+          title: o.title,
+          price_usd: o.price_usd,
+        })) : undefined,
+        approval: approval ? defined({
+          message: approval.text,
+          sent_at: iso(seenAt.get(approval.id)),
+          turn: commit ? number(commit.id) : undefined,
+          turn_id: commit?.id,
+          received_by_server_at: commit?.events.find((e) => e.name === 'turn_started')?.ts,
+        }) : undefined,
+      }) : undefined,
+      policy_not_evidence: SERVER_POLICY,
+      decision1: decisions(turns),
+      guardrails: turns.flatMap((t, n) => t.events
+        .filter((e) => e.kind === 'guardrail')
+        .map((e) => defined({ turn: n + 1, ...received(e) }))),
+      trace: {
+        session_id: session,
+        turns: turns.map((t, n) => defined({
+          turn: n + 1,
+          turn_id: t.id,
+          trace_id: results.get(t.id)?.trace_id,
+          span_id: results.get(t.id)?.span_id,
+        })),
+      },
+      disclaimer: DISCLAIMER,
+    }),
+  }
 }
 
 /** Saves `data` as a JSON file through the browser's own download. */
@@ -215,41 +220,25 @@ function confirmationId(reply: string, commitEvents: ActivityEvent[]): Json {
   }
 }
 
-/** Every routing, ranking and action-check decision in the session, as received. */
+/**
+ * Every Decision-1 decision in the session, with its verdict, threshold and step as the
+ * server recorded them. A check that arrived without a verdict is marked `not_observed`.
+ */
 function decisions(turns: Array<{ id: string; events: ActivityEvent[] }>): Json {
   const label = turns.flatMap((t) => t.events)
     .find((e) => e.name === 'decision_made' && /^Microsoft Decision-1$/.test(e.model ?? ''))?.model
-  const events = turns.flatMap((t, n) => {
-    const abstained = t.events.some((e) => isGuard(e, 'decision_abstained'))
-    return t.events.flatMap((e, i) => {
-      if (e.name !== 'decision_made' || !PURPOSES.has(e.decision_purpose ?? '')) return []
+  const events = turns.flatMap((t, n) => t.events
+    .filter((e) => e.name === 'decision_made')
+    .map((e) => {
       const row: Json = { turn: n + 1, ...received(e) }
       delete row.name
-      if (e.decision_purpose === 'routing') row.outcome = abstained ? 'abstained' : 'routed'
-      if (e.decision_purpose === 'action_check') Object.assign(row, actionOutcome(t.events, i))
-      return [defined(row)]
-    })
-  })
+      if (isCheckDecision(e) && typeof e.verdict !== 'string') row.verdict = 'not_observed'
+      return defined(row)
+    }))
   return defined({
     model: label,
-    note: 'Thresholds are applied by the server and are not part of its event stream; each outcome is what the server then did.',
+    note: 'Each verdict and threshold is as the server recorded it on the event. not_observed marks a '
+      + 'check that arrived without a verdict; none is inferred. Ranking carries fit scores, not a verdict.',
     events,
   })
-}
-
-/** What became of the step an action check was about: the tool that ran, or the refusal. */
-function actionOutcome(events: ActivityEvent[], at: number): Json {
-  let capability: string | undefined
-  for (let k = at - 1; k >= 0; k--) {
-    const x = events[k]
-    if (x.kind === 'stage' && x.name === 'tool_selection') { capability = x.capability; break }
-    if (x.kind === 'tool' || x.name === 'decision_made') break
-  }
-  for (let k = at + 1; k < events.length; k++) {
-    const x = events[k]
-    if (isGuard(x, 'decision_refused')) return defined({ step_capability: capability, outcome: 'refused' })
-    if (x.kind === 'tool') return defined({ step: x.name, step_status: x.status, outcome: 'approved' })
-    if (x.name === 'decision_made' || x.name === 'agent_delegated') break
-  }
-  return defined({ step_capability: capability })
 }

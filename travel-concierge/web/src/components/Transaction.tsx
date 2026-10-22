@@ -1,8 +1,8 @@
-import type { Booking, Itinerary, PendingConfirmation } from '../types'
+import type { Booking, ConsentRecord, Itinerary, PendingConfirmation } from '../types'
 import { Icon } from './Icon'
 import { useNow, useRevealOnMount } from '../hooks'
-import { dateRange, mmss, money } from '../format'
-import { BOUND_TO, EVIDENCE_HINT, SERVER_CHECKS } from '../evidence'
+import { dateRange, humanise, mmss, money } from '../format'
+import { BOUND_TO, EVIDENCE_HINT, SERVER_POLICY } from '../evidence'
 
 /*
  * The consent moment, and its receipt.
@@ -19,10 +19,24 @@ interface GateProps {
   /** The trip the confirmation was prepared for, when the turn returned it. */
   itinerary: Itinerary | null
   busy: boolean
-  /** When the confirmation lapses, counted in this browser; null when unknown. */
+  /** When the hold lapses on this browser's clock; null when the server sent no expiry. */
   expiresAt: number | null
   onConfirm: () => void
   onCancel: () => void
+  /** Asks for a fresh approval once this one has lapsed. */
+  onPrepareAgain: () => void
+}
+
+/**
+ * When a hold lapses on this browser's clock: the time the server said was left — its
+ * expiry less its own clock when it built the payload — counted from when the payload
+ * arrived here. A browser clock that disagrees with the server's therefore moves nothing.
+ */
+export function holdDeadline(p: PendingConfirmation, receivedAt: number): number | null {
+  const end = Date.parse(p.expires_at ?? '')
+  const now = Date.parse(p.server_now ?? '')
+  if (Number.isNaN(end) || Number.isNaN(now) || !receivedAt) return null
+  return receivedAt + Math.max(0, end - now)
 }
 
 function counts(it: Itinerary | null): string {
@@ -33,20 +47,18 @@ function counts(it: Itinerary | null): string {
   ].join(' · ')
 }
 
-/**
- * Time left on the confirmation, as an approximation.
- *
- * Counted from when this browser first saw the hold, which is a little after the server
- * created it — so it errs long, and says so. The server's own expiry is what decides.
- */
-function Expiry({ expiresAt }: { expiresAt: number | null }) {
+/** Whole seconds left on the hold, re-read every second; null when there is no expiry. */
+function useSecondsLeft(expiresAt: number | null): number | null {
   const now = useNow(expiresAt !== null)
-  if (expiresAt === null) return <>Time-limited</>
-  const left = Math.round((expiresAt - now) / 1000)
-  if (left <= 0) return <>Likely expired — ask to book again</>
+  return expiresAt === null ? null : Math.max(0, Math.ceil((expiresAt - now) / 1000))
+}
+
+function Expiry({ left }: { left: number | null }) {
+  if (left === null) return <>Time-limited</>
+  if (left <= 0) return <>Expired</>
   return (
-    <span title="Approximate: counted in this browser from when the approval appeared. The server's own expiry decides.">
-      Expires in ≈ <span className="num">{mmss(left)}</span>
+    <span title="Counted from the server's own expiry, from when this page received it. The server's expiry decides.">
+      Expires in <span className="num">{mmss(left)}</span>
     </span>
   )
 }
@@ -64,8 +76,10 @@ function RailNote() {
 }
 
 /** The booking mandate, in full, leading the trip column. */
-export function ConfirmationGate({ pending, itinerary, busy, expiresAt, onConfirm, onCancel }: GateProps) {
+export function ConfirmationGate({ pending, itinerary, busy, expiresAt, onConfirm, onCancel, onPrepareAgain }: GateProps) {
   const self = useRevealOnMount<HTMLElement>()
+  const left = useSecondsLeft(expiresAt)
+  const expired = left === 0
   return (
     <section className="mandate" aria-labelledby="mandate-title" ref={self}>
       <div className="mandate-head">
@@ -100,14 +114,23 @@ export function ConfirmationGate({ pending, itinerary, busy, expiresAt, onConfir
           {BOUND_TO.map((b) => (
             <li key={b}><Icon name="check" size={12} strokeWidth={2.4} /> {b}</li>
           ))}
-          <li className="is-clock"><Icon name="clock" size={12} /> <Expiry expiresAt={expiresAt} /></li>
+          <li className="is-clock"><Icon name="clock" size={12} /> <Expiry left={left} /></li>
         </ul>
       </div>
 
+      {expired && (
+        <p className="mandate-expired" role="status"><Icon name="clock" size={14} /> This approval expired</p>
+      )}
+
       <div className="mandate-actions">
-        <button type="button" className="btn btn-primary btn-lg" disabled={busy} onClick={onConfirm}>
+        <button type="button" className="btn btn-primary btn-lg" disabled={busy || expired} onClick={onConfirm}>
           <Icon name="shieldCheck" size={17} /> Approve booking
         </button>
+        {expired && (
+          <button type="button" className="btn btn-lg" disabled={busy} onClick={onPrepareAgain}>
+            Prepare again
+          </button>
+        )}
         <button type="button" className="btn btn-ghost btn-lg" disabled={busy} onClick={onCancel}>
           Not now
         </button>
@@ -119,7 +142,9 @@ export function ConfirmationGate({ pending, itinerary, busy, expiresAt, onConfir
 }
 
 /** The same mandate, compact, above the composer where the conversation is being read. */
-export function MandateBanner({ pending, itinerary, busy, expiresAt, onConfirm, onCancel }: GateProps) {
+export function MandateBanner({ pending, itinerary, busy, expiresAt, onConfirm, onCancel, onPrepareAgain }: GateProps) {
+  const left = useSecondsLeft(expiresAt)
+  const expired = left === 0
   return (
     <div className="mandate-bar" role="group" aria-labelledby="mandate-bar-title">
       <p className="sr-only" role="alert">
@@ -132,13 +157,18 @@ export function MandateBanner({ pending, itinerary, busy, expiresAt, onConfirm, 
           <strong>Approve booking</strong> · <span className="num">{money(pending.total_usd, true)}</span>
         </p>
         <p className="mandate-bar-sub">
-          {counts(itinerary)} · single use · <Expiry expiresAt={expiresAt} />
+          {counts(itinerary)} · single use · {expired ? <strong>This approval expired</strong> : <Expiry left={left} />}
         </p>
       </div>
       <div className="mandate-bar-actions">
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={onConfirm}>
+        <button type="button" className="btn btn-primary" disabled={busy || expired} onClick={onConfirm}>
           Approve
         </button>
+        {expired && (
+          <button type="button" className="btn" disabled={busy} onClick={onPrepareAgain}>
+            Prepare again
+          </button>
+        )}
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={onCancel}>
           Not now
         </button>
@@ -148,8 +178,9 @@ export function MandateBanner({ pending, itinerary, busy, expiresAt, onConfirm, 
 }
 
 /**
- * The receipt, leading the trip column while the booking is fresh. `onEvidence` saves the
- * record behind it — the mandate, the approval and every check — as a file.
+ * The receipt, leading the trip column while the booking is fresh. What it lists as checked
+ * is the record the server wrote onto this booking, and only that; `onEvidence` saves it
+ * with the rest of what this page received as a file.
  */
 export function BookingConfirmed({
   booking, itinerary, onEvidence,
@@ -159,6 +190,7 @@ export function BookingConfirmed({
   onEvidence?: () => void
 }) {
   const self = useRevealOnMount<HTMLElement>()
+  const record = booking.consent_record && typeof booking.consent_record === 'object' ? booking.consent_record : null
   return (
     <section className="receipt" aria-labelledby="receipt-title" ref={self}>
       <div className="receipt-head">
@@ -190,14 +222,22 @@ export function BookingConfirmed({
         </ul>
       )}
 
-      <p className="receipt-checks-title">Checks the server enforced before booking it</p>
-      <ul className="receipt-checks">
-        {SERVER_CHECKS.map((c, i) => (
-          <li key={c} style={{ animationDelay: `${i * 45}ms` }}>
-            <Icon name="checkCircle" size={14} /> {c}
-          </li>
-        ))}
-      </ul>
+      {booking.reconciled && (
+        <p className="receipt-reconciled">
+          <Icon name="info" size={13} /> Confirmed from the stored record after a later step stopped.
+        </p>
+      )}
+
+      {record
+        ? <Consent record={record} title="Recorded by the server with this booking" />
+        : <p className="receipt-missing">No server consent record for this booking (placed by an earlier build)</p>}
+
+      <details className="receipt-policy">
+        <summary>What the server requires before booking any trip</summary>
+        <ul>
+          {SERVER_POLICY.map((c) => <li key={c}>{c}</li>)}
+        </ul>
+      </details>
 
       <p className="receipt-note">Confirming again is refused rather than charged twice.</p>
       {onEvidence && (
@@ -210,6 +250,41 @@ export function BookingConfirmed({
       <RailNote />
     </section>
   )
+}
+
+/** Each check as the server recorded it. A value the hold never bound is shown as such, never as passed. */
+function Consent({ record, title }: { record: ConsentRecord; title: string }) {
+  const checks = Array.isArray(record.checks) ? record.checks : []
+  return (
+    <>
+      <p className="receipt-checks-title">{title}</p>
+      <ul className="receipt-checks">
+        {checks.map((c, i) => {
+          const passed = c.result === 'passed'
+          return (
+            <li key={`${c.check}-${i}`} className={passed ? 'is-passed' : 'is-unbound'} style={{ animationDelay: `${i * 45}ms` }}>
+              <Icon name={passed ? 'checkCircle' : 'info'} size={14} />
+              <span>{c.label || humanise(String(c.check ?? ''))}</span>
+              {passed
+                ? <span className="sr-only">: passed</span>
+                : <span className="receipt-check-result">{c.result === 'not_bound' ? 'not bound' : humanise(String(c.result ?? 'unknown'))}</span>}
+            </li>
+          )
+        })}
+      </ul>
+      <dl className="receipt-approval">
+        <div><dt>Approved</dt><dd>{when(record.approved_at)}</dd></div>
+        <div><dt>In your words</dt><dd>{record.approval_text ? `“${record.approval_text}”` : '—'}</dd></div>
+      </dl>
+    </>
+  )
+}
+
+function when(ts: string | null | undefined): string {
+  const d = ts ? new Date(ts) : null
+  return d && !Number.isNaN(d.getTime())
+    ? d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : 'Not recorded'
 }
 
 /** The receipt, compact, above the composer. */

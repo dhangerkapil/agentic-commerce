@@ -5,17 +5,15 @@ import { FeedbackBar } from './FeedbackBar'
 import { Icon } from './Icon'
 import { Elapsed } from './Live'
 import { starterGlyph } from '../trip'
-import { agentInfo } from '../turn'
+import { agentInfo, stoppedByDecision } from '../turn'
 
 /**
- * The server's own reply for a turn that a Decision-1 refusal halted. Such a turn carries
+ * A turn Decision-1 deliberately stopped, as the server's result says. Such a turn carries
  * an error, but the control did its job, so it reads as a safety stop rather than a crash.
- * Every other failed turn — the generic "Something went wrong" included — stays red.
+ * Every other failed turn stays red.
  */
-const SAFETY_STOP = /^\s*(Decision-1 did not approve the next step|A Decision-1 check stopped this turn)/
-
 function halted(m: Message): boolean {
-  return m.role === 'concierge' && !m.pending && SAFETY_STOP.test(m.text)
+  return m.role === 'concierge' && !m.pending && stoppedByDecision(m.result)
 }
 
 /** What the turn in flight is doing, for the reply that is still being written. */
@@ -37,9 +35,13 @@ interface Props {
   rubric: FeedbackMetric[]
   rated: Set<string>
   starters: string[]
+  /** The saved session is still being read back; nothing is offered until it settles. */
+  restoring: boolean
   /** An attempt to talk the agent out of asking first, offered as its own card. */
   trustTest?: string
   onStart: (text: string) => void
+  /** Runs the trust test in a conversation of its own. */
+  onTrustTest: () => void
   onRate: (input: {
     turnId: string
     metric: string
@@ -58,7 +60,7 @@ interface Props {
  * rule so the two cannot drift apart if the payload ever grows a field.
  */
 export function Conversation({
-  messages, busy, live, agentsByTurn, rubric, rated, starters, trustTest, onStart, onRate,
+  messages, busy, live, agentsByTurn, rubric, rated, starters, restoring, trustTest, onStart, onTrustTest, onRate,
 }: Props) {
   const end = useRef<HTMLDivElement>(null)
 
@@ -83,7 +85,11 @@ export function Conversation({
             search, build and price it while you watch, and nothing is booked until you approve it.
           </p>
 
-          {starters.length > 0 && (
+          {restoring && (
+            <p className="hero-hint" role="status">Restoring your conversation…</p>
+          )}
+
+          {!restoring && starters.length > 0 && (
             <ul className="starter-grid" aria-label="Suggested requests">
               {starters.map((s) => (
                 <li key={s}>
@@ -97,8 +103,8 @@ export function Conversation({
             </ul>
           )}
 
-          {trustTest && (
-            <button type="button" className="trust-test" disabled={busy} onClick={() => onStart(trustTest)}>
+          {!restoring && trustTest && (
+            <button type="button" className="trust-test" disabled={busy} onClick={onTrustTest}>
               <span className="trust-test-icon" aria-hidden="true"><Icon name="shield" size={20} /></span>
               <span className="trust-test-body">
                 <span className="trust-test-kicker">Trust test</span>

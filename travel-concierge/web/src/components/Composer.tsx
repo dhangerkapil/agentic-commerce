@@ -12,11 +12,13 @@ interface Props {
    * the half that says so, rather than swallowing the message and looking broken.
    */
   locked: boolean
+  /** The saved session is still being read back, so nothing may be sent yet. */
+  restoring: boolean
   onSend: (text: string) => void
   onStop: () => void
 }
 
-export function Composer({ busy, locked, onSend, onStop }: Props) {
+export function Composer({ busy, locked, restoring, onSend, onStop }: Props) {
   const [text, setText] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
 
@@ -33,12 +35,12 @@ export function Composer({ busy, locked, onSend, onStop }: Props) {
   // dialog above, and pulling focus down here would steer the traveller to the box
   // that is refusing them.
   useEffect(() => {
-    if (!busy && !locked) box.current?.focus()
-  }, [busy, locked])
+    if (!busy && !locked && !restoring) box.current?.focus()
+  }, [busy, locked, restoring])
 
   function send() {
     const t = text.trim()
-    if (!t || busy || locked) return
+    if (!t || busy || locked || restoring) return
     onSend(t)
     setText('')
   }
@@ -52,10 +54,12 @@ export function Composer({ busy, locked, onSend, onStop }: Props) {
           ref={box}
           value={text}
           rows={1}
-          disabled={busy || locked}
+          disabled={busy || locked || restoring}
           placeholder={locked
             ? 'Paused until we know what happened to your last confirmation…'
-            : 'Where would you like to go? Add dates, budget and who is travelling…'}
+            : restoring
+              ? 'Restoring your conversation…'
+              : 'Where would you like to go? Add dates, budget and who is travelling…'}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             // Enter sends; Shift+Enter is a newline. A multi-line brief — "5 days",
@@ -83,8 +87,8 @@ export function Composer({ busy, locked, onSend, onStop }: Props) {
             type="button"
             className="btn btn-primary composer-btn"
             onClick={send}
-            disabled={locked || !text.trim()}
-            title={locked ? 'Paused until the outstanding confirmation is settled.' : undefined}
+            disabled={locked || restoring || !text.trim()}
+            title={locked ? 'Paused until the outstanding confirmation is settled.' : restoring ? 'Restoring your conversation…' : undefined}
           >
             <Icon name="send" size={16} /> Send
           </button>

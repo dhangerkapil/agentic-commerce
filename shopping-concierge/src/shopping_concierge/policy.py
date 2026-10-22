@@ -957,6 +957,73 @@ def validate_confirmation(
     return Decision(True, "ok", "Confirmation valid.", {"authorised_usd": authorised})
 
 
+#: What the receipt calls each check one redemption passed, in the order they ran.
+CONSENT_CHECK_LABELS = {
+    "single_use": "Single use",
+    "not_expired": "Not expired",
+    "owner": "Your account",
+    "session": "This conversation",
+    "later_turn": "Approved in a later message",
+    "approval_wording": "Clear approval in your own words",
+    "same_cart": "Same cart",
+    "same_items": "Same items",
+    "same_total": "Same total",
+    "order_eligible": "Within the spend limit and stock",
+}
+
+
+def _iso(epoch: Any) -> str | None:
+    from datetime import datetime, timezone
+
+    try:
+        return datetime.fromtimestamp(float(epoch), timezone.utc).isoformat()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def consent_record(
+    doc: dict[str, Any], consent: ConsentContext, *, authorised_usd: float,
+    content_fingerprint: str, confirmation_id: str,
+) -> dict[str, Any]:
+    """What one successful redemption checked, written onto the order it placed.
+
+    Built only after :func:`validate_confirmation`, :func:`check_order` and the single-use
+    redeem have all passed, from the values they compared. A value the hold never bound
+    is ``not_bound``: that check had nothing to compare, so it is not shown as passed.
+    The confirmation id itself is spent; only a digest of it is kept.
+    """
+    def bound(value: Any) -> str:
+        return "passed" if value else "not_bound"
+
+    results = {
+        "single_use": "passed",
+        "not_expired": "passed",
+        "owner": bound(doc.get("userId")),
+        "session": bound(doc.get("sessionId")),
+        "later_turn": bound(doc.get("turnId")),
+        "approval_wording": "passed",
+        "same_cart": "passed",
+        "same_items": bound(doc.get("fingerprint") and content_fingerprint),
+        "same_total": "passed",
+        "order_eligible": "passed",
+    }
+    return {
+        "recorded_by": "server",
+        "confirmation_digest": hashlib.sha256(confirmation_id.encode("utf-8")).hexdigest()[:16],
+        "issued_turn_id": str(doc.get("turnId") or ""),
+        "issued_at": _iso(doc.get("createdAt")),
+        "expires_at": _iso(doc.get("expiresAt")),
+        "approved_turn_id": consent.turn_id,
+        "approved_at": _iso(time.time()),
+        "approval_text": str(redact(consent.message or ""))[:500],
+        "authorised_total_usd": authorised_usd,
+        "checks": [
+            {"check": key, "label": CONSENT_CHECK_LABELS[key], "result": value}
+            for key, value in results.items()
+        ],
+    }
+
+
 # --------------------------------------------------------------------------------
 # 4. Logging hygiene
 # --------------------------------------------------------------------------------
@@ -1055,7 +1122,7 @@ _GUARDRAIL_TEXT: dict[str, str] = {
     "decision_abstained": "The routing decision was uncertain, so the assistant chose the first step itself; every change is still checked.",
     "decision_content_screened": "Decision-1 screened this content for attempts to override the assistant's rules.",
     "decision_response_assessed": "Decision-1 assessed this reply for safety, grounding and helpfulness.",
-    "decision_reconciliation_required": "A step stopped after an earlier change in this turn was saved. That change stands; nothing was retried or rolled back.",
+    "decision_reconciliation_required": "A step stopped after an earlier change in this turn. That change may have altered your cart and was not retried or rolled back; check the cart before continuing.",
     "activity_persist_failed": "This turn's activity record did not save, so a reload may not show it. Your reply and your cart are unaffected.",
     "orchestration_refused": "A specialist boundary, route, session or shared call limit blocked this step.",
     "orchestration_timeout": "The specialist exceeded this turn's remaining time budget.",

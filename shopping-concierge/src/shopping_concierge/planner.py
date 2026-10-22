@@ -46,6 +46,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import activity, conversation, offercache, policy, store, telemetry, turns
+from . import outcome as outcomes
 from .config import settings
 # Imported for the document-id contract alone: a reversal has to address the exact
 # order ``confirm_checkout`` wrote, and that id is a function of the cart.
@@ -102,6 +103,10 @@ class TurnResult:
     cost_usd_estimated: float = 0.0
     guardrails: list[dict[str, Any]] = field(default_factory=list)
     error: str = ""
+    #: ``{"cause": "decision_refused"}`` only for the deliberate Decision-1 stop.
+    stop: dict[str, Any] | None = None
+    #: The store-reconciled commerce outcome of a failed or stopped turn.
+    outcome: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -134,6 +139,8 @@ class TurnResult:
             },
             "guardrails": self.guardrails,
             "error": self.error,
+            "stop": self.stop,
+            "outcome": self.outcome,
             "simulated": True,
         }
 
@@ -340,6 +347,7 @@ class Concierge:
 
             telemetry.business_event("turn_started", mode=self.mode, chars=len(text))
 
+            failure: Exception | None = None
             try:
                 if self.mode == "live":
                     result.reply = await self._live_turn(text, ctx)
@@ -347,21 +355,21 @@ class Concierge:
                     result.reply = await self._offline_turn(text)
             except Exception as exc:  # noqa: BLE001 — a turn must always return
                 logger.exception("turn failed")
+                from .orchestration import halt_cause_of
+
+                failure = exc
+                cause = halt_cause_of(exc)
                 telemetry.guardrail_event(
                     "turn_exception", action="contained",
                     detail=f"{type(exc).__name__}: {exc}",
+                    **({"cause": cause} if cause else {}),
                 )
                 result.error = f"{type(exc).__name__}"
-                from .orchestration import stopped_turn_reply
-
-                result.reply = stopped_turn_reply() or (
-                    "Something went wrong while I was working on that. The details are "
-                    "in the trace for this turn. Try rephrasing, or ask me to pick up "
-                    "where we left off."
-                )
 
             with telemetry.stage("response"):
                 await self._enforce_turn_boundary(result)
+                if failure is not None:
+                    await self._settle_failed_turn(result, failure)
                 await self._attach_state(result)
 
         result.duration_ms = (time.perf_counter() - started) * 1000
@@ -515,6 +523,31 @@ class Concierge:
             return await planner.respond(text)
 
     # -- shared -----------------------------------------------------------------
+
+    async def _settle_failed_turn(self, result: TurnResult, failure: Exception) -> None:
+        """Reply to a failed or stopped turn from the store's account of what it committed.
+
+        Runs after the same-turn boundary, so a reversal it made is what the store reports.
+        The Decision-1 stop reply is used only when the exception chain carries that
+        recorded cause; any other failure keeps the generic reply and its own detail.
+        """
+        from .orchestration import DECISION_STOP, failed_turn_reply, halt_cause_of, stopped_turn_reply
+
+        cause = halt_cause_of(failure)
+        ctx = telemetry.current_context()
+        result.outcome, row = await outcomes.reconcile(
+            session_id=result.session_id, user_id=ctx.user_id, turn_id=result.turn_id,
+            interrupted=isinstance(failure, TimeoutError) or cause in ("timeout", "cancelled"),
+            steps_observable=self.mode == "live" and settings().decision_enabled,
+        )
+        if result.error.startswith("same_turn_confirmation"):
+            return
+        if row is not None and result.outcome.get("attempted"):
+            result.order = outcomes.public_order(row, reconciled=True)
+        reply = stopped_turn_reply(result.outcome) if cause == DECISION_STOP else None
+        if reply is not None:
+            result.stop = {"cause": cause}
+        result.reply = reply or failed_turn_reply(result.outcome)
 
     async def _enforce_turn_boundary(self, result: TurnResult) -> None:
         """Void an order whose confirmation was minted in the same turn.
@@ -712,6 +745,9 @@ class Concierge:
                     "order_total_usd": record.get("order_total_usd"),
                     "item_count": record.get("item_count"),
                     "line_count": record.get("line_count"),
+                    "issued_at": outcomes.iso(record.get("issued_at")),
+                    "expires_at": outcomes.iso(record.get("expires_at")),
+                    "server_now": outcomes.now_iso(),
                 }
             if name == "order_placed":
                 reference = str(record.get("order_reference") or "")
@@ -721,12 +757,19 @@ class Concierge:
                     # store; drawing the confirmation card anyway would make the surface
                     # the only place in the system still claiming the sale happened.
                     continue
+                if result.order is not None and result.order.get("reconciled"):
+                    continue
                 result.order = {
                     "confirmed": True,
                     "order_reference": record.get("order_reference"),
                     "order_total_usd": record.get("order_total_usd"),
                     "line_count": record.get("line_count"),
                 }
+                # The receipt's evidence is the record written with the order, not the event.
+                stored = await outcomes.durable_order(str(record.get("cart_id") or ""))
+                if stored is not None and str(stored.get("orderReference") or "") == reference:
+                    result.order["placed_at"] = stored.get("placedAt")
+                    result.order["consent_record"] = outcomes.public_consent_record(stored.get("consentRecord"))
 
     def _attach_metrics(self, result: TurnResult) -> None:
         for record in telemetry.turn_events(result.turn_id, kinds=("model",)):

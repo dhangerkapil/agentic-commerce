@@ -493,25 +493,23 @@ async def request_booking(itinerary_id: str) -> dict[str, Any]:
     confirmation_id = policy.new_confirmation_id()
     summary = _summarise(doc)
     asking = _consent()
-    await store.upsert(
-        "confirmations",
-        policy.confirmation_document(
-            confirmation_id=confirmation_id,
-            user_id=asking.user_id,
-            session_id=asking.session_id,
-            turn_id=asking.turn_id,
-            itinerary_id=itinerary_id,
-            total_usd=priced["booked_total_usd"],
-            content_fingerprint=_shape(doc),
-            summary={
-                "destination": summary["destination"],
-                "start_date": summary["start_date"],
-                "end_date": summary["end_date"],
-                "travellers": summary["travellers"],
-                "item_count": summary["item_count"],
-            },
-        ),
+    hold = policy.confirmation_document(
+        confirmation_id=confirmation_id,
+        user_id=asking.user_id,
+        session_id=asking.session_id,
+        turn_id=asking.turn_id,
+        itinerary_id=itinerary_id,
+        total_usd=priced["booked_total_usd"],
+        content_fingerprint=_shape(doc),
+        summary={
+            "destination": summary["destination"],
+            "start_date": summary["start_date"],
+            "end_date": summary["end_date"],
+            "travellers": summary["travellers"],
+            "item_count": summary["item_count"],
+        },
     )
+    await store.upsert("confirmations", hold)
 
     from ..config import settings
     telemetry.business_event(
@@ -519,6 +517,8 @@ async def request_booking(itinerary_id: str) -> dict[str, Any]:
         itinerary_id=itinerary_id,
         total_usd=priced["booked_total_usd"],
         item_count=summary["item_count"],
+        issued_at=hold["createdAt"],
+        expires_at=hold["expiresAt"],
     )
     telemetry.guardrail_event(
         "confirmation_required", action="issued", detail="single-use token",
@@ -580,12 +580,14 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
         if resumed is not None:
             return resumed
 
+    consent = _consent()
+    fingerprint = _shape(doc)
     decision = policy.validate_confirmation(
         confirmation,
         itinerary_id=itinerary_id,
         total_usd=total,
-        consent=_consent(),
-        content_fingerprint=_shape(doc),
+        consent=consent,
+        content_fingerprint=fingerprint,
     )
     if not decision.allowed:
         telemetry.guardrail_event(
@@ -661,6 +663,12 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
         "travellers": doc.get("travellers", 1),
         "createdAt": now,
         "sessionId": telemetry.current_context().session_id,
+        # What this redemption checked, written in the same insert as the booking, so the
+        # receipt shows this booking's evidence rather than a description of the policy.
+        "consentRecord": policy.consent_record(
+            confirmation, consent, authorised_usd=decision.extra.get("authorised_usd", total),
+            content_fingerprint=fingerprint, confirmation_id=str(confirmation_id),
+        ),
         "simulated": True,
     }
     # Insert-if-absent, not upsert. Two redemptions that both got past the token check —
