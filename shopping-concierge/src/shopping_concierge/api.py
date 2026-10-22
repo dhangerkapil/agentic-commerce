@@ -77,6 +77,14 @@ STREAM_GRACE_S = 30.0
 STREAM_CEILING_S = 225.0
 #: How long a cancelled turn gets to unwind before its outcome is read from the store.
 STREAM_CANCEL_WAIT_S = 5.0
+#: The Azure Container Apps ingress closes a request this long after it arrived. Every
+#: frame, the last one included, has to be written before then.
+STREAM_INGRESS_S = 240.0
+#: Kept back from the ingress limit for writing the final frame.
+STREAM_FRAME_MARGIN_S = 5.0
+#: The longest a stopped stream waits on the store for its outcome; less when the ingress
+#: limit is nearer. Running out answers ``unknown``, never "not committed".
+STREAM_RECONCILE_S = 10.0
 
 
 def stream_timeout_s() -> float:
@@ -606,10 +614,25 @@ def create_app() -> FastAPI:
         is the part of an agentic system worth watching, and because streaming
         half-formed reasoning is exactly what the brief rules out.
         """
+        received = time.monotonic()
         concierge: planner.Concierge = app.state.concierge
         session_id = body.session_id or uuid.uuid4().hex[:16]
         user_id = _user_of(request)
         turn_id = uuid.uuid4().hex[:12]
+        # Everything below, the outcome read and the last frame included, ends before this.
+        hard_end = received + STREAM_INGRESS_S - STREAM_FRAME_MARGIN_S
+
+        async def stopped_outcome(*, in_flight: bool) -> dict[str, Any]:
+            # A stopped or failed stream says nothing about what was committed: read the
+            # store, within the time left. Too slow or unreadable is ``unknown``.
+            store.set_current_user(user_id)
+            outcome, _ = await outcomes.reconcile_within(
+                min(STREAM_RECONCILE_S, hard_end - time.monotonic()),
+                session_id=session_id, user_id=user_id, turn_id=turn_id, interrupted=True,
+                steps_observable=concierge.mode == "live" and settings().decision_enabled,
+                in_flight=in_flight,
+            )
+            return outcome
 
         async def events() -> AsyncIterator[str]:
             yield _sse("accepted", {"session_id": session_id, "turn_id": turn_id})
@@ -622,18 +645,17 @@ def create_app() -> FastAPI:
                     )
                 )
                 seen = 0
-                deadline = time.monotonic() + stream_timeout_s()
+                # Measured from arrival, so time spent waiting for the session lock counts.
+                deadline = min(
+                    time.monotonic() + stream_timeout_s(),
+                    hard_end - STREAM_CANCEL_WAIT_S - STREAM_RECONCILE_S,
+                )
 
                 while not task.done():
                     if time.monotonic() > deadline:
                         task.cancel()
                         await asyncio.wait({task}, timeout=STREAM_CANCEL_WAIT_S)
-                        # A timeout says nothing about what was committed: read the store.
-                        store.set_current_user(user_id)
-                        outcome, _ = await outcomes.reconcile(
-                            session_id=session_id, user_id=user_id, turn_id=turn_id, interrupted=True,
-                            steps_observable=concierge.mode == "live" and settings().decision_enabled,
-                        )
+                        outcome = await stopped_outcome(in_flight=not task.done())
                         yield _sse("error", {"error": "timeout", "turn_id": turn_id, "outcome": outcome})
                         return
                     records = telemetry.turn_events(turn_id, owner=user_id)
@@ -657,7 +679,8 @@ def create_app() -> FastAPI:
                     return
                 except Exception as exc:  # noqa: BLE001 — the socket must close cleanly
                     logger.exception("streamed turn failed")
-                    yield _sse("error", {"error": type(exc).__name__, "turn_id": turn_id})
+                    outcome = await stopped_outcome(in_flight=False)
+                    yield _sse("error", {"error": type(exc).__name__, "turn_id": turn_id, "outcome": outcome})
                     return
 
                 yield _sse("done", result.to_dict())

@@ -629,7 +629,8 @@ async def test_a_decision_stop_reply_states_the_store_outcome(app, case, state):
 
 
 @pytest.mark.parametrize("case", [
-    "decision_stop", "unrelated_after_refusal", "partial_commit", "interrupted_commit", "plain_failure",
+    "decision_stop", "unrelated_after_refusal", "partial_commit", "interrupted_commit", "ambiguous_commit",
+    "plain_failure",
 ])
 async def test_a_failed_turn_reply_comes_from_the_store(app, monkeypatch, case):
     concierge = app.planner.Concierge()
@@ -652,6 +653,10 @@ async def test_a_failed_turn_reply_comes_from_the_store(app, monkeypatch, case):
             # The commit wrote its document, then a later write in the same call failed.
             with contextlib.suppress(RuntimeError), app.telemetry.tool_call(c.commit, {}):
                 raise RuntimeError("a write after the commit failed")
+        if case == "ambiguous_commit":
+            # The commit's own call failed unexpectedly and no document is visible yet.
+            with app.telemetry.tool_call(c.commit, {}) as result:
+                result.update(status="error", error_code="internal_error")
         if case in ("unrelated_after_refusal", "plain_failure"):
             raise RuntimeError("synthetic unrelated failure")
         raise app.orchestration.OrchestrationRefused("This turn has stopped", cause="decision_refused")
@@ -659,24 +664,136 @@ async def test_a_failed_turn_reply_comes_from_the_store(app, monkeypatch, case):
     monkeypatch.setattr(concierge, "_offline_turn", failing)
     result = await concierge.turn("Go ahead", session_id="decision-test-session", user_id="synthetic-user", turn_id="failed-turn")
     (exception,) = [r for r in app.telemetry.turn_events("failed-turn") if r.get("name") == "turn_exception"]
-    correlated = case in ("decision_stop", "partial_commit", "interrupted_commit")
+    correlated = case in ("decision_stop", "partial_commit", "interrupted_commit", "ambiguous_commit")
     assert (exception.get("cause") == "decision_refused") is correlated
     assert result.stop == ({"cause": "decision_refused"} if correlated else None)
     assert result.reply.startswith(
         "Decision-1 did not approve the next step" if correlated else "Something went wrong"
     )
-    state = {"partial_commit": "committed", "interrupted_commit": "unknown"}.get(case, "not_committed")
+    state = {"partial_commit": "committed", "interrupted_commit": "unknown", "ambiguous_commit": "unknown"}.get(
+        case, "not_committed",
+    )
     assert result.outcome["state"] == state
-    assert result.outcome["attempted"] is (case in ("partial_commit", "interrupted_commit"))
+    assert result.outcome["attempted"] is (case in ("partial_commit", "interrupted_commit", "ambiguous_commit"))
     assert (c.nothing in result.reply) is (case == "decision_stop")
     if case == "partial_commit":
         stored = getattr(result, c.result_field)
         assert stored["reconciled"] is True and stored[f"{c.noun}_reference"] == c.reference
         assert c.reference in result.reply and "don't confirm again" in result.reply
-    if case == "interrupted_commit":
+    if case in ("interrupted_commit", "ambiguous_commit"):
         assert "could not confirm whether" in result.reply and "don't confirm again" in result.reply
+        assert getattr(result, c.result_field) is None
     if case in ("unrelated_after_refusal", "plain_failure"):
         assert "confirm again" not in result.reply
+
+
+#: How each kind of confirmation result settles, with no order or booking visible.
+SETTLING = {
+    "nothing_started": ([], False, True, "not_committed"),
+    "succeeded": ([("tool", "ok", None)], True, True, "not_committed"),
+    "refused_hold_intact": ([("tool", "error", "same_turn_confirmation")], True, True, "not_committed"),
+    "refused_ineligible": ([("tool", "error", "over_limit")], True, True, "not_committed"),
+    "fault_before_running": ([("tool", "error", "tool_unavailable")], True, True, "not_committed"),
+    "unexpected_error": ([("tool", "error", "internal_error")], True, False, "unknown"),
+    "exception_without_code": ([("raise", None, None)], True, False, "unknown"),
+    "hold_already_gone": ([("tool", "error", "unknown_confirmation")], True, False, "unknown"),
+    "hold_already_used": ([("tool", "error", "already_used")], True, False, "unknown"),
+    "approved_without_result": ([("approved", None, None)], True, False, "unknown"),
+    "two_approved_one_result": ([("approved", None, None), ("approved", None, None), ("tool", "ok", None)],
+                                True, False, "unknown"),
+}
+
+
+@pytest.mark.parametrize("case", list(SETTLING))
+async def test_only_a_result_that_says_what_it_wrote_settles_a_confirmation(app, case):
+    c = commerce(app)
+    await put_draft(app, c)
+    steps, started, settled, state = SETTLING[case]
+    for kind, status, code in steps:
+        if kind == "approved":
+            app.telemetry.business_event(
+                "decision_made", decision_purpose="action_check", step=c.commit,
+                verdict="approved", noul=0.99, threshold=0.5,
+            )
+        elif kind == "raise":
+            with contextlib.suppress(TimeoutError), app.telemetry.tool_call(c.commit, {}):
+                raise TimeoutError("the write was submitted and no answer came back")
+        else:
+            with app.telemetry.tool_call(c.commit, {}) as result:
+                result["status"] = status
+                if code:
+                    result["error_code"] = code
+    assert app.outcome.commitment_steps(owner="synthetic-user") == (started, settled)
+    outcome, row = await app.outcome.reconcile(session_id="decision-test-session", user_id="synthetic-user")
+    assert (outcome["state"], outcome["attempted"], row) == (state, started, None)
+    # A turn still running can always write, whatever its records say so far.
+    running, _ = await app.outcome.reconcile(
+        session_id="decision-test-session", user_id="synthetic-user", in_flight=True,
+    )
+    assert running["state"] == "unknown"
+    # Whatever the records say, a visible order or booking is committed, and nothing is retried.
+    await put_committed(app, c)
+    seen, row = await app.outcome.reconcile(session_id="decision-test-session", user_id="synthetic-user")
+    assert seen["state"] == "committed" and seen["reference"] == c.reference and row is not None
+
+
+async def test_reconciliation_answers_unknown_in_time_when_the_store_hangs(app, monkeypatch):
+    c = commerce(app)
+    await put_draft(app, c)
+
+    async def hang(*args, **kwargs):
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(app.store, "read", hang)
+    started = time.monotonic()
+    late, row = await app.outcome.reconcile_within(
+        0.2, session_id="decision-test-session", user_id="synthetic-user", turn_id="decision-test-turn",
+    )
+    assert time.monotonic() - started < 2
+    assert (late["state"], row) == ("unknown", None) and "did not answer in time" in late["note"]
+    spent, _ = await app.outcome.reconcile_within(0, session_id="decision-test-session", user_id="synthetic-user")
+    assert spent["state"] == "unknown" and "No time was left" in spent["note"]
+
+
+@pytest.mark.parametrize("case", ["turn_hangs", "turn_fails"])
+def test_a_stopped_stream_answers_unknown_before_the_ingress_limit_when_the_store_hangs(app, monkeypatch, case):
+    from fastapi.testclient import TestClient
+    api = importlib.import_module(f"{app.prefix}_concierge.api")
+    agent = importlib.import_module(f"{app.prefix}_concierge.agent")
+    # Every bound scaled down a hundredfold: a 2 s "ingress limit" and a 0.3 s turn backstop.
+    monkeypatch.setattr(api, "stream_timeout_s", lambda: 0.3)
+    monkeypatch.setattr(api, "STREAM_CANCEL_WAIT_S", 0.1)
+    monkeypatch.setattr(api, "STREAM_INGRESS_S", 2.0)
+    monkeypatch.setattr(api, "STREAM_FRAME_MARGIN_S", 0.1)
+    monkeypatch.setattr(api, "STREAM_RECONCILE_S", 0.5)
+
+    async def hang(*args, **kwargs):
+        await asyncio.sleep(3600)
+
+    async def turn(*args, **kwargs):
+        if case == "turn_fails":
+            raise RuntimeError("synthetic failure outside the turn's own handling")
+        await asyncio.sleep(3600)
+
+    with TestClient(api.create_app()) as client:
+        monkeypatch.setattr(client.app.state.concierge, "turn", turn)
+        monkeypatch.setattr(app.store, "current_cart" if app.prefix == "shopping" else "current_itinerary", hang)
+        started = time.monotonic()
+        with client.stream(
+            "POST", "/api/chat/stream", json={"message": "Yes, go ahead.", "session_id": "stream-hang"},
+            headers={agent.CLIENT_USER_HEADER: "synthetic-user"},
+        ) as response:
+            body = response.read().decode()
+        elapsed = time.monotonic() - started
+    frames = []
+    for block in body.strip().split("\n\n"):
+        lines = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        frames.append((lines.get("event"), json.loads(lines.get("data") or "{}")))
+    (error,) = [data for event, data in frames if event == "error"]
+    assert error["error"] == ("timeout" if case == "turn_hangs" else "RuntimeError")
+    assert error["outcome"]["state"] == "unknown" and "did not answer in time" in error["outcome"]["note"]
+    assert not any(event == "done" for event, _ in frames)
+    assert elapsed < 1.9, f"the last frame came {elapsed:.2f}s after the request, past the scaled ingress limit"
 
 
 async def test_reconciliation_reads_only_the_callers_store_and_says_unknown_when_it_cannot(app, monkeypatch):
