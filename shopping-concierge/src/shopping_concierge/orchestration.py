@@ -342,30 +342,37 @@ def streamed_turn_outcome(*, seconds: float, steps_observable: bool) -> Any:
     limits; it never awaits the run's own cancellation, because a stream's cleanup can
     outlast it. So the reply comes within the turn's budget, the grace, the shutdown wait
     and the bounded store read. A run not confirmed stopped by then is reported in flight,
-    which makes the outcome unknown, and its end is recorded whenever it comes.
+    which makes the outcome unknown, and its end is recorded whenever it comes. Those outcome
+    records go out on spans of their own (:func:`telemetry.exported_span`), in the caller's
+    trace, because nothing of ours is recording when they are made.
     """
     from agent_framework import AgentMiddleware, AgentResponse, AgentResponseUpdate, Content, ResponseStream
 
     from . import outcome as outcomes
 
-    async def settle(failure: BaseException, *, in_flight: bool) -> str:
+    async def settle(
+        failure: BaseException, *, in_flight: bool, turn: telemetry.SessionContext, origin: Any,
+    ) -> str:
         cause = halt_cause_of(failure) or ("timeout" if isinstance(failure, TimeoutError) else None)
-        telemetry.guardrail_event(
-            "turn_exception", action="contained", detail=f"{type(failure).__name__}: {failure}",
-            **({"cause": cause} if cause else {}),
-        )
-        ctx = telemetry.current_context()
+        # Each on a span of its own: no span of ours is recording here, so neither would be exported.
+        with telemetry.exported_span("turn_exception", turn=turn, parent=origin):
+            telemetry.guardrail_event(
+                "turn_exception", action="contained",
+                detail=str(policy.redact(f"{type(failure).__name__}: {failure}")),
+                **({"cause": cause} if cause else {}),
+            )
         outcome, _ = await outcomes.reconcile_within(
-            outcomes.RECONCILE_TIMEOUT_S, session_id=ctx.session_id, user_id=ctx.user_id, turn_id=ctx.turn_id,
+            outcomes.RECONCILE_TIMEOUT_S, session_id=turn.session_id, user_id=turn.user_id, turn_id=turn.turn_id,
             interrupted=isinstance(failure, TimeoutError) or cause in ("timeout", "cancelled"),
             steps_observable=steps_observable, in_flight=in_flight,
         )
         reply = stopped_turn_reply(outcome) if cause == DECISION_STOP else None
-        telemetry.business_event(
-            "turn_reconciled", entry="streamed", state=outcome.get("state"),
-            attempted=bool(outcome.get("attempted")), cause=cause or "", stop=reply is not None,
-            in_flight=in_flight,
-        )
+        with telemetry.exported_span("turn_reconciled", turn=turn, parent=origin):
+            telemetry.business_event(
+                "turn_reconciled", entry="streamed", state=outcome.get("state"),
+                attempted=bool(outcome.get("attempted")), cause=cause or "", stop=reply is not None,
+                in_flight=in_flight,
+            )
         return reply or failed_turn_reply(outcome)
 
     def final_message(text: str) -> AgentResponseUpdate:
@@ -378,6 +385,8 @@ def streamed_turn_outcome(*, seconds: float, steps_observable: bool) -> Any:
             if not context.stream:
                 await call_next()
                 return
+            # This turn, and its place in the caller's trace, for records made after either has moved on.
+            turn, origin = telemetry.current_context(), telemetry.trace_anchor()
             deadline = time.monotonic() + seconds + STREAMED_TURN_GRACE_S
             items: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
             ready = asyncio.Event()
@@ -416,8 +425,11 @@ def streamed_turn_outcome(*, seconds: float, steps_observable: bool) -> Any:
                     f"failed: {type(task.exception()).__name__}" if task.exception() is not None else "ended"
                 )
                 after = time.monotonic() - (state["left_at"] or time.monotonic())
-                logger.warning("a streamed turn ended %.3fs after the adapter stopped waiting (%s)", after, ended)
-                telemetry.business_event("turn_producer_ended", entry="streamed", ended=ended, after_s=round(after, 3))
+                with telemetry.exported_span("turn_producer_ended", turn=turn, parent=origin):
+                    logger.warning("a streamed turn ended %.3fs after the adapter stopped waiting (%s)", after, ended)
+                    telemetry.business_event(
+                        "turn_producer_ended", entry="streamed", ended=ended, after_s=round(after, 3),
+                    )
 
             def let_go() -> None:
                 """Stop waiting for an unfinished run: ask it to stop, and record its end."""
@@ -462,7 +474,7 @@ def streamed_turn_outcome(*, seconds: float, steps_observable: bool) -> Any:
                     ended = await stopped()
                     if not ended:
                         let_go()
-                    yield final_message(await settle(failure, in_flight=not ended))
+                    yield final_message(await settle(failure, in_flight=not ended, turn=turn, origin=origin))
                 finally:
                     # However this stream ends, a run still going is asked to stop and observed.
                     let_go()

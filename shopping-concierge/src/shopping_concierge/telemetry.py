@@ -51,7 +51,7 @@ from typing import Any
 
 from opentelemetry import trace
 from opentelemetry.sdk.trace import SpanProcessor
-from opentelemetry.trace import Span, SpanKind, Status, StatusCode
+from opentelemetry.trace import Span, SpanContext, SpanKind, Status, StatusCode
 
 from .config import settings
 
@@ -752,6 +752,48 @@ def guardrail_event(name: str, *, action: str, detail: str = "", **fields: Any) 
         span.set_attribute("ac.guardrail", name)
         span.set_attribute("ac.guardrail.action", action)
     return _emit("guardrail", name, action=action, detail=detail[:400], **fields)
+
+
+def pseudonym(user_id: str) -> str:
+    """The shopper as exported telemetry may name them: stable per person, never the id.
+
+    The id itself is the Cosmos partition key, so it has data-access meaning and stays in
+    the local event log. Same digest as the pseudonym the feedback path puts on annotations.
+    """
+    return "anon-" + hashlib.sha256((user_id or "").encode("utf-8")).hexdigest()[:12]
+
+
+def trace_anchor() -> SpanContext:
+    """Where in a trace the caller is now, to parent records emitted after it has moved on."""
+    return trace.get_current_span().get_span_context()
+
+
+@contextmanager
+def exported_span(name: str, *, turn: SessionContext, parent: SpanContext | None) -> Iterator[Span]:
+    """A short span of this solution's own, so that the records emitted inside it are exported.
+
+    :func:`_emit` reaches Application Insights only through the current span, and only while
+    that span is recording. A hosted turn is settled where neither holds: the platform's trace
+    context arrives as a remote parent that records nothing, and a run that ends after its
+    request outlives every span that request had. Records emitted in here go out with this
+    span: in ``parent``'s trace, or in a trace of their own when there was none, stamped with
+    ``turn``'s domain, session and turn, and with the shopper as a :func:`pseudonym`.
+    """
+    from opentelemetry import context as otel_context
+    from opentelemetry.trace import NonRecordingSpan
+
+    token = _ctx.set(turn)
+    try:
+        within = (
+            trace.set_span_in_context(NonRecordingSpan(parent))
+            if parent is not None and parent.is_valid else otel_context.Context()
+        )
+        with tracer.start_as_current_span(f"ac.{name}", context=within, kind=SpanKind.INTERNAL) as span:
+            _stamp(span)
+            span.set_attribute("enduser.pseudo.id", pseudonym(turn.user_id))
+            yield span
+    finally:
+        _ctx.reset(token)
 
 
 # --------------------------------------------------------------------------------

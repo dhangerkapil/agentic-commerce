@@ -1382,6 +1382,322 @@ async def test_the_hosted_reply_does_not_wait_for_a_stream_whose_cleanup_hangs(a
     assert ended["ended"] == "cancelled" and ended["turn_id"] == reconciled["turn_id"]
 
 
+# A platform-style W3C parent: what the hosted container's request context holds.
+PLATFORM_TRACE, PLATFORM_SPAN = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
+
+
+@pytest.fixture
+def exported(app):
+    """A real SDK provider behind this app's tracer: our span processor and an in-memory exporter.
+
+    ``telemetry.tracer`` is swapped rather than the global provider, because the proxy behind
+    it keeps the first provider it meets (see the trace fixture in each app's test_identity.py).
+    """
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(app.telemetry.SolutionSpanProcessor())
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    previous = app.telemetry.tracer
+    app.telemetry.tracer = provider.get_tracer(f"test.{app.prefix}.outcomes")
+    try:
+        yield SimpleNamespace(exporter=exporter, tracer=app.telemetry.tracer)
+    finally:
+        app.telemetry.tracer = previous
+        provider.shutdown()
+
+
+def _outcome_spans(exporter, name):
+    return [span for span in exporter.get_finished_spans() if span.name == f"ac.{name}"]
+
+
+def _carried(span):
+    """Everything a span takes out of the process: its attributes and its events."""
+    values = [str(value) for value in span.attributes.values()]
+    for event in span.events:
+        values += [event.name, *(str(value) for value in event.attributes.values())]
+    return " ".join(values)
+
+
+def _envelopes(span):
+    """What Application Insights is sent for a span and for its events."""
+    from azure.monitor.opentelemetry.exporter.export.trace import _exporter as monitor
+    return monitor._convert_span_to_envelope(span), list(monitor._convert_span_events_to_envelopes(span))
+
+
+def _assert_turns_own(app, span, *, session, turn, user):
+    attributes = span.attributes
+    assert (attributes["ac.solution"], attributes["ac.session_id"], attributes["ac.turn_id"]) == (app.prefix, session, turn)
+    assert attributes["enduser.pseudo.id"] == app.telemetry.pseudonym(user)
+    assert user not in _carried(span), "the user's id, which is the store's partition key, was exported"
+    envelope, events = _envelopes(span)
+    assert envelope.tags["ai.operation.id"] == format(span.context.trace_id, "032x")
+    assert envelope.tags["ai.user.id"] == app.telemetry.pseudonym(user)
+    assert all(e.tags["ai.operation.parentId"] == format(span.context.span_id, "016x") for e in events)
+    assert user not in json.dumps([envelope.as_dict(), *(e.as_dict() for e in events)], default=str)
+
+
+@pytest.mark.parametrize("ambient", ["absent", "non_recording", "finished_request_span"])
+def test_an_outcome_record_is_exported_whatever_span_is_current(app, exported, ambient):
+    """``_emit`` exports a record only through the current span, and only while it records.
+
+    A hosted turn is settled under the platform's remote parent, which records nothing, and a
+    run that ends late outlives its request's span. Emitted bare, the record stays local; on
+    ``exported_span`` it reaches the exporter in the turn's trace, as the turn's own, with the
+    user as a pseudonym.
+    """
+    from opentelemetry import context as otel_context
+    from opentelemetry import trace
+    from opentelemetry.trace import NonRecordingSpan, SpanContext, SpanKind, TraceFlags
+    telemetry = app.telemetry
+    turn = telemetry.bind_session("export-session", "raw-user-7f3a", "export-turn")
+    remote = SpanContext(int(PLATFORM_TRACE, 16), int(PLATFORM_SPAN, 16), is_remote=True,
+                         trace_flags=TraceFlags(TraceFlags.SAMPLED))
+    request = None
+    if ambient == "absent":
+        token = otel_context.attach(otel_context.Context())
+    elif ambient == "non_recording":
+        token = otel_context.attach(trace.set_span_in_context(NonRecordingSpan(remote)))
+    else:
+        request = exported.tracer.start_span("POST /responses", kind=SpanKind.SERVER)
+        token = otel_context.attach(trace.set_span_in_context(request))
+    try:
+        origin = telemetry.trace_anchor()
+        if request is not None:
+            request.end()                   # the request is over; its span is still the current one
+        telemetry.business_event("turn_producer_ended", entry="streamed", ended="cancelled", after_s=0.5)
+        assert not [s for s in exported.exporter.get_finished_spans() if s.events], "the control was exported"
+        with telemetry.exported_span("turn_producer_ended", turn=turn, parent=origin):
+            telemetry.business_event("turn_producer_ended", entry="streamed", ended="cancelled", after_s=0.5)
+    finally:
+        otel_context.detach(token)
+    (span,) = _outcome_spans(exported.exporter, "turn_producer_ended")
+    (event,) = span.events
+    assert event.name == "business.turn_producer_ended"
+    assert (event.attributes["ended"], event.attributes["after_s"]) == ("cancelled", 0.5)
+    _assert_turns_own(app, span, session="export-session", turn="export-turn", user="raw-user-7f3a")
+    if ambient == "absent":
+        assert span.parent is None and span.context.trace_id    # no trace to join: one of its own
+    elif ambient == "non_recording":
+        assert (span.context.trace_id, span.parent.span_id) == (remote.trace_id, remote.span_id)
+    else:
+        assert (span.context.trace_id, span.parent.span_id) == (request.context.trace_id, request.context.span_id)
+        assert span.start_time >= request.end_time
+    # The local record names the same turn and trace; the raw id stays in the local log.
+    record = telemetry._recent[-1]
+    assert (record["turn_id"], record["user_id"], record["trace_id"]) == (
+        "export-turn", "raw-user-7f3a", format(span.context.trace_id, "032x"))
+
+
+@pytest.mark.parametrize("case", ["no_user_words", "provider_error"])
+async def test_a_hosted_failure_exports_its_outcome_records(app, exported, monkeypatch, tmp_path, case):
+    """Through the real Responses host. ``no_user_words`` is the live pre-stream check: refused
+    before any model or Decision-1 call, under the platform's ``traceparent``. ``provider_error``
+    has no trace context at all and fails with secrets in its message. Either way the turn's
+    outcome records reach the exporter as the request's turn, and carry no secret."""
+    from agent_framework import Agent, Content
+    from agent_framework.foundry import ResponsesHostServer
+    commit_role = "orders" if app.prefix == "shopping" else "booking"
+    token, address = "abcdefghijklmnopqrstuvwxyz0123456789", "synthetic.user@example.com"
+    requests = []
+
+    def transport(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        probabilities = {key: 0.0 for key in body["questions"]["route"]["criteria"]}
+        probabilities.update({commit_role: 0.95, "coordinator": 0.05})
+        return httpx.Response(200, json={"model": "microsoft-decision-1", "answers": {
+            "route": {"type": "choice", "choice": commit_role, "probabilities": probabilities}}})
+
+    async def fail():
+        raise RuntimeError(f"upstream refused Authorization: Bearer {token} for {address}")
+
+    handoff = Content.from_function_call(
+        call_id="handoff", name=f"delegate_{commit_role}",
+        arguments=json.dumps({"task": "Perform only the requested synthetic step."}),
+    )
+    root = scripted_client(app, [[handoff]], before_update=fail if case == "provider_error" else None)
+    root.STORES_BY_DEFAULT = True
+    clients = []
+
+    def factory():
+        client = scripted_client(app, [[Content.from_text("Unexpected specialist.")]])
+        clients.append(client)
+        return client
+
+    headers = {app.agent.CLIENT_USER_HEADER: "synthetic-user", app.agent.CLIENT_SESSION_HEADER: "decision-test-session"}
+    if case == "no_user_words":
+        headers["traceparent"] = f"00-{PLATFORM_TRACE}-{PLATFORM_SPAN}-01"
+    monkeypatch.setenv("AGENTSERVER_STATE_ROOT", str(tmp_path / "agentserver"))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        decisions = app.decision.DecisionClient(configuration(app), Credential(), http)
+        coordinator = app.orchestration.build_coordinator(
+            root, "Synthetic scoped instructions.", app.agent.build_tools(),
+            agent_factory=Agent, client_factory=factory, identity={"id": "fixture:1", "name": "fixture"},
+            providers=[], toolbox=None, extra_coordinator_tools=frozenset(), max_calls=8, seconds=10,
+            decisions=decisions,
+            outer_middleware=[app.orchestration.streamed_turn_outcome(seconds=10, steps_observable=True)],
+        )
+        server = ResponsesHostServer(coordinator)
+        server.add_middleware(app.agent.UserScopeMiddleware)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server), base_url="http://hosted") as client:
+            response = await client.post(
+                "/responses", headers=headers, json={
+                    "input": " " if case == "no_user_words" else "Compare options without committing.",
+                    "stream": True},
+            )
+    assert response.status_code == 200
+    frames = _sse_frames(response.text)
+    assert frames[-1][0] == "response.completed", [event for event, _ in frames]
+    (reply,) = [part["text"] for item in frames[-1][1]["response"]["output"] if item.get("type") == "message"
+                for part in item["content"] if part.get("type") == "output_text"]
+    assert reply.startswith("Something went wrong while I was working on that.")
+    if case == "no_user_words":
+        assert requests == [] and root.calls == [], "the refusal came after a model or Decision-1 call"
+    else:
+        assert len(requests) == 1 and len(root.calls) == 1
+    assert not any(client.calls for client in clients)
+    (reconciled,) = [r for r in app.telemetry._recent if r.get("name") == "turn_reconciled"]
+    (contained,) = [r for r in app.telemetry._recent if r.get("name") == "turn_exception"]
+    (exception_span,) = _outcome_spans(exported.exporter, "turn_exception")
+    (reconciled_span,) = _outcome_spans(exported.exporter, "turn_reconciled")
+    assert [e.name for e in exception_span.events] == ["guardrail.turn_exception"]
+    assert [e.name for e in reconciled_span.events] == ["business.turn_reconciled"]
+    exported_outcome = reconciled_span.events[0].attributes
+    assert (exported_outcome["state"], exported_outcome["in_flight"], exported_outcome["stop"]) == (
+        reconciled["state"], False, False)
+    for span, record in ((exception_span, contained), (reconciled_span, reconciled)):
+        _assert_turns_own(app, span, session="decision-test-session", turn=reconciled["turn_id"], user="synthetic-user")
+        assert record["trace_id"] == format(span.context.trace_id, "032x")
+        if case == "no_user_words":
+            assert (span.context.trace_id, span.parent.span_id) == (int(PLATFORM_TRACE, 16), int(PLATFORM_SPAN, 16))
+        else:
+            assert span.parent is None and span.context.trace_id
+    detail = exception_span.events[0].attributes["detail"]
+    if case == "no_user_words":
+        assert detail == "OrchestrationRefused: Decision routing requires the original user message"
+    else:
+        assert token not in _carried(exception_span) and address not in _carried(exception_span)
+        assert token not in contained["detail"] and "[redacted]" in detail, detail
+
+
+async def test_a_late_run_end_is_exported_after_its_request_span_has_ended(app, exported, monkeypatch, tmp_path):
+    """The delayed-cleanup case, read from the exporter, with an instrumented request.
+
+    The request's own span is current while the turn runs and ends when the reply has been
+    sent. The run's cleanup is let go only after that, so its end is recorded where no span
+    of the request is left. It must still be exported in the request's trace, as that turn's,
+    while the reply, the in-flight outcome and the single invocation stay as accepted.
+    """
+    from agent_framework import Agent, Content
+    from agent_framework.foundry import ResponsesHostServer
+    from opentelemetry import trace
+    from opentelemetry.trace import SpanKind
+    from starlette.middleware import Middleware
+    commit_role = "orders" if app.prefix == "shopping" else "booking"
+    requests = []
+
+    def transport(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        probabilities = {key: 0.0 for key in body["questions"]["route"]["criteria"]}
+        probabilities.update({commit_role: 0.95, "coordinator": 0.05})
+        return httpx.Response(200, json={"model": "microsoft-decision-1", "answers": {
+            "route": {"type": "choice", "choice": commit_role, "probabilities": probabilities}}})
+
+    hung, release, cleaned = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def hang():
+        hung.set()
+        try:
+            await asyncio.sleep(3600)
+        finally:
+            while not release.is_set():
+                with contextlib.suppress(asyncio.CancelledError):
+                    await release.wait()
+            cleaned.set()
+
+    handoff = Content.from_function_call(
+        call_id="handoff", name=f"delegate_{commit_role}",
+        arguments=json.dumps({"task": "Perform only the requested synthetic step."}),
+    )
+    root = scripted_client(app, [[handoff]], before_update=hang)
+    root.STORES_BY_DEFAULT = True
+    clients = []
+
+    def factory():
+        client = scripted_client(app, [[Content.from_text("Unexpected specialist.")]])
+        clients.append(client)
+        return client
+
+    request_spans = []
+
+    class RequestSpan:
+        """An instrumented request: a recording server span, current for the request, ended with it."""
+
+        def __init__(self, inner):
+            self.inner = inner
+
+        async def __call__(self, scope, receive, send):
+            if scope["type"] != "http":
+                return await self.inner(scope, receive, send)
+            span = exported.tracer.start_span(f"{scope['method']} {scope['path']}", kind=SpanKind.SERVER)
+            request_spans.append(span)
+            with trace.use_span(span, end_on_exit=True):
+                await self.inner(scope, receive, send)
+
+    monkeypatch.setattr(app.orchestration, "STREAMED_TURN_GRACE_S", 0.05)
+    monkeypatch.setattr(app.orchestration, "STREAMED_TURN_SHUTDOWN_S", 0.05)
+    monkeypatch.setenv("AGENTSERVER_STATE_ROOT", str(tmp_path / "agentserver"))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        decisions = app.decision.DecisionClient(configuration(app), Credential(), http)
+        coordinator = app.orchestration.build_coordinator(
+            root, "Synthetic scoped instructions.", app.agent.build_tools(),
+            agent_factory=Agent, client_factory=factory, identity={"id": "fixture:1", "name": "fixture"},
+            providers=[], toolbox=None, extra_coordinator_tools=frozenset(), max_calls=8, seconds=10,
+            decisions=decisions,
+            outer_middleware=[app.orchestration.streamed_turn_outcome(seconds=0.1, steps_observable=True)],
+        )
+        server = ResponsesHostServer(coordinator)
+        server.add_middleware(app.agent.UserScopeMiddleware)
+        # Inside the host's trace propagation, so the request span is a child of the platform's parent.
+        propagation = next(i for i, m in enumerate(server.user_middleware) if m.cls.__name__ == "TraceContextMiddleware")
+        server.user_middleware.insert(propagation + 1, Middleware(RequestSpan))
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server), base_url="http://hosted") as client:
+            post = asyncio.create_task(client.post(
+                "/responses", json={"input": "Compare options without committing.", "stream": True},
+                headers={app.agent.CLIENT_USER_HEADER: "synthetic-user",
+                         app.agent.CLIENT_SESSION_HEADER: "decision-test-session",
+                         "traceparent": f"00-{PLATFORM_TRACE}-{PLATFORM_SPAN}-01"},
+            ))
+            done, _ = await asyncio.wait({post}, timeout=5)
+            assert post in done, "the hosted reply waited for the stream's cleanup"
+            (request_span,) = request_spans
+            assert not request_span.is_recording() and not cleaned.is_set(), "the request outlasted the run"
+            release.set()
+            for _ in range(100):
+                if _outcome_spans(exported.exporter, "turn_producer_ended"):
+                    break
+                await asyncio.sleep(0.02)
+    frames = _sse_frames(post.result().text)
+    (reply,) = [part["text"] for item in frames[-1][1]["response"]["output"] if item.get("type") == "message"
+                for part in item["content"] if part.get("type") == "output_text"]
+    assert "could not confirm whether" in reply and "Please don't confirm again" in reply
+    assert cleaned.is_set() and len(requests) == 1 and len(root.calls) == 1 and not any(c.calls for c in clients)
+    (reconciled,) = [r for r in app.telemetry._recent if r.get("name") == "turn_reconciled"]
+    assert (reconciled["state"], reconciled["in_flight"]) == ("unknown", True)
+    assert request_span.parent.span_id == int(PLATFORM_SPAN, 16)
+    (ended_span,) = _outcome_spans(exported.exporter, "turn_producer_ended")
+    assert ended_span.start_time >= request_span.end_time
+    assert ended_span.events[0].attributes["ended"] == "cancelled"
+    for name in ("turn_exception", "turn_reconciled", "turn_producer_ended"):
+        (span,) = _outcome_spans(exported.exporter, name)
+        _assert_turns_own(app, span, session="decision-test-session", turn=reconciled["turn_id"], user="synthetic-user")
+        assert (span.context.trace_id, span.parent.span_id) == (int(PLATFORM_TRACE, 16), request_span.context.span_id)
+
+
 @pytest.mark.parametrize("position", ["before", "after", "suppressed_cancellation", "caller_cancellation", "normal"])
 async def test_actual_framework_stream_consumption_keeps_turn_deadline(app, position):
     from agent_framework import Agent, Content
