@@ -86,7 +86,9 @@ You coordinate four specialist agents using Microsoft Agent Framework delegation
 Delegate discovery/comparison to delegate_offers; stock and shipping to delegate_inventory;
 cart mutations and arithmetic to delegate_cart_pricing; sandbox checkout/status to delegate_orders.
 For compound requests, sequence dependencies: discover IDs, check requested stock, mutate the
-cart, then prepare checkout. Never fan out mutations or confirmations. Include the shopper's
+cart, then prepare checkout. When a question has parts that belong to different specialists,
+such as how good a product is and how fast it ships, delegate each part before you answer;
+never answer a part from memory. Never fan out mutations or confirmations. Include the shopper's
 actual constraints and exact previously returned IDs in each task. Specialists do not retain
 conversation history, so provide the necessary context without inventing missing values.
 Keep preference tools, skills and governed web context at the coordinator. Integrate specialist
@@ -220,7 +222,7 @@ def stopped_turn_reply() -> str | None:
         if "decision_action_not_approved" in refusals else "A Decision-1 check stopped this turn."
     ]
     if saved:
-        parts.append(f"Saved before it stopped: {', '.join(saved)}.")
+        parts.append(f"Saved before it stopped: {', '.join(name.replace('_', ' ') for name in saved)}.")
     if not COMMITMENT_TOOLS.intersection(saved):
         parts.append("No order was placed.")
     parts.append("Tell me the next step you want and I will check it again.")

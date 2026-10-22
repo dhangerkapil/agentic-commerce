@@ -13,6 +13,7 @@
  */
 
 import type { AuthFailure, Interrupted } from '../auth'
+import { useRevealOnMount } from '../hooks'
 
 /* ------------------------------------------------------------------ locked bar ---- */
 
@@ -180,6 +181,45 @@ export function OutcomeUnknown({
 }
 
 /* ------------------------------------------------------------- after a sign-in ---- */
+
+/**
+ * The same unknown outcome, as the card that leads the shop column.
+ *
+ * Short on purpose: the full account, and the only live announcement, are in the block
+ * above the composer. This exists so the column that used to hold the approval says why
+ * it no longer does, and offers the same read-only check rather than nothing.
+ */
+export function OutcomeCard({
+  state, onCheck,
+}: {
+  state: Exclude<OutcomeState, 'ordered'>
+  onCheck: () => void
+}) {
+  const self = useRevealOnMount<HTMLElement>()
+  const title = state === 'checking'
+    ? 'Checking with the concierge…'
+    : state === 'undetermined'
+      ? 'Checkout still not settled'
+      : state === 'unreadable'
+        ? 'Still cannot tell'
+        : 'Checkout paused — outcome unknown'
+  return (
+    <section className="gate gate-card" aria-labelledby="outcome-card-title" ref={self}>
+      <h3 id="outcome-card-title"><span aria-hidden="true">⛨</span> {title}</h3>
+      <p>
+        The reply to your confirmation never arrived, so this order may or may not have been
+        placed. Nothing more can be sent until the cart is read back.
+      </p>
+      {state !== 'checking' && (
+        <div className="gate-actions">
+          <button className="btn" onClick={onCheck}>
+            {state === 'unknown' ? 'Check what happened' : 'Check again'}
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}
 
 /**
  * What came back from a full-page sign-in, and what did not.

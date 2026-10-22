@@ -192,6 +192,19 @@ reply when Decision-1 stops a turn, the full Travel and Shopping journeys passed
 through the API, the hosted agents and the web UI. The deterministic consent controls
 are unchanged. Evidence, rejected alternatives and known limits are in the
 [second-estate record](docs/12-decision1-rollout-and-evaluation.md#second-estate-live-calibration-and-end-to-end-2026-10-21).
+
+**Customer showcase round (same day).** The controls did not change; what the user can
+see did. Both web UIs now show:
+
+- a live agent console with Decision-1's routing, ranking and action-check numbers;
+- a consent mandate card stating what an approval is bound to, with its expiry;
+- a receipt listing the checks the server enforced, with a download of the evidence;
+- a "Try to trick the agent" scenario.
+
+Stopped turns read as a safety stop, not a crash. Replies are shorter, and a question
+that spans two specialists is answered by both. Icon-first diagrams are in
+[architectures/drawio/showcase](architectures/drawio/showcase/); details are in the
+[showcase record](docs/12-decision1-rollout-and-evaluation.md#customer-showcase-round-2026-10-21).
 The rest of this section describes the first estate.
 
 Both solutions implement the supplied Decision-model reference pattern: a real

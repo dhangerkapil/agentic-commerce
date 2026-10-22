@@ -19,8 +19,15 @@ export interface Config {
   model: string
   prompt_variant: string
   multi_agent?: boolean
+  /** A display name ("Microsoft Decision-1"), never a deployment. Null when it is off. */
   decision_model?: string | null
   decision_rubric?: string | null
+  /** The per-booking ceiling the server enforces on the booked total. Absent on older builds. */
+  spend_limit_usd?: number
+  /** How long a prepared booking stays redeemable, in seconds. Absent on older builds. */
+  confirmation_ttl_s?: number
+  /** An instruction-override attempt, offered apart from the starters. Absent on older builds. */
+  trust_test?: string
   simulated: boolean
   disclaimer: string
   suggestions: string[]
@@ -73,19 +80,25 @@ export interface Offer {
 
 export interface FlightOffer extends Offer {
   airline?: string
+  airline_code?: string
+  fare_type?: string
   origin?: string
   destination?: string
   depart_date?: string
+  return_date?: string
   depart_time?: string
   duration_hours?: number
   stops?: number
   cabin?: string
   refundable?: boolean
+  /** Share of departures on time, 0–1. */
+  on_time_rate?: number
 }
 
 export interface HotelOffer extends Offer {
   brand?: string
   tier?: string
+  style?: string
   city?: string
   check_in?: string
   check_out?: string

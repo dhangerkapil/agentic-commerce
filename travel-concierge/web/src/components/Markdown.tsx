@@ -2,7 +2,8 @@ import { Fragment, type ReactNode } from 'react'
 
 /**
  * The small slice of Markdown the concierge actually emits: `**bold**`, `_italic_`,
- * `- ` bullets, and blank-line-separated paragraphs.
+ * `- ` bullets (one level of nesting), `1.` numbered items, and blank-line-separated
+ * paragraphs.
  *
  * Hand-written rather than pulled from a library, for one reason that matters more
  * than bundle size: this builds React elements directly and never touches
@@ -23,26 +24,47 @@ function blocks(text: string): ReactNode[] {
   const lines = text.split('\n')
   const out: ReactNode[] = []
   let para: string[] = []
-  let bullets: string[] = []
+  let bullets: Array<[number, string]> = []
+  let numbered: Array<[number, string]> = []
 
-  const flushPara = () => {
+  /**
+   * `lead` marks a short line that introduces what follows — "Day plan" above a list, or
+   * "Why it fits:" — so a long reply scans as sections rather than as one wall.
+   */
+  const flushPara = (beforeList = false) => {
     if (!para.length) return
+    const one = para.length === 1 ? para[0] : ''
+    const lead = !!one && one.length <= 48 && (one.endsWith(':') || (beforeList && !/[.!?,;]$/.test(one)))
+    // Consecutive "Label: value" lines are a record, not prose — "Booking reference: …",
+    // "Status: …" — and joining them with spaces turns them into one run-on sentence.
+    const record = para.length > 1 && para.every((l) => FIELD.test(l))
     out.push(
-      <p key={`p${out.length}`} className="md-p">
-        {inline(para.join(' '))}
+      <p key={`p${out.length}`} className={lead ? 'md-p md-lead' : 'md-p'}>
+        {record
+          ? para.map((l, i) => <Fragment key={i}>{i > 0 && <br />}{inline(l)}</Fragment>)
+          : inline(para.join(' '))}
       </p>,
     )
     para = []
   }
 
   const flushList = () => {
-    if (!bullets.length) return
-    out.push(
-      <ul key={`u${out.length}`} className="md-ul">
-        {bullets.map((b, i) => <li key={i}>{inline(b)}</li>)}
-      </ul>,
-    )
-    bullets = []
+    if (bullets.length) {
+      out.push(
+        <ul key={`u${out.length}`} className="md-ul">
+          {bullets.map(([depth, b], i) => <li key={i} className={depth ? 'md-sub' : undefined}>{inline(b)}</li>)}
+        </ul>,
+      )
+      bullets = []
+    }
+    if (numbered.length) {
+      out.push(
+        <ol key={`o${out.length}`} className="md-ul md-ol" start={numbered[0][0]}>
+          {numbered.map(([, b], i) => <li key={i}>{inline(b)}</li>)}
+        </ol>,
+      )
+      numbered = []
+    }
   }
 
   for (const raw of lines) {
@@ -54,10 +76,21 @@ function blocks(text: string): ReactNode[] {
       continue
     }
 
-    const bullet = /^\s*[-*•]\s+(.*)$/.exec(line)
+    const bullet = /^(\s*)[-*•]\s+(.*)$/.exec(line)
     if (bullet) {
-      flushPara()
-      bullets.push(bullet[1])
+      flushPara(true)
+      // A bullet interrupting a numbered list ends it; merging the two would renumber
+      // silently.
+      if (numbered.length) flushList()
+      bullets.push([bullet[1].length >= 2 && bullets.length ? 1 : 0, bullet[2]])
+      continue
+    }
+
+    const item = /^\s*(\d{1,3})[.)]\s+(.*)$/.exec(line)
+    if (item) {
+      flushPara(true)
+      if (bullets.length) flushList()
+      numbered.push([Number(item[1]), item[2]])
       continue
     }
 
@@ -78,8 +111,12 @@ function blocks(text: string): ReactNode[] {
   return out
 }
 
-//: `**bold**` first so that `_x_` inside a bold run is still reached by recursion.
-const INLINE = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_|`[^`]+`)/
+//: `**bold**` first so that `_x_` inside a bold run is still reached by recursion. Underscore
+//: emphasis needs a word boundary on both sides, or `add_to_itinerary` turns italic.
+const INLINE = /(\*\*[^*]+\*\*|(?<!\w)__[^_]+__(?!\w)|\*[^*\s][^*]*\*|(?<!\w)_[^_\s][^_]*_(?!\w)|`[^`]+`)/
+
+//: A short label, a colon, then a value: one field of a record.
+const FIELD = /^[^\s:][^:]{0,40}:\s+\S/
 
 function inline(text: string): ReactNode[] {
   const parts = text.split(INLINE).filter((s) => s !== '')

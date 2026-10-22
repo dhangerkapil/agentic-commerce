@@ -29,6 +29,8 @@ from .conversation import TTL_SECONDS
 MAX_EVENTS = 2000
 MAX_DOCUMENT_BYTES = 1_048_576
 WRITE_TIMEOUT_S = 5.0
+#: What the browser is told about Decision-1 events: the model, never the deployment.
+DECISION_MODEL_LABEL = "Microsoft Decision-1"
 
 PUBLIC_EVENT_FIELDS = frozenset({
     "kind", "name", "status", "duration_ms", "capability", "count",
@@ -48,6 +50,8 @@ PUBLIC_EVENT_FIELDS = frozenset({
 
 def public_event(record: dict[str, Any]) -> dict[str, Any]:
     out = {key: value for key, value in record.items() if key in PUBLIC_EVENT_FIELDS}
+    if out.get("model") and str(record.get("name", "")).startswith("decision_"):
+        out["model"] = DECISION_MODEL_LABEL
     out["ts"] = record.get("ts")
     out["turn_id"] = record.get("turn_id")
     arguments = record.get("arguments")

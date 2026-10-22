@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon } from './Icon'
 
 interface Props {
   busy: boolean
@@ -44,42 +45,48 @@ export function Composer({ busy, locked, onSend, onStop }: Props) {
 
   return (
     <div className="composer">
-      <div className="composer-row">
+      <div className={`composer-shell${locked ? ' is-locked' : ''}`}>
         <label className="sr-only" htmlFor="composer-input">Message the travel concierge</label>
         <textarea
           id="composer-input"
           ref={box}
           value={text}
+          rows={1}
           disabled={busy || locked}
           placeholder={locked
             ? 'Paused until we know what happened to your last confirmation…'
             : 'Where would you like to go? Add dates, budget and who is travelling…'}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            // Enter sends; Shift+Enter is a newline. A multi-line brief — "5 days,
-            // two adults, under $4,000" on separate lines — is a normal thing to
-            // type here, so the newline has to remain reachable.
+            // Enter sends; Shift+Enter is a newline. A multi-line brief — "5 days",
+            // "two adults", "under $4,000" on separate lines — is a normal thing to type
+            // here, so the newline has to remain reachable.
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
               send()
             }
           }}
         />
-        {/* The Stop title used to say the server stops the work. It says no such thing:
-            this closes the connection, and work the planner has already dispatched
-            carries on without anyone listening to it. */}
+        {/* Stop closes this browser's connection. Work the planner has already
+            dispatched carries on without anyone listening to it, and the title says so. */}
         {busy ? (
-          <button className="btn btn-danger" onClick={onStop} title="Stop listening to this turn. Work the concierge has already started is not withdrawn.">
-            Stop
+          <button
+            type="button"
+            className="btn btn-danger composer-btn"
+            onClick={onStop}
+            title="Stop listening to this turn. Work the concierge has already started is not withdrawn."
+          >
+            <Icon name="stop" size={16} /> Stop
           </button>
         ) : (
           <button
-            className="btn"
+            type="button"
+            className="btn btn-primary composer-btn"
             onClick={send}
             disabled={locked || !text.trim()}
             title={locked ? 'Paused until the outstanding confirmation is settled.' : undefined}
           >
-            Send
+            <Icon name="send" size={16} /> Send
           </button>
         )}
       </div>
@@ -88,7 +95,10 @@ export function Composer({ busy, locked, onSend, onStop }: Props) {
         {locked
           ? 'Paused: a confirmation is outstanding and this page does not know what became of it. '
             + 'Use the check above — it only reads your trip back, and books nothing.'
-          : 'Enter to send · Shift+Enter for a new line · nothing is booked without your explicit confirmation'}
+          : <>
+              <Icon name="lock" size={12} /> Nothing is booked without your explicit approval
+              <span className="composer-keys"> · Enter to send · Shift+Enter for a new line</span>
+            </>}
       </p>
     </div>
   )

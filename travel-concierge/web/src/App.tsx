@@ -1,21 +1,38 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as api from './api'
-import type { ActivityEvent, Config, FeedbackReceipt, Message, TurnResult } from './types'
+import type { ActivityEvent, Booking, Config, FeedbackReceipt, Message, TurnResult } from './types'
 import type { AuthFailure, Interrupted } from './auth'
 import {
   classify, noteInterrupted, rememberSignedIn, signIn, signOut, takeInterrupted,
 } from './auth'
-import { humanise } from './format'
+import { money } from './format'
+import { reveal, useMedia } from './hooks'
+import { bookingEvidence, evidenceFileName, saveJson } from './evidence'
+import { activeAgent, fitScores, groupTurns, nowLabel, searched, specialistsOf } from './turn'
+import { offerTitles } from './trip'
 import { AuthGate } from './components/AuthGate'
 import type { OutcomeState } from './components/Recovery'
-import { LockedBar, OutcomeUnknown, ResumedNotice } from './components/Recovery'
+import { LockedBar, OutcomeCard, OutcomeUnknown, ResumedNotice } from './components/Recovery'
 import { Header } from './components/Header'
 import { Conversation } from './components/Conversation'
 import { Composer } from './components/Composer'
 import { ItineraryPanel } from './components/ItineraryPanel'
-import { ConfirmationGate, BookingConfirmed } from './components/Transaction'
+import { BookingBanner, BookingConfirmed, ConfirmationGate, MandateBanner } from './components/Transaction'
 import { RunDetails } from './components/RunDetails'
 import { KpiDrawer } from './components/KpiDrawer'
+import { AgentConsole } from './components/AgentConsole'
+import { Icon } from './components/Icon'
+import type { IconName } from './components/Icon'
+
+/*
+ * The two answers to a pending confirmation. The server's consent gate reads the words of
+ * the reply, so these are fixed sentences and both places that offer the choice send them.
+ */
+const CONFIRM_BOOKING = 'Yes, confirm the booking.'
+const DECLINE_BOOKING = 'Not yet — hold off on booking.'
+const REQUEST_BOOKING = 'Please book this trip'
+
+type Pane = 'chat' | 'trip' | 'agents'
 
 export default function App() {
   const [config, setConfig] = useState<Config | null>(null)
@@ -41,11 +58,29 @@ export default function App() {
   const [messages, setMessages] = useState<Message[]>([])
   const [activity, setActivity] = useState<ActivityEvent[]>([])
   const [activityNotice, setActivityNotice] = useState('')
+  /**
+   * Every activity event this page has seen, across turns.
+   *
+   * `activity` is cleared when a turn is sent, because it answers "what is the agent doing
+   * now". The console also keeps the earlier turns as one-line summaries, and each reply
+   * names the specialists that worked it, so those read from here. Presentation only:
+   * nothing that decides what may be sent reads this.
+   */
+  const [history, setHistory] = useState<ActivityEvent[]>([])
+  /** When the turn in flight was sent, for the clocks that count it. */
+  const [sentAt, setSentAt] = useState(0)
   const [last, setLast] = useState<TurnResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [kpiOpen, setKpiOpen] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
+
+  // Layout. Three columns at 1280px and up; below that the console becomes a slide-over,
+  // and below 1024px the columns become tabs.
+  const narrow = useMedia('(max-width: 1023.98px)')
+  const docked = useMedia('(min-width: 1280px)')
+  const [pane, setPane] = useState<Pane>('chat')
+  const [consoleOpen, setConsoleOpen] = useState(false)
 
   /**
    * A confirmation whose answer never came back, and what the server later said.
@@ -163,6 +198,7 @@ export default function App() {
       .then((s) => {
         if (!live) return
         setActivity(s.activity ?? [])
+        setHistory(s.activity ?? [])
         setActivityNotice(s.activity_notice ?? '')
         const itinerary = s.itinerary
         if (!itinerary) return
@@ -271,6 +307,7 @@ export default function App() {
     // history of a turn stays available on the server at /api/turn/{id}/trace.
     setActivity([])
     setActivityNotice('')
+    setSentAt(Date.now())
     setBusy(true)
 
     abort.current = api.streamTurn(text, session, {
@@ -283,7 +320,10 @@ export default function App() {
         // conversation may be assigned one here rather than by the browser.
         if (d.session_id && d.session_id !== session) setSession(d.session_id)
       },
-      onActivity: (e) => setActivity((a) => [...a, e]),
+      onActivity: (e) => {
+        setActivity((a) => [...a, e])
+        setHistory((h) => [...h, e])
+      },
       onDone: (r) => {
         setLast(r)
         setMessages((m) => m.map((msg) =>
@@ -532,6 +572,7 @@ export default function App() {
     setSession(api.newSession())
     setMessages([])
     setActivity([])
+    setHistory([])
     setActivityNotice('')
     setLast(null)
     setRated(new Set())
@@ -598,6 +639,7 @@ export default function App() {
     setSession(api.newSession())
     setMessages([])
     setActivity([])
+    setHistory([])
     setActivityNotice('')
     setLast(null)
     setRated(new Set())
@@ -614,6 +656,57 @@ export default function App() {
     // reconnect effect read the new session twice for no reason.
     if (!config) setAttempt((n) => n + 1)
   }, [config])
+
+  // ---- presentation -------------------------------------------------------------
+
+  /**
+   * When this browser first saw the confirmation that is now pending, keyed by the turn
+   * that produced it. Every booking request creates a fresh confirmation on the server,
+   * so a new turn carrying one restarts the clock, and anything else stops it.
+   */
+  const pendingTurn = last?.pending_confirmation?.awaiting_user_confirmation ? (last.turn_id || 'pending') : ''
+  const [heldSince, setHeldSince] = useState<{ turn: string; at: number } | null>(null)
+  useEffect(() => {
+    setHeldSince((prev) => {
+      if (!pendingTurn) return null
+      return prev?.turn === pendingTurn ? prev : { turn: pendingTurn, at: Date.now() }
+    })
+  }, [pendingTurn])
+
+  const agentsByTurn = useMemo(() => {
+    const out: Record<string, string[]> = {}
+    for (const t of groupTurns(history)) out[t.id] = specialistsOf(t.events)
+    return out
+  }, [history])
+
+  // The newest turn's own events. A restored session hands back every turn it ran, and a
+  // rating carries the id of the turn it rates, so neither may stand in for "this turn".
+  const turnEvents = useMemo(() => {
+    const turns = groupTurns(activity.filter((e) => e.kind !== 'feedback'))
+    return turns.length ? turns[turns.length - 1].events : []
+  }, [activity])
+  const fit = useMemo(() => fitScores(turnEvents), [turnEvents])
+  const found = useMemo(() => searched(turnEvents), [turnEvents])
+  const titles = useMemo(() => offerTitles(last?.itinerary ?? null), [last])
+
+  // When each message first appeared here — for one the traveller sends, the moment it was
+  // sent. Read only by the evidence export.
+  const seenAt = useRef(new Map<string, number>())
+  useEffect(() => {
+    for (const m of messages) if (!seenAt.current.has(m.id)) seenAt.current.set(m.id, Date.now())
+  }, [messages])
+
+  const downloadEvidence = useCallback((booking: Booking) => {
+    if (!config) return
+    saveJson(evidenceFileName(booking.booking_reference), bookingEvidence({
+      config, session, booking, itinerary: last?.itinerary ?? null, messages, history, seenAt: seenAt.current,
+    }))
+  }, [config, session, last, messages, history])
+
+  const toggleConsole = useCallback(() => {
+    if (narrow) setPane((p) => (p === 'agents' ? 'chat' : 'agents'))
+    else setConsoleOpen((open) => !open)
+  }, [narrow])
 
   // ---- render -------------------------------------------------------------------
 
@@ -636,30 +729,76 @@ export default function App() {
     return <div className="boot"><div className="spinner" /><p>Starting the travel concierge…</p></div>
   }
 
-  const stage = currentStage(activity)
   const itinerary = last?.itinerary ?? null
+  // Suppressed while an outcome is unresolved, and that is the point of keeping
+  // `outcome` as state at all. The pending confirmation is still in `last` — the failed
+  // turn never replaced it — so without this the screen that has just admitted it does
+  // not know whether the trip was booked would sit above a one-click Confirm for the
+  // same trip.
+  const awaiting = !outcome && !!last?.pending_confirmation?.awaiting_user_confirmation
+
+  /**
+   * Why the trip's own button — Book this trip — cannot send right now.
+   *
+   * The composer's conditions plus one: an open approval. Asking for another booking
+   * under a pending mandate would leave the traveller approving a hold the conversation
+   * has moved past. `send` refuses the rest regardless; this is the half that says why.
+   */
+  const tripBlocked = busy
+    ? 'Wait for the current turn to finish.'
+    : unsettled
+      ? 'Paused until we know what happened to your last confirmation.'
+      : awaiting
+        ? 'Answer the pending approval first.'
+        : gate
+          ? 'Sign in again to change this trip.'
+          : ''
+
+  const draft = itinerary?.status === 'draft' && itinerary.item_count > 0
+  const itemCount = draft ? itinerary!.item_count : 0
+  const canBook = draft && !last?.pending_confirmation?.awaiting_user_confirmation && !unsettled
+  const ttl = config.confirmation_ttl_s
+  const expiresAt = heldSince && ttl ? heldSince.at + ttl * 1000 : null
+  const live = {
+    label: nowLabel(activity),
+    agents: specialistsOf(activity),
+    active: activeAgent(activity),
+    since: sentAt,
+  }
+  const consoleShown = docked || (narrow ? pane === 'agents' : consoleOpen)
+  const tabpanel = (id: Pane) => (narrow
+    ? { role: 'tabpanel', id: `pane-${id}`, 'aria-labelledby': `tab-${id}`, hidden: pane !== id }
+    : { id: `pane-${id}` })
+
+  // The booking the trip column leads with, when one has just been made. An outcome that
+  // resolved to `booked` has no turn result behind it, so its receipt is read off the
+  // trip the server reported — the record that settled the question.
+  const placed: Booking | null = last?.booking?.confirmed
+    ? last.booking
+    : outcome === 'booked' && itinerary?.status === 'booked'
+      ? {
+          confirmed: true,
+          booking_reference: itinerary.booking_reference,
+          total_usd: itinerary.pricing?.booked_total_usd,
+        }
+      : null
+  const lead = awaiting ? 'mandate' : unsettled ? 'paused' : placed ? 'receipt' : null
 
   return (
-    <div className="app">
+    <div className={`app ${narrow ? 'is-narrow' : docked ? 'is-docked' : 'is-medium'}`}>
       <Header
         config={config}
         auth={auth}
         locked={gate === 'anonymous' || gate === 'expired'}
         busy={busy}
+        consoleOpen={consoleShown}
+        onToggleConsole={toggleConsole}
         onSignIn={beginSignIn}
         onSignOut={endSession}
         onDetails={() => setDetailsOpen(true)}
         onReset={reset}
       />
 
-      {/*
-        The sandbox banner that used to sit here said, at full width and in its own
-        colour, what the "Demo data" chip in the header says in two words — and the
-        confirmation gate says a third time, in the one place it actually changes what
-        somebody is about to do. Three statements of one fact do not make it three times
-        clearer; they make the screen look like a warning about itself. One chip, and
-        the sentence in full at the moment of consent.
-      */}
       {/* The standing half of a dismissed refusal. The dialog can be put away; the fact
           that the concierge will not take instructions cannot, because the composer is
           still on screen and still looks willing. */}
@@ -669,36 +808,44 @@ export default function App() {
 
       {error && (
         <div className="error-bar" role="alert">
-          <span aria-hidden="true">✕</span>
+          <Icon name="xCircle" size={16} />
           <span>{error}</span>
         </div>
       )}
 
-      <div className="workspace">
-        <div className="col">
-          <section className="panel grow">
-            <div className="panel-head">
-              <h2>Conversation</h2>
-              <div className="spacer" />
-              {busy && stage && (
-                <span className="chip">
-                  <span className="dot dot-warn dot-pulse" />
-                  {stage}
-                </span>
-              )}
-            </div>
+      {narrow && (
+        <Tabs pane={pane} onPane={setPane} busy={busy} itemCount={itemCount} awaiting={awaiting} />
+      )}
 
-            <Conversation
-              messages={messages}
-              busy={busy}
-              currentStage={stage}
-              rubric={config.feedback ?? []}
-              rated={rated}
-              starters={config.suggestions ?? []}
-              onStart={send}
-              onRate={rate}
-            />
+      <main className="workspace">
+        <section className="column col-chat" aria-label="Conversation" {...tabpanel('chat')}>
+          <div className="column-head">
+            <span className="column-icon" aria-hidden="true"><Icon name="chat" size={16} /></span>
+            <h2>Conversation</h2>
+            <div className="spacer" />
+            {awaiting ? (
+              <span className="state-chip is-pend"><span className="state-dot" aria-hidden="true" />Awaiting your approval</span>
+            ) : unsettled ? (
+              <span className="state-chip is-pend"><span className="state-dot" aria-hidden="true" />Paused</span>
+            ) : busy ? (
+              <span className="state-chip is-live"><span className="state-dot" aria-hidden="true" />Working</span>
+            ) : null}
+          </div>
 
+          <Conversation
+            messages={messages}
+            busy={busy}
+            live={live}
+            agentsByTurn={agentsByTurn}
+            rubric={config.feedback ?? []}
+            rated={rated}
+            starters={config.suggestions ?? []}
+            trustTest={config.trust_test}
+            onStart={send}
+            onRate={rate}
+          />
+
+          <div className="chat-dock">
             {resumed && (
               <ResumedNotice note={resumed} onDismiss={() => setResumed(null)} />
             )}
@@ -719,39 +866,101 @@ export default function App() {
               />
             )}
 
-            {/* Suppressed while an outcome is unresolved, and that is the point of
-                keeping `outcome` as state at all. The pending confirmation is still in
-                `last` — the failed turn never replaced it — so without this the screen
-                that has just admitted it does not know whether the trip was booked would
-                sit above a one-click Confirm for the same trip. */}
-            {!outcome && last?.pending_confirmation?.awaiting_user_confirmation && (
-              <ConfirmationGate
-                pending={last.pending_confirmation}
+            {/* Both approval surfaces read `awaiting`, so both disappear together while an
+                outcome is unresolved, and both send the same two sentences. */}
+            {awaiting && (
+              <MandateBanner
+                pending={last!.pending_confirmation!}
+                itinerary={itinerary}
                 busy={busy}
-                onConfirm={() => send('Yes, confirm the booking.')}
-                onCancel={() => send('Not yet — hold off on booking.')}
+                expiresAt={expiresAt}
+                onConfirm={() => send(CONFIRM_BOOKING)}
+                onCancel={() => send(DECLINE_BOOKING)}
               />
             )}
 
-            {last?.booking?.confirmed && <BookingConfirmed booking={last.booking} />}
+            {last?.booking?.confirmed && <BookingBanner booking={last.booking} />}
 
-            {/* The starters used to sit here. They are in the empty conversation panel
-                now — see `Conversation` for why the position is not cosmetic.
-
-                `locked` is the same rule the hidden Confirm button obeys. Suppressing
-                that button closed the one-click route to a second confirmation and left
-                the obvious one open: typing the same sentence here. `send` refuses it
-                either way, but a control that silently eats the message is its own kind
-                of lie, so the composer says why it is paused. */}
+            {/* `locked` is the same rule the hidden Confirm button obeys. Suppressing that
+                button closed the one-click route to a second confirmation and left the
+                obvious one open: typing the same sentence here. `send` refuses it either
+                way, but a control that silently eats the message is its own kind of lie,
+                so the composer says why it is paused. */}
             <Composer busy={busy} locked={unsettled} onSend={send} onStop={stop} />
-          </section>
-        </div>
+          </div>
+        </section>
 
-        <div className="col col-trip">
-          <ItineraryPanel itinerary={itinerary} />
-        </div>
+        <section className="column col-trip" aria-label="Trip" {...tabpanel('trip')}>
+          <div className="column-head">
+            <span className="column-icon" aria-hidden="true"><Icon name="map" size={16} /></span>
+            <h2>Trip</h2>
+            <div className="spacer" />
+            {itinerary && itinerary.item_count > 0 && itinerary.pricing && (
+              <button
+                type="button"
+                className="head-total"
+                title="Show the trip summary"
+                onClick={() => reveal(document.getElementById('trip-card'))}
+              >
+                <Icon name="wallet" size={14} /> <span className="num">{money(itinerary.pricing.booked_total_usd)}</span>
+              </button>
+            )}
+          </div>
 
-      </div>
+          {/* One scroll container. A decision the traveller owes, an outcome nobody knows
+              yet, or a booking that has just gone through leads the column; the trip
+              follows. */}
+          <div className="trip-scroll">
+            {lead === 'mandate' && (
+              <ConfirmationGate
+                pending={last!.pending_confirmation!}
+                itinerary={itinerary}
+                busy={busy}
+                expiresAt={expiresAt}
+                onConfirm={() => send(CONFIRM_BOOKING)}
+                onCancel={() => send(DECLINE_BOOKING)}
+              />
+            )}
+            {lead === 'paused' && outcome && outcome !== 'booked' && (
+              <OutcomeCard state={outcome} onCheck={() => { void checkOutcome() }} />
+            )}
+            {lead === 'receipt' && (
+              <BookingConfirmed booking={placed!} itinerary={itinerary} onEvidence={() => downloadEvidence(placed!)} />
+            )}
+
+            <ItineraryPanel
+              itinerary={itinerary}
+              awaiting={awaiting}
+              spendLimit={config.spend_limit_usd}
+              fit={fit}
+              searched={found}
+              canBook={!!canBook}
+              blocked={tripBlocked}
+              follow={!lead}
+              onBook={() => send(REQUEST_BOOKING)}
+            />
+          </div>
+        </section>
+
+        <aside
+          className={`column col-console${consoleShown ? ' is-open' : ''}`}
+          aria-labelledby="console-title"
+          {...tabpanel('agents')}
+        >
+          <AgentConsole
+            config={config}
+            history={history}
+            current={activity}
+            busy={busy}
+            sentAt={sentAt}
+            messages={messages}
+            titles={titles}
+            overlay={!docked && !narrow}
+            onClose={() => setConsoleOpen(false)}
+            onDetails={() => setDetailsOpen(true)}
+          />
+        </aside>
+      </main>
 
       {detailsOpen && (
         <RunDetails
@@ -788,20 +997,65 @@ export default function App() {
   )
 }
 
-/**
- * The stage label shown next to the spinner.
- *
- * Taken from the most recent event rather than from the last `stage` event, because a
- * tool call is the more informative thing to report while it is happening: "Searching
- * flights" tells a viewer more than "Planning", and it is what they are waiting for.
- */
-function currentStage(events: ActivityEvent[]): string {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i]
-    if (e.kind === 'tool') return humanise(e.name)
-    if (e.kind === 'stage') return humanise(e.name)
-  }
-  return 'Thinking'
+/** The three columns as tabs, below 1024px. */
+function Tabs({
+  pane, onPane, busy, itemCount, awaiting,
+}: {
+  pane: Pane
+  onPane: (pane: Pane) => void
+  busy: boolean
+  itemCount: number
+  awaiting: boolean
+}) {
+  const tabs: Array<[Pane, string, IconName]> = [
+    ['chat', 'Chat', 'chat'],
+    ['trip', 'Trip', 'map'],
+    ['agents', 'Agents', 'pulse'],
+  ]
+  const refs = useRef<Partial<Record<Pane, HTMLButtonElement | null>>>({})
+
+  return (
+    <div className="tabs" role="tablist" aria-label="Sections">
+      {tabs.map(([id, label, glyph], i) => (
+        <button
+          key={id}
+          id={`tab-${id}`}
+          ref={(node) => { refs.current[id] = node }}
+          type="button"
+          role="tab"
+          aria-selected={pane === id}
+          aria-controls={`pane-${id}`}
+          tabIndex={pane === id ? 0 : -1}
+          className={`tab${pane === id ? ' is-active' : ''}`}
+          onClick={() => onPane(id)}
+          onKeyDown={(e) => {
+            const moves: Record<string, number> = {
+              ArrowRight: (i + 1) % tabs.length,
+              ArrowLeft: (i - 1 + tabs.length) % tabs.length,
+              Home: 0,
+              End: tabs.length - 1,
+            }
+            if (!(e.key in moves)) return
+            e.preventDefault()
+            const next = tabs[moves[e.key]][0]
+            onPane(next)
+            refs.current[next]?.focus()
+          }}
+        >
+          <Icon name={glyph} size={16} />
+          {label}
+          {id === 'trip' && itemCount > 0 && <span className="tab-badge num">{itemCount}</span>}
+          {id === 'trip' && awaiting && (
+            <>
+              <span className="tab-dot is-pend" aria-hidden="true" />
+              <span className="sr-only">, approval waiting</span>
+            </>
+          )}
+          {id === 'agents' && busy && <span className="tab-dot is-live" aria-hidden="true" />}
+        </button>
+      ))}
+    </div>
+  )
 }
 
 /** Turn a wire-level failure into something a person can act on. */

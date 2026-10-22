@@ -1,22 +1,38 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as api from './api'
-import type { ActivityEvent, Config, FeedbackReceipt, Message, TurnResult } from './types'
+import type { ActivityEvent, Config, FeedbackReceipt, Message, Order, Product, TurnResult } from './types'
 import type { AuthFailure, Interrupted } from './auth'
 import {
   classify, noteInterrupted, rememberSignedIn, signIn, signOut, takeInterrupted,
 } from './auth'
-import { humanise } from './format'
+import { money } from './format'
+import { reveal, useMedia } from './hooks'
+import { evidenceFileName, orderEvidence, saveJson } from './evidence'
+import { activeAgent, fitScores, groupTurns, nowLabel, specialistsOf } from './turn'
 import { AuthGate } from './components/AuthGate'
 import type { OutcomeState } from './components/Recovery'
-import { LockedBar, OutcomeUnknown, ResumedNotice } from './components/Recovery'
+import { LockedBar, OutcomeCard, OutcomeUnknown, ResumedNotice } from './components/Recovery'
 import { Header } from './components/Header'
 import { Conversation } from './components/Conversation'
 import { Composer } from './components/Composer'
 import { CartPanel } from './components/CartPanel'
 import { ProductStrip } from './components/ProductStrip'
-import { ConfirmationGate, OrderPlaced } from './components/Transaction'
+import { ConfirmationGate, MandateBanner, OrderBanner, OrderPlaced } from './components/Transaction'
 import { RunDetails } from './components/RunDetails'
 import { KpiDrawer } from './components/KpiDrawer'
+import { AgentConsole } from './components/AgentConsole'
+import { Icon } from './components/Icon'
+import type { IconName } from './components/Icon'
+
+/*
+ * The two answers to a pending confirmation. The server's consent gate reads the words of
+ * the reply, so these are fixed sentences and both places that offer the choice send them.
+ */
+const CONFIRM_ORDER = 'Yes, place the order.'
+const DECLINE_ORDER = 'Not yet — hold off on checking out.'
+const REQUEST_CHECKOUT = 'I would like to check out now'
+
+type Pane = 'chat' | 'shop' | 'agents'
 
 export default function App() {
   const [config, setConfig] = useState<Config | null>(null)
@@ -42,11 +58,29 @@ export default function App() {
   const [messages, setMessages] = useState<Message[]>([])
   const [activity, setActivity] = useState<ActivityEvent[]>([])
   const [activityNotice, setActivityNotice] = useState('')
+  /**
+   * Every activity event this page has seen, across turns.
+   *
+   * `activity` is cleared when a turn is sent, because it answers "what is the agent doing
+   * now". The console also keeps the earlier turns as one-line summaries, and each reply
+   * names the specialists that worked it, so those read from here. Presentation only:
+   * nothing that decides what may be sent reads this.
+   */
+  const [history, setHistory] = useState<ActivityEvent[]>([])
+  /** When the turn in flight was sent, for the clocks that count it. */
+  const [sentAt, setSentAt] = useState(0)
   const [last, setLast] = useState<TurnResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [kpiOpen, setKpiOpen] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
+
+  // Layout. Three columns at 1280px and up; below that the console becomes a slide-over,
+  // and below 1024px the columns become tabs.
+  const narrow = useMedia('(max-width: 1023.98px)')
+  const docked = useMedia('(min-width: 1280px)')
+  const [pane, setPane] = useState<Pane>('chat')
+  const [consoleOpen, setConsoleOpen] = useState(false)
 
   /**
    * A confirmation whose answer never came back, and what the server later said.
@@ -166,6 +200,7 @@ export default function App() {
       .then((s) => {
         if (!live) return
         setActivity(s.activity ?? [])
+        setHistory(s.activity ?? [])
         setActivityNotice(s.activity_notice ?? '')
         if (!s.cart && !s.products?.length) return
         // `metrics: null` and `restored`, rather than a block of zeros. Nothing here
@@ -264,6 +299,7 @@ export default function App() {
     // history of a turn stays available on the server at /api/turn/{id}/trace.
     setActivity([])
     setActivityNotice('')
+    setSentAt(Date.now())
     setBusy(true)
 
     abort.current = api.streamTurn(text, session, {
@@ -276,7 +312,10 @@ export default function App() {
         // conversation may be assigned one here rather than by the browser.
         if (d.session_id && d.session_id !== session) setSession(d.session_id)
       },
-      onActivity: (e) => setActivity((a) => [...a, e]),
+      onActivity: (e) => {
+        setActivity((a) => [...a, e])
+        setHistory((h) => [...h, e])
+      },
       onDone: (r) => {
         setLast(r)
         setMessages((m) => m.map((msg) =>
@@ -388,7 +427,7 @@ export default function App() {
       // The annotation is a telemetry event like any other, so it belongs in the live
       // feed beside the tool calls — which is also how a demo shows, rather than
       // asserts, that a thumb reaches the trace.
-      setActivity((a) => [...a, {
+      const annotation: ActivityEvent = {
         kind: 'feedback',
         name: input.metric,
         turn_id: input.turnId,
@@ -398,7 +437,9 @@ export default function App() {
         source: 'end_user',
         actor: 'human',
         correlated: receipt.correlated,
-      }])
+      }
+      setActivity((a) => [...a, annotation])
+      setHistory((h) => [...h, annotation])
       return receipt
     },
     [session, recover],
@@ -533,6 +574,7 @@ export default function App() {
     setSession(api.newSession())
     setMessages([])
     setActivity([])
+    setHistory([])
     setActivityNotice('')
     setLast(null)
     setRated(new Set())
@@ -599,6 +641,7 @@ export default function App() {
     setSession(api.newSession())
     setMessages([])
     setActivity([])
+    setHistory([])
     setActivityNotice('')
     setLast(null)
     setRated(new Set())
@@ -615,6 +658,52 @@ export default function App() {
     // reconnect effect read the new session twice for no reason.
     if (!config) setAttempt((n) => n + 1)
   }, [config])
+
+  // ---- presentation -------------------------------------------------------------
+
+  /**
+   * When this browser first saw the confirmation that is now pending, keyed by the turn
+   * that produced it. Every checkout request creates a fresh confirmation on the server,
+   * so a new turn carrying one restarts the clock, and anything else stops it.
+   */
+  const pendingTurn = last?.pending_confirmation?.awaiting_user_confirmation ? (last.turn_id || 'pending') : ''
+  const [heldSince, setHeldSince] = useState<{ turn: string; at: number } | null>(null)
+  useEffect(() => {
+    setHeldSince((prev) => {
+      if (!pendingTurn) return null
+      return prev?.turn === pendingTurn ? prev : { turn: pendingTurn, at: Date.now() }
+    })
+  }, [pendingTurn])
+
+  const agentsByTurn = useMemo(() => {
+    const out: Record<string, string[]> = {}
+    for (const t of groupTurns(history)) out[t.id] = specialistsOf(t.events)
+    return out
+  }, [history])
+  const fit = useMemo(() => fitScores(activity), [activity])
+
+  // When each message first appeared here — for one the shopper sends, the moment it was
+  // sent. Read only by the evidence export.
+  const seenAt = useRef(new Map<string, number>())
+  useEffect(() => {
+    for (const m of messages) if (!seenAt.current.has(m.id)) seenAt.current.set(m.id, Date.now())
+  }, [messages])
+
+  const downloadEvidence = useCallback((order: Order) => {
+    if (!config) return
+    saveJson(evidenceFileName(order.order_reference), orderEvidence({
+      config, session, order, cart: last?.cart ?? null, messages, history, seenAt: seenAt.current,
+    }))
+  }, [config, session, last, messages, history])
+
+  const toggleConsole = useCallback(() => {
+    if (narrow) setPane((p) => (p === 'agents' ? 'chat' : 'agents'))
+    else setConsoleOpen((open) => !open)
+  }, [narrow])
+
+  const addToCart = useCallback((p: Product) => {
+    send(`Add the ${p.title} (${p.product_id}) to my cart.`)
+  }, [send])
 
   // ---- render -------------------------------------------------------------------
 
@@ -637,7 +726,6 @@ export default function App() {
     return <div className="boot"><div className="spinner" /><p>Starting the shopping concierge…</p></div>
   }
 
-  const stage = currentStage(activity)
   const cart = last?.cart ?? null
   // Suppressed while an outcome is unresolved, and that is the point of keeping
   // `outcome` as state at all. The pending confirmation is still in `last` — the failed
@@ -647,28 +735,82 @@ export default function App() {
   // otherwise point at a control that is no longer there.
   const awaiting = !outcome && !!last?.pending_confirmation?.awaiting_user_confirmation
 
+  /**
+   * Why the shop's own buttons — Add to cart, Check out — cannot send right now.
+   *
+   * The composer's conditions plus one: an open approval. Changing the basket under a
+   * pending mandate would leave the shopper approving a total that no longer describes
+   * the cart. `send` refuses the rest regardless; this is the half that says why.
+   */
+  const shopBlocked = busy
+    ? 'Wait for the current turn to finish.'
+    : unsettled
+      ? 'Paused until we know what happened to your last confirmation.'
+      : awaiting
+        ? 'Answer the pending approval first.'
+        : gate
+          ? 'Sign in again to change this cart.'
+          : ''
+
+  const draft = cart?.cart_status === 'draft' && cart.line_count > 0
+  const inCart: Record<string, number> = {}
+  if (draft) for (const l of cart!.lines) inCart[l.product_id] = l.quantity
+  const cartCount = draft ? cart!.item_count : 0
+  const canCheckout = draft && !last?.pending_confirmation?.awaiting_user_confirmation && !unsettled
+  const ttl = config.confirmation_ttl_s
+  const expiresAt = heldSince && ttl ? heldSince.at + ttl * 1000 : null
+  const live = {
+    label: nowLabel(activity),
+    agents: specialistsOf(activity),
+    active: activeAgent(activity),
+    since: sentAt,
+  }
+  const consoleShown = docked || (narrow ? pane === 'agents' : consoleOpen)
+  const tabpanel = (id: Pane) => (narrow
+    ? { role: 'tabpanel', id: `pane-${id}`, 'aria-labelledby': `tab-${id}`, hidden: pane !== id }
+    : { id: `pane-${id}` })
+
+  // The order the shop column leads with, when one has just been placed. An outcome that
+  // resolved to `ordered` has no turn result behind it, so its receipt is read off the
+  // cart the server reported — the record that settled the question.
+  const placed: Order | null = last?.order?.confirmed
+    ? last.order
+    : outcome === 'ordered' && cart?.cart_status === 'ordered'
+      ? {
+          confirmed: true,
+          order_reference: cart.order_reference,
+          order_total_usd: cart.order_total_usd,
+          line_count: cart.line_count,
+        }
+      : null
+  const lead = awaiting ? 'mandate' : unsettled ? 'paused' : placed ? 'receipt' : null
+  const products = (
+    <ProductStrip
+      products={last?.products ?? []}
+      comparison={last?.comparison ?? null}
+      fit={fit}
+      inCart={inCart}
+      blocked={shopBlocked}
+      onAdd={addToCart}
+    />
+  )
+
   return (
-    <div className="app">
+    <div className={`app ${narrow ? 'is-narrow' : docked ? 'is-docked' : 'is-medium'}`}>
       <Header
         config={config}
         auth={auth}
         locked={gate === 'anonymous' || gate === 'expired'}
         busy={busy}
-        cartCount={cart?.cart_status === 'draft' ? cart.item_count : 0}
+        cartCount={cartCount}
+        consoleOpen={consoleShown}
+        onToggleConsole={toggleConsole}
         onSignIn={beginSignIn}
         onSignOut={endSession}
         onDetails={() => setDetailsOpen(true)}
         onReset={reset}
       />
 
-      {/*
-        The sandbox banner that used to sit here said, at full width and in its own
-        colour, what the "Demo data" chip in the header says in two words — and the
-        confirmation gate says a third time, in the one place it actually changes what
-        somebody is about to do. Three statements of one fact do not make it three times
-        clearer; they make the screen look like a warning about itself. One chip, and the
-        sentence in full at the moment of consent.
-      */}
       {/* The standing half of a dismissed refusal. The dialog can be put away; the fact
           that the concierge will not take instructions cannot, because the composer is
           still on screen and still looks willing. */}
@@ -678,36 +820,44 @@ export default function App() {
 
       {error && (
         <div className="error-bar" role="alert">
-          <span aria-hidden="true">✕</span>
+          <Icon name="xCircle" size={16} />
           <span>{error}</span>
         </div>
       )}
 
-      <div className="workspace">
-        <div className="col">
-          <section className="panel grow">
-            <div className="panel-head">
-              <h2>Conversation</h2>
-              <div className="spacer" />
-              {busy && stage && (
-                <span className="chip">
-                  <span className="dot dot-warn dot-pulse" />
-                  {stage}
-                </span>
-              )}
-            </div>
+      {narrow && (
+        <Tabs pane={pane} onPane={setPane} busy={busy} cartCount={cartCount} awaiting={awaiting} />
+      )}
 
-            <Conversation
-              messages={messages}
-              busy={busy}
-              currentStage={stage}
-              rubric={config.feedback ?? []}
-              rated={rated}
-              starters={config.suggestions ?? []}
-              onStart={send}
-              onRate={rate}
-            />
+      <main className="workspace">
+        <section className="column col-chat" aria-label="Conversation" {...tabpanel('chat')}>
+          <div className="column-head">
+            <span className="column-icon" aria-hidden="true"><Icon name="chat" size={16} /></span>
+            <h2>Conversation</h2>
+            <div className="spacer" />
+            {awaiting ? (
+              <span className="state-chip is-pend"><span className="state-dot" aria-hidden="true" />Awaiting your approval</span>
+            ) : unsettled ? (
+              <span className="state-chip is-pend"><span className="state-dot" aria-hidden="true" />Paused</span>
+            ) : busy ? (
+              <span className="state-chip is-live"><span className="state-dot" aria-hidden="true" />Working</span>
+            ) : null}
+          </div>
 
+          <Conversation
+            messages={messages}
+            busy={busy}
+            live={live}
+            agentsByTurn={agentsByTurn}
+            rubric={config.feedback ?? []}
+            rated={rated}
+            starters={config.suggestions ?? []}
+            trustTest={config.trust_test}
+            onStart={send}
+            onRate={rate}
+          />
+
+          <div className="chat-dock">
             {resumed && (
               <ResumedNotice note={resumed} onDismiss={() => setResumed(null)} />
             )}
@@ -728,26 +878,25 @@ export default function App() {
               />
             )}
 
+            {/* Both approval surfaces read `awaiting`, so both disappear together while an
+                outcome is unresolved, and both send the same two sentences. */}
             {awaiting && (
-              <ConfirmationGate
+              <MandateBanner
                 pending={last!.pending_confirmation!}
                 busy={busy}
-                onConfirm={() => send('Yes, place the order.')}
-                onCancel={() => send('Not yet — hold off on checking out.')}
+                expiresAt={expiresAt}
+                onConfirm={() => send(CONFIRM_ORDER)}
+                onCancel={() => send(DECLINE_ORDER)}
               />
             )}
 
-            {last?.order?.confirmed && <OrderPlaced order={last.order} />}
+            {last?.order?.confirmed && <OrderBanner order={last.order} />}
 
-            {/* The starters used to sit here, gated on an empty conversation. They are in
-                the empty conversation panel now, which is the same condition expressed as
-                structure — see `Conversation` for why the position is not cosmetic.
-
-                `locked` is the same rule the hidden Confirm button obeys. Suppressing
-                that button closed the one-click route to a second confirmation and left
-                the obvious one open: typing the same sentence here. `send` refuses it
-                either way, but a control that silently eats the message is its own kind
-                of lie, so the composer says why it is paused. */}
+            {/* `locked` is the same rule the hidden Confirm button obeys. Suppressing that
+                button closed the one-click route to a second confirmation and left the
+                obvious one open: typing the same sentence here. `send` refuses it either
+                way, but a control that silently eats the message is its own kind of lie,
+                so the composer says why it is paused. */}
             <Composer
               busy={busy}
               awaitingConfirmation={awaiting}
@@ -755,18 +904,75 @@ export default function App() {
               onSend={send}
               onStop={stop}
             />
-          </section>
-        </div>
+          </div>
+        </section>
 
-        <div className="col col-results">
-          <ProductStrip products={last?.products ?? []} comparison={last?.comparison ?? null} />
-        </div>
+        <section className="column col-shop" aria-label="Shop" {...tabpanel('shop')}>
+          <div className="column-head">
+            <span className="column-icon" aria-hidden="true"><Icon name="store" size={16} /></span>
+            <h2>Shop</h2>
+            <div className="spacer" />
+            {cart && cart.line_count > 0 && (
+              <button
+                type="button"
+                className="head-total"
+                title="Show the cart"
+                onClick={() => reveal(document.getElementById('cart-card'))}
+              >
+                <Icon name="cart" size={14} /> <span className="num">{money(cart.order_total_usd)}</span>
+              </button>
+            )}
+          </div>
 
-        <div className="col col-cart">
-          <CartPanel cart={cart} />
-        </div>
+          {/* One scroll container. A decision the shopper owes, an outcome nobody knows
+              yet, or an order that has just gone through leads the column; otherwise the
+              products do. */}
+          <div className="shop-scroll">
+            {lead === 'mandate' && (
+              <ConfirmationGate
+                pending={last!.pending_confirmation!}
+                busy={busy}
+                expiresAt={expiresAt}
+                onConfirm={() => send(CONFIRM_ORDER)}
+                onCancel={() => send(DECLINE_ORDER)}
+              />
+            )}
+            {lead === 'paused' && outcome && outcome !== 'ordered' && (
+              <OutcomeCard state={outcome} onCheck={() => { void checkOutcome() }} />
+            )}
+            {lead === 'receipt' && <OrderPlaced order={placed!} onEvidence={() => downloadEvidence(placed!)} />}
 
-      </div>
+            {!lead && products}
+            <CartPanel
+              cart={cart}
+              spendLimit={config.spend_limit_usd}
+              canCheckout={!!canCheckout}
+              blocked={shopBlocked}
+              onCheckout={() => send(REQUEST_CHECKOUT)}
+            />
+            {lead && products}
+          </div>
+        </section>
+
+        <aside
+          className={`column col-console${consoleShown ? ' is-open' : ''}`}
+          aria-labelledby="console-title"
+          {...tabpanel('agents')}
+        >
+          <AgentConsole
+            config={config}
+            history={history}
+            current={activity}
+            busy={busy}
+            sentAt={sentAt}
+            messages={messages}
+            products={last?.products ?? []}
+            overlay={!docked && !narrow}
+            onClose={() => setConsoleOpen(false)}
+            onDetails={() => setDetailsOpen(true)}
+          />
+        </aside>
+      </main>
 
       {detailsOpen && (
         <RunDetails
@@ -803,6 +1009,67 @@ export default function App() {
   )
 }
 
+/** The three columns as tabs, below 1024px. */
+function Tabs({
+  pane, onPane, busy, cartCount, awaiting,
+}: {
+  pane: Pane
+  onPane: (pane: Pane) => void
+  busy: boolean
+  cartCount: number
+  awaiting: boolean
+}) {
+  const tabs: Array<[Pane, string, IconName]> = [
+    ['chat', 'Chat', 'chat'],
+    ['shop', 'Shop', 'store'],
+    ['agents', 'Agents', 'pulse'],
+  ]
+  const refs = useRef<Partial<Record<Pane, HTMLButtonElement | null>>>({})
+
+  return (
+    <div className="tabs" role="tablist" aria-label="Sections">
+      {tabs.map(([id, label, glyph], i) => (
+        <button
+          key={id}
+          id={`tab-${id}`}
+          ref={(node) => { refs.current[id] = node }}
+          type="button"
+          role="tab"
+          aria-selected={pane === id}
+          aria-controls={`pane-${id}`}
+          tabIndex={pane === id ? 0 : -1}
+          className={`tab${pane === id ? ' is-active' : ''}`}
+          onClick={() => onPane(id)}
+          onKeyDown={(e) => {
+            const moves: Record<string, number> = {
+              ArrowRight: (i + 1) % tabs.length,
+              ArrowLeft: (i - 1 + tabs.length) % tabs.length,
+              Home: 0,
+              End: tabs.length - 1,
+            }
+            if (!(e.key in moves)) return
+            e.preventDefault()
+            const next = tabs[moves[e.key]][0]
+            onPane(next)
+            refs.current[next]?.focus()
+          }}
+        >
+          <Icon name={glyph} size={16} />
+          {label}
+          {id === 'shop' && cartCount > 0 && <span className="tab-badge num">{cartCount}</span>}
+          {id === 'shop' && awaiting && (
+            <>
+              <span className="tab-dot is-pend" aria-hidden="true" />
+              <span className="sr-only">, approval waiting</span>
+            </>
+          )}
+          {id === 'agents' && busy && <span className="tab-dot is-live" aria-hidden="true" />}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** What to say on reconnect, based on what actually came back. */
 function resumeText(s: api.SessionState): string {
   if (s.cart && s.cart.line_count > 0 && s.cart.cart_status === 'draft') {
@@ -821,22 +1088,6 @@ function resumeText(s: api.SessionState): string {
     `product${s.products.length === 1 ? '' : 's'} we were looking at. Ask me to ` +
     `compare them, or tell me what else you need.`
   )
-}
-
-/**
- * The stage label shown next to the spinner.
- *
- * Taken from the most recent event rather than from the last `stage` event, because a
- * tool call is the more informative thing to report while it is happening: "Search
- * catalog" tells a viewer more than "Planning", and it is what they are waiting for.
- */
-function currentStage(events: ActivityEvent[]): string {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i]
-    if (e.kind === 'tool') return humanise(e.name)
-    if (e.kind === 'stage') return humanise(e.name)
-  }
-  return 'Thinking'
 }
 
 /** Turn a wire-level failure into something a person can act on. */

@@ -33,6 +33,9 @@ class Specialist:
     description: str
     tools: frozenset[str]
     instructions: str
+    #: Shown only on the coordinator's delegation tool. ``description`` is also the option
+    #: text Decision-1 routes on, so widening it would move the calibrated routing.
+    delegation_note: str = ""
 
     @property
     def delegation(self) -> str:
@@ -48,6 +51,8 @@ SPECIALISTS = (
         }),
         "Return only actual retrieved destination and offer IDs. Respect dates, party size"
         " and budget. Compare facts, not invented availability. Do not create itineraries or book.",
+        "It also answers when to go: destination details give the best and shoulder months,"
+        " average highs by month, typical daily spend and entry notes.",
     ),
     Specialist(
         "itinerary", "Build, inspect and change an itinerary from retrieved offers.",
@@ -85,6 +90,8 @@ Delegate destination/flight/hotel/activity discovery to delegate_offers; itinera
 and changes to delegate_itinerary; arithmetic and budget checks to delegate_budget; booking
 preparation, confirmation and status to delegate_booking. Sequence dependencies: obtain real
 offers, construct the requested itinerary, price it, then prepare a requested booking.
+When a request has parts that belong to different specialists, such as when to go and what
+it costs, delegate each part before you answer; never answer a part from memory.
 Never fan out mutations or confirmations. Include the traveler's constraints and exact returned
 IDs in each task. Specialists do not retain conversation history. Keep preference tools, skills
 and governed web context at the coordinator. Explain only facts returned by tools and models.
@@ -217,7 +224,7 @@ def stopped_turn_reply() -> str | None:
         if "decision_action_not_approved" in refusals else "A Decision-1 check stopped this turn."
     ]
     if saved:
-        parts.append(f"Saved before it stopped: {', '.join(saved)}.")
+        parts.append(f"Saved before it stopped: {', '.join(name.replace('_', ' ') for name in saved)}.")
     if not COMMITMENT_TOOLS.intersection(saved):
         parts.append("No booking was made.")
     parts.append("Tell me the next step you want and I will check it again.")
@@ -292,7 +299,8 @@ def middleware(
                     " yourself, or ask a clarifying question if essential information is missing."
                     if budget.route == UNCERTAIN_ROUTE else
                     f"Decision-1 selected delegate_{budget.route} for the first specialist handoff."
-                    " You must use that handoff first; later steps may use other specialists as needed."
+                    " You must use that handoff first. Before you reply, delegate any part of the request"
+                    " that specialist could not answer to the specialist whose tools can."
                 )
                 context.messages = [*context.messages, Message(role="system", contents=[Content.from_text(instruction)])]
             if role != "coordinator":
@@ -558,7 +566,8 @@ def build_coordinator(
             default_options={"store": False, "parallel_tool_calls": False},
         )
         delegation_tools.append(specialist.as_tool(
-            name=role.delegation, description=role.description, propagate_session=False,
+            name=role.delegation, description=" ".join(filter(None, (role.description, role.delegation_note))),
+            propagate_session=False,
         ))
     coordinator_tools = [*parts["coordinator"], *delegation_tools]
     if toolbox is not None:

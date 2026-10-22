@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon } from './Icon'
 
 interface Props {
   busy: boolean
@@ -46,22 +47,18 @@ export function Composer({ busy, awaitingConfirmation, locked, onSend, onStop }:
   return (
     <div className="composer">
       {/*
-        The starters used to sit here, behind an `!awaitingConfirmation` guard: they are
-        browsing prompts — "show me laptops under $1,200" — and offering one beside a live
-        "shall I place this order?" is an invitation to click by reflex and have the
-        question answered by a change of subject. They are in the empty conversation panel
-        now (see `Conversation` for why the position is not cosmetic), which makes that
-        guard structural rather than conditional — a pending checkout and an empty
-        conversation cannot both be true. The confirmation still has to be answered
-        deliberately or not at all; `awaitingConfirmation` remains, because the placeholder
-        below is the other half of saying so.
+        The starters are in the empty conversation panel, never here: offering "show me
+        laptops under $1,200" beside a live "shall I place this order?" invites a reflex
+        click that answers the question with a change of subject. `awaitingConfirmation`
+        remains because the placeholder below is the other half of saying so.
       */}
-      <div className="composer-row">
+      <div className={`composer-shell${locked ? ' is-locked' : ''}`}>
         <label className="sr-only" htmlFor="composer-input">Message the shopping concierge</label>
         <textarea
           id="composer-input"
           ref={box}
           value={text}
+          rows={1}
           disabled={busy || locked}
           placeholder={
             // `locked` first. It and `awaitingConfirmation` can both be true — the
@@ -75,30 +72,34 @@ export function Composer({ busy, awaitingConfirmation, locked, onSend, onStop }:
           }
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            // Enter sends; Shift+Enter is a newline. A multi-line brief — "under $300",
-            // "noise cancelling", "must last a 10 hour flight" on separate lines — is a
-            // normal thing to type here, so the newline has to remain reachable.
+            // Enter sends; Shift+Enter is a newline. A multi-line brief is a normal thing
+            // to type here, so the newline has to remain reachable.
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
               send()
             }
           }}
         />
-        {/* The Stop title used to say the server stops the work. It says no such thing:
-            this closes the connection, and work the planner has already dispatched
-            carries on without anyone listening to it. */}
+        {/* Stop closes this browser's connection. Work the planner has already
+            dispatched carries on without anyone listening to it, and the title says so. */}
         {busy ? (
-          <button className="btn btn-danger" onClick={onStop} title="Stop listening to this turn. Work the concierge has already started is not withdrawn.">
-            Stop
+          <button
+            type="button"
+            className="btn btn-danger composer-btn"
+            onClick={onStop}
+            title="Stop listening to this turn. Work the concierge has already started is not withdrawn."
+          >
+            <Icon name="stop" size={16} /> Stop
           </button>
         ) : (
           <button
-            className="btn"
+            type="button"
+            className="btn btn-primary composer-btn"
             onClick={send}
             disabled={locked || !text.trim()}
             title={locked ? 'Paused until the outstanding confirmation is settled.' : undefined}
           >
-            Send
+            <Icon name="send" size={16} /> Send
           </button>
         )}
       </div>
@@ -107,7 +108,10 @@ export function Composer({ busy, awaitingConfirmation, locked, onSend, onStop }:
         {locked
           ? 'Paused: a confirmation is outstanding and this page does not know what became of it. '
             + 'Use the check above — it only reads your cart back, and orders nothing.'
-          : 'Enter to send · Shift+Enter for a new line · nothing is ordered without your explicit confirmation'}
+          : <>
+              <Icon name="lock" size={12} /> Nothing is ordered without your explicit approval
+              <span className="composer-keys"> · Enter to send · Shift+Enter for a new line</span>
+            </>}
       </p>
     </div>
   )
