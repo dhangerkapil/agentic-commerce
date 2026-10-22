@@ -5,7 +5,7 @@ enabled. Measured *simulated* application journeys passed there: single runs, ag
 generated inventory, with no payment, card or Visa operation. The web UI journeys
 exercise the API container; the hosted agents were invoked separately (see
 [Second estate](#second-estate-live-calibration-and-end-to-end-2026-10-21) and the
-[second follow-up](#phase-1-second-follow-up-2026-10-22)). The rest of
+[third follow-up](#phase-1-third-follow-up-2026-10-22)). The rest of
 this paragraph describes the first estate: the last verified deployment there is four D135 images in isolated D136 hosted/API candidates.
 Native conversation, authenticated API, evaluation and release acceptance remain
 incomplete. The Responses input correction and security/quality extension are now
@@ -423,7 +423,7 @@ agents were redeployed from it.
 | Finding | Change | Evidence |
 |---|---|---|
 | **P2: a queued message waited for the session lock outside its deadline.** The handler sent `accepted`, then waited for the conversation's lock with no limit. The reviewer's exact-source reproduction showed no terminal frame after the scaled ingress budget, and the turn never started. | <ul><li>The wait is bounded. A streamed message may start only while its whole backstop, then the stop and the outcome read, still fit before the ingress limit: about 10 s after arrival with the deployed 180 s budget.</li><li>When the wait runs out, the stream ends with an `error` frame (`code: session_busy`, `started: false`) and starts nothing. The earlier turn is left alone.</li><li>The lock now belongs to the turn and is released when the turn ends, so a later message never runs beside one still unwinding.</li><li>A stream that ends early stops its turn.</li></ul> | <ul><li>A contention test per domain: a running turn holds the session, and a second message gets `session_busy` within the scaled 0.5 s while the first still runs. The first finishes undisturbed, and nothing is started for the second.</li><li>The same test fails on the previous handler in both domains.</li><li>A harness using the reviewer's method on the new source: `session_busy` 0.047 s after `accepted` at a 0.1 s budget. The turn was never called, and the holder was undisturbed.</li></ul> |
-| **P1 acceptance gap: hosted stops ended in `response.failed`.** The Responses host reads the coordinator's stream itself. So a Decision-1 refusal that halted the turn ended the response `failed`/`server_error`, with the exception's text and no reply. The API's planner settles the same exception from the store; the hosted path did not. | <ul><li>A hosted-only agent middleware, `streamed_turn_outcome`, sits outermost on the coordinator; only `host.py` attaches it.</li><li>A streamed run that stops or fails now ends with the same store-reconciled stop or failure reply the API gives, as its final message. It records `turn_exception` and `turn_reconciled`.</li><li>It is bounded by the turn's own 180 s budget, a 10 s grace, then the 8 s store read. A stalled read answers unknown.</li><li>Nothing is retried, and the refused step still never runs. Non-streamed runs (the API) are untouched.</li></ul> | An in-process test, through the real `ResponsesHostServer`, the real coordinator, scripted model clients and a mocked Decision-1, in both domains: <ul><li>A Decision-1 stop now ends `response.completed` with the stop reply ("…No order was placed." / "No booking was made."), state `not_committed`.</li><li>An unrelated failure ends `completed` with the generic failure reply.</li><li>A stalled store read ends with "could not confirm" (`unknown`) within the bound.</li><li>Without the middleware, the same test reproduces `response.failed` in both domains.</li></ul> |
+| **P1 acceptance gap: hosted stops ended in `response.failed`.** The Responses host reads the coordinator's stream itself. So a Decision-1 refusal that halted the turn ended the response `failed`/`server_error`, with the exception's text and no reply. The API's planner settles the same exception from the store; the hosted path did not. | <ul><li>A hosted-only agent middleware, `streamed_turn_outcome`, sits outermost on the coordinator; only `host.py` attaches it.</li><li>A streamed run that stops or fails now ends with the same store-reconciled stop or failure reply the API gives, as its final message. It records `turn_exception` and `turn_reconciled`.</li><li>It was described as bounded by the turn's own 180 s budget, a 10 s grace, then the 8 s store read. That did not hold when a stream's cleanup outlasted its cancellation; see the [third follow-up](#phase-1-third-follow-up-2026-10-22).</li><li>Nothing is retried, and the refused step still never runs. Non-streamed runs (the API) are untouched.</li></ul> | An in-process test, through the real `ResponsesHostServer`, the real coordinator, scripted model clients and a mocked Decision-1, in both domains: <ul><li>A Decision-1 stop now ends `response.completed` with the stop reply ("…No order was placed." / "No booking was made."), state `not_committed`.</li><li>An unrelated failure ends `completed` with the generic failure reply.</li><li>A stalled store read ends with "could not confirm" (`unknown`) within the bound.</li><li>Without the middleware, the same test reproduces `response.failed` in both domains.</li></ul> |
 | **Tests: the owner-scope scan failed at `4 >= 5`.** The session-history read had moved to `activity.session_events`, which the regex did not match, so that read's ownership was no longer checked. | The scan covers `activity.` as well as `telemetry.` reads. It finds all five reads in each `api.py`, each with `owner=`. The floor stays at 5. | It passes in both apps, and removing `owner=` from the `activity` read is reported. |
 | **Travel replies quoted field names** (`booked_total_usd`, `estimated_total_usd`). | <ul><li>The Travel instructions name them the booking total and the estimated trip total, and forbid field names in replies.</li><li>The API reply passes through `customer_wording`, which replaces either name.</li><li>Fields, arithmetic, tool results and Decision-1 inputs are unchanged.</li></ul> | <ul><li>The saved reply's sentences now read "estimated trip total $1640.84" and "The booking total is $650.84".</li><li>A test of the live path through `_live_turn`.</li><li>A test of the instruction text.</li></ul> |
 
@@ -431,8 +431,11 @@ agents were redeployed from it.
 - Shared evaluations: 266 passed in each venv, 0 failed, with the usual `-k shopping` /
   `-k travel` selection.
 - App suites: **not green**. The identity failure is fixed. The remaining five per app are the
-  known ones: edge telemetry, memory boundary ×2, contamination ×2. The memory-boundary
-  failures were re-run against the previous `agent.py` and fail the same way.
+  known ones: edge telemetry, memory boundary ×2, contamination ×2. The two memory-boundary
+  tests fail inside `composition()` because their stub settings (a `SimpleNamespace`) have
+  no `multi_agent` field. They fail the same way on the previous `agent.py`. That is a
+  fixture gap: it is no evidence about the live memory provider either way, and it is not a
+  pass.
 
   | App | Tests | Passed | Skipped | Failed |
   |---|---:|---:|---:|---:|
@@ -466,6 +469,62 @@ What this does **not** establish:
 - **Hosted Travel wording.** The hosted reply relies on the instruction alone. The
   deterministic check runs on the API reply only.
 - **The UI.** It was not driven, and every changed UI step stays Unrehearsed.
+
+### Phase-1 third follow-up (2026-10-22)
+
+A review of `8e406438` and `d72c769e` accepted the following:
+- the lock bound and the owner-scope scan;
+- the Travel API wording;
+- the 266 selected tests per domain;
+- the new API deployments;
+- the two hosted planning responses.
+
+It reproduced one defect in the hosted adapter. Commit `5173efdd` fixes it, and only the two
+hosted agents were redeployed.
+
+| Finding | Change | Evidence |
+|---|---|---|
+| **P2: a stopped stream's cleanup could hold the hosted reply.** The adapter awaited the coordinator's stream under `asyncio.timeout` and then closed it inline. The framework's `ResponseStream` awaits provider cleanup while it handles a cancellation. So a cleanup that outlasted its cancellation kept the request open past its budget, and the store read never began. The reviewer reproduced it at a 0.02 s budget: still pending at 0.125 s and 0.140 s. | <ul><li>The run now goes in a task of its own: the rest of the pipeline, its stream and its final response. The adapter waits on it only with time limits and never awaits its cancellation.</li><li>The reply deadline is the turn budget plus a 10 s grace. The adapter then asks the run to stop and waits at most 5 s.</li><li>A run not confirmed stopped is reported in flight. The outcome is `unknown`, never `not_committed`, and the reply says "Please don't confirm again — ask me to check the … status first".</li><li>The run's eventual end is recorded by a done callback, without blocking the reply: a log warning, plus a `turn_producer_ended` record in the event log. Nothing is retried or restarted.</li><li>The hosted reply is now bounded by 180 + 10 + 5 + 8 = **203 s**, plus writing the final message.</li></ul> | A hosted request through the real `ResponsesHostServer`, in both domains. The coordinator's model stream never answers; once cancelled, its cleanup ignores cancellation until released. With bounds scaled to 0.1 s + 0.05 s + 0.05 s: <ul><li>The reply completed in 0.30 s (Shopping) and 0.27 s (Travel), while the cleanup was still pending.</li><li>State `unknown`, `in_flight` true, cause `timeout`, under the request's own user and session.</li><li>One routing decision and one model call; no specialist and no tool.</li><li>After release, the run's end was recorded as `cancelled` against the same turn.</li><li>The same test fails on the previous adapter in both domains: the reply was still pending after 5 s.</li><li>The accepted refusal, unrelated-failure and slow-store tests pass unchanged.</li></ul> |
+
+**Verification.**
+- Shared evaluations: 267 passed in each venv (the accepted 266 plus the new regression),
+  0 failed.
+- Affected app test files: Shopping 259 passed, Travel 235 passed, 0 failed. These cover
+  orchestration, agent, host, entry points, API, lifecycle, feedback and deployment config.
+- The full app suites were not re-run. Their last result, on `8e406438`, stands: five known
+  failures per app, so they are not green.
+
+**Deployed** from `5173efdd`, hosted agents only. The APIs are unchanged, on their
+`8e406438` revisions: this batch changes only the hosted adapter, which the API never
+attaches.
+
+| Component | Identity | State |
+|---|---|---|
+| Shopping hosted agent | version 11, image `azd-deploy-1792648373` (`sha256:bb43573e…c3a3`) | Active |
+| Travel hosted agent | version 14, image `azd-deploy-1792648583` (`sha256:1fd946d0…0473`) | Active |
+
+**Live checks on the new versions.** Fresh and nonmutating, through `azd ai agent invoke`:
+
+| Check | Shopping 11 | Travel 14 |
+|---|---|---|
+| A planning question | `response.completed` in 38 s. Offers handoff and a monitor recommendation. Request 17.3 s | `response.completed` in 44 s. Budget and offers handoffs and a hotel price range. Request 23.7 s |
+| A request with no user words (a single space): the coordinator refuses it, because routing requires the user's own words | `response.completed` with "Something went wrong while I was working on that…". Request 1.70 s. No model, Decision-1 or tool call; one read-only Cosmos query (the adapter's store read) | Same reply. Request 1.54 s. Same calls |
+
+Neither planning question wrote a cart, itinerary, hold, order or booking. As with any turn,
+the session-activity record and the platform's conversation memory were updated.
+
+What this does **not** establish:
+- **A live Decision-1 stop on the new versions.** It was not triggered; that would replay the
+  trust test. The refusal above is an orchestration refusal. It exercises the same changed
+  adapter path, but ends in the generic failure reply, not the Decision-1 stop reply.
+- **The delayed-cleanup path on the deployed agents.** There was no live fault injection. The
+  path is proven in-process.
+- **The adapter's own records in Application Insights.** In the hosted container,
+  `turn_exception` and `turn_reconciled`, and a refusal raised before routing, are written to
+  the in-process event log. They are not exported, because they are emitted outside a model,
+  tool or Decision-1 span. The live refusal is evidenced by the response stream and the
+  request's dependency spans.
+- **The UI.** It was not driven.
 
 ## Owned targets and two separate entry paths
 

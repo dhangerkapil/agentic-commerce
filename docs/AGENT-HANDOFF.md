@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-22 UTC**, updated after the phase-1 second follow-up. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-22 UTC**, updated after the phase-1 third follow-up. Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,7 +9,23 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: phase-1 second follow-up (2026-10-22)
+### Latest continuation: phase-1 third follow-up (2026-10-22)
+
+A fourth external review, of `8e406438` and `d72c769e`, accepted the lock bound, the
+owner-scope scan, the Travel API wording, the selected tests, the API deployments and the
+hosted planning responses. It reproduced one hosted-adapter defect, fixed in `5173efdd`. Only
+the hosted agents were redeployed. Details:
+[docs/12, third follow-up](12-decision1-rollout-and-evaluation.md#phase-1-third-follow-up-2026-10-22).
+
+| Work | Status |
+| --- | --- |
+| P2: hosted reply held by a stream's cleanup | Fixed. The run now goes in its own task; the adapter waits only with time limits. A run not confirmed stopped is reported in flight (`unknown`), and its end is recorded later. The hosted reply is bounded by about 203 s (180 + 10 + 5 + 8). A delayed-cleanup regression passes in both domains and fails on the previous adapter |
+| Deployed | Hosted agents Shopping 11 and Travel 14, from `5173efdd`, active. APIs unchanged on their `8e406438` revisions |
+| Live checks | <ul><li>Each new version completed one planning question.</li><li>Each refused one request with no user words, ending `completed` with the store-reconciled failure reply (no model, Decision-1 or tool call).</li><li>A Decision-1 stop and the slow-cleanup path were not triggered live.</li></ul> |
+| Tests | Shared evaluations 267 + 267 passed. Affected app test files 259 + 235 passed. Full suites not re-run: their last result is 5 known failures per app, so they are not green. The two memory-boundary failures are a fixture gap (stub settings without `multi_agent`), not evidence about the live provider |
+| Not done | <ul><li>No UI rehearsal: browser control is stopped.</li><li>The adapter's own `turn_exception`/`turn_reconciled` records are not exported to Application Insights from the hosted container.</li><li>The Visa MCP integration is queued and **not** built.</li></ul> |
+
+### Earlier continuation: phase-1 second follow-up (2026-10-22)
 
 A third external review, of commit `35eb9f73`, accepted the ambiguous-confirmation fix, the
 new-build API journeys and the architect-reviewed diagrams, and raised four findings. Code
@@ -19,10 +35,10 @@ Details: [docs/12, second follow-up](12-decision1-rollout-and-evaluation.md#phas
 | Work | Status |
 | --- | --- |
 | P2 session-lock wait | Fixed. A streamed message waits for an earlier turn only while its backstop still fits; then it answers `session_busy` (`started: false`) and starts nothing. The lock lasts as long as the turn |
-| Hosted stops | Fixed. A hosted-only middleware ends a stopped or failed streamed turn with the API's store-reconciled reply instead of `response.failed`. Proven in-process through the real hosted server |
+| Hosted stops | Fixed. A hosted-only middleware ends a stopped or failed streamed turn with the API's store-reconciled reply instead of `response.failed`. Proven in-process through the real hosted server. Its time bound was corrected in the third follow-up |
 | Owner-scope scan | Fixed. The scan now also covers `activity.session_events`: five reads, all owner-scoped |
 | Travel field names | Fixed. Replies name the booking total and the estimated trip total; the API reply is checked on the way out |
-| Deployed | All from `8e406438`. APIs `ac-shopping-api--azd-1792646226` and `ac-travel-api--azd-1792646585`, healthy at 100% traffic, served bundles unchanged. Hosted agents Shopping 10 and Travel 13, active; each served one new planning question to `response.completed` |
+| Deployed | All from `8e406438`. APIs `ac-shopping-api--azd-1792646226` and `ac-travel-api--azd-1792646585`, healthy at 100% traffic, served bundles unchanged. Hosted agents Shopping 10 and Travel 13, active (superseded by 11 and 14); each served one new planning question to `response.completed` |
 | Tests | Shared evaluations 266 + 266 passed. App suites: Shopping 1,221 passed, 3 skipped, **5 failed**; Travel 1,105 passed, 2 skipped, **5 failed**. These are the known failures, so the suites are not green |
 | Not done | <ul><li>No UI rehearsal: browser control is stopped.</li><li>No live hosted stop on versions 10 and 13; that would replay the trust test.</li><li>The Visa MCP integration is queued until the reviewer accepts phase 1, and is **not** built.</li></ul> |
 
