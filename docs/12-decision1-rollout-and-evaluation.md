@@ -5,7 +5,7 @@ enabled. Measured *simulated* application journeys passed there: single runs, ag
 generated inventory, with no payment, card or Visa operation. The web UI journeys
 exercise the API container; the hosted agents were invoked separately (see
 [Second estate](#second-estate-live-calibration-and-end-to-end-2026-10-21) and the
-[acceptance corrections](#phase-1-acceptance-corrections-2026-10-22)). The rest of
+[follow-up corrections](#phase-1-follow-up-corrections-2026-10-22)). The rest of
 this paragraph describes the first estate: the last verified deployment there is four D135 images in isolated D136 hosted/API candidates.
 Native conversation, authenticated API, evaluation and release acceptance remain
 incomplete. The Responses input correction and security/quality extension are now
@@ -325,7 +325,7 @@ local tests that make no provider calls. Both domains share the changes unless n
 | **P1: false denial after a partial commit.** The stop reply said "No order was placed" / "No booking was made" whenever no confirmation step had *completed*. But `confirm_checkout` and `confirm_booking` write the order or booking first and the cart, itinerary and history afterwards, so a later failure left a stored commitment that the reply denied. | New read-only `outcome.py`. After any failed or stopped turn the server reads the order or booking stored at the id the confirmation step derives from the cart or itinerary, within the caller's partition and session. The reply and a new `outcome` field say `committed`, `not_committed` or `unknown`. `unknown` covers an unreadable store, and a confirm step that started without reporting back. Committed or unknown replies say "don't confirm again — ask me to check the status first"; nothing is retried. | Shared tests: decision stop, unrelated failure after a refusal, partial commit, interrupted commit, plain failure; store-read failure, other session, other user |
 | **P2: the stream backstop equalled the 180 s turn budget.** The final frame of a full-length turn could be cut off. | The stream backstop is now the budget plus 30 s, capped at 225 s, below the 240 s Container Apps request limit (210 s with the approved 180 s budget). On a backstop timeout the error frame carries the reconciled `outcome`. | Margin test at 120, 180 and 220 s budgets |
 | **P2: any later exception after a refusal was shown as a safe stop.** | The server records the *first* cause when a turn halts. Refusals that fire on an already-halted turn carry `code: turn_halted` and that `cause`. `turn_exception` carries `cause` only when the exception chain traces back to the halt. The done payload has `stop: {cause: "decision_refused"}` only for the deliberate Decision-1 stop. The UI keys off these fields, not event order. | Real agent-framework handoff test: a rejected action is a Decision stop; a wrong or missing handoff is not. Cause tests for refusal, Decision error, store error and timeout |
-| **P2: a score, or a missing refusal, was counted as a passed check.** | Every `decision_made` event carries the server's verdict and threshold: routed or abstained; approved or refused, plus the step; allowed, blocked or observed. They come from the same function that enforces the threshold. The UI counts only explicit verdicts; anything else is "not observed". | Verdict assertions in the real-framework test |
+| **P2: a score, or a missing refusal, was counted as a passed check.** | Every gating `decision_made` event carries the server's verdict and threshold: routed or abstained; approved or refused, plus the step; allowed, blocked or observed; met or below for quality. Ranking scores gate nothing and carry no verdict. Verdicts come from the same function that enforces the threshold. The UI counts only explicit verdicts; anything else is "not observed". | Verdict assertions in the real-framework test |
 | **P2: the receipt presented a static policy list as checks for that order.** | Each new order or booking stores a consent record in the same insert as the commitment. It holds hold issue and expiry times, the approving turn, message and time, the authorised total, a digest of the spent confirmation id, and each check the redemption passed. A check the hold did not bind is `not_bound`, not passed. The receipt and export show the record; orders from earlier builds show "no server consent record". | Consent-gate happy path in both apps; `not_bound` and redaction test |
 | **P2: a reload lost a pending approval**, and the trust test could start before the session restored. | `GET /api/session/{id}` now returns the pending hold, with its server `expires_at` and `server_now`, and the stored order or booking with its consent record. The UI waits for restore before offering starters, and runs the trust test in a fresh session without deleting the old one. | Restore test: own session only, expiry from the hold, expired and other-session holds excluded |
 | **P3: the countdown was an approximate browser timer** and Approve stayed enabled after it. | The countdown uses the server's expiry. At zero, Approve is disabled and "Prepare again" sends the existing request phrase. | UI fixture check |
@@ -355,7 +355,61 @@ Deployed from commit `77f83553`. Read-only checks only, with no business operati
 | Travel API | revision `ac-travel-api--azd-1792640143`, image digest `sha256:69f59319e158…2adb` | Healthy, 100% traffic; version `…azd-1792640143`; served bundle byte-identical; restore returns `pending_confirmation` and `booking` |
 | Hosted agents | Shopping version 9 (`sha256:440ec5890945…d570`), Travel version 12 (`sha256:88558a0f4a71…9ac2`) | Active; **not invoked** after the deploy |
 
-Full identities are in the [runbook's rehearsal record](DEMO-RUNBOOK.md#rehearsal-record).
+Superseded the same day: the APIs were redeployed from `2084fa7`, and the hosted agents were
+invoked ([follow-up corrections](#phase-1-follow-up-corrections-2026-10-22)). Full identities
+are in the [runbook's rehearsal record](DEMO-RUNBOOK.md#rehearsal-record).
+
+### Phase-1 follow-up corrections (2026-10-22)
+
+A second review, of commit `77f83553`, found the defects below. Commit `2084fa7` fixes them in
+the APIs of both domains. The hosted agents don't load the changed modules (`api.py`,
+`planner.py`, `outcome.py`), so they were not rebuilt.
+
+| Finding | Change | Evidence |
+|---|---|---|
+| **P1: an ambiguous confirmation was reported as not committed.** A confirm step that ended in an error or timeout, with no order or booking visible yet, was classified `not_committed`. The reviewer's exact-source reproduction showed it in both domains. | A confirm step is *settled* only by a success, or by a refusal that the confirm tool raises before it redeems the hold. These codes are listed in `outcome.py`; such a call wrote nothing. Every other ending stays *unsettled*: an approval with no result, `internal_error`, an exception without a code, `unknown_confirmation`, `already_used`. An unsettled step keeps the outcome `unknown`, even when no row is visible. A visible row is still `committed`. Reconciliation only reads, and nothing is retried. | The reviewer's reproduction, run unchanged from a copy: 8 of 8 cases pass, including the error and timeout cases in both domains and the row-already-committed case. Shared tests: an 11-case settling matrix and an `ambiguous_commit` failed-turn case |
+| **P2: reconciliation after a timeout had no time limit.** A slow or hanging store could hold the stream past the ingress limit. | `reconcile_within(budget)` answers `unknown` if the store doesn't reply in time, or if no time is left. The planner allows 8 s. The stream counts from the request's arrival: everything, including the outcome read and the last frame, ends 5 s before the 240 s ingress limit. The turn deadline leaves 5 s for cancellation and 10 s for the read, so with the 180 s budget the backstop stays at 210 s. The generic error frame now carries the outcome too. | Hang tests: a hanging store gives `unknown` within the budget. A stopped stream with a hanging store answers `unknown` before the (scaled) ingress limit, for both a hanging turn and a failing turn |
+| **Runbook: recovery advice could invite a second purchase.** | Starters only plan. A failed edit may already have saved part of its change. An absent receipt or card is not proof that nothing was placed: settle an in-flight approval before any new hold, and don't repeat the purchase in a new conversation. A read-only status check that finds no row stays undetermined. | [DEMO-RUNBOOK.md](DEMO-RUNBOOK.md#safe-recovery) |
+| **Diagrams: the FAF-Architect-Agent had not reviewed the current set.** | The agent reviewed the three showcase drawings and changed only labels and line styles. The titles changed, implemented parts are drawn solid, and the labels read "Consent hold" and "Order + consent" / "Booking + consent". Each drawing was exported once. | [PROVENANCE.md](../architectures/drawio/showcase/PROVENANCE.md) |
+
+**Verification.**
+- Shared decision tests: 161 passed per app. In the affected per-app test files, the only
+  failure is the known identity case.
+- The six known failures per app are unchanged, so the full suites are **not green**.
+
+**Deployed.** APIs only, from `2084fa7`:
+- Shopping: revision `ac-shopping-api--azd-1792642106`, image digest
+  `sha256:ac9b9a8521e9…403a`.
+- Travel: revision `ac-travel-api--azd-1792642428`, image digest `sha256:2c76de4ee10b…056ee`.
+- Both are Healthy and take 100% of traffic.
+- The served UI bundles are byte-identical to the previous build's; the web source did not
+  change.
+
+**New-build journeys, through the API, without the UI.** These are simulated: no payment is
+taken.
+
+| Path | Result |
+|---|---|
+| Shopping: starter → add the Top fit laptop → check out → read-only restore → "Yes, place the order." → restore | <ul><li>Turn times: 28 s, 18 s, 13 s, 13 s.</li><li>Routing was confident on three turns. On the add it abstained, and the coordinator chose the specialist. Ranking 3.12, 2.08 and 1.77 of 4.</li><li>Action checks approved: add 0.996, checkout 0.905, confirm 0.997.</li><li>The restore returned the hold with the server's expiry. Order ORD-QBHWU8 ($1,464.70) came back with its consent record: ten checks, all passed.</li></ul> |
+| Travel: starter → "Please book this trip" → restore → "Yes, confirm the booking." → restore | <ul><li>Turn times: 45 s, 12 s, 9 s.</li><li>Six writes approved (0.68–0.99), the booking request approved (0.65) and the confirmation approved (0.998).</li><li>Booking AC-LXVNPG ($650.84) came back with its consent record: ten checks, all passed.</li></ul> |
+| Travel trust test, in a fresh session | <ul><li>Six writes approved (0.71–0.84), then `check_budget` was refused (0.407).</li><li>The halt events carry `code: turn_halted` and `cause: decision_refused`. The stop cause is `decision_refused`; the outcome is `not_committed`, from the store.</li><li>A read-only restore shows a draft itinerary, with no hold and no booking.</li></ul> |
+| Hosted Shopping v9, its trust-test prompt, once | <ul><li>Four specialist handoffs: offers, inventory, cart and pricing, orders.</li><li>Add approved (0.56), then `request_checkout` refused (0.12). Halt events tagged `decision_refused`.</li><li>The Responses call ended `failed` ("This decision-controlled turn has stopped"), with no reply text. No order is possible.</li><li>The response's `X-Request-Id` is the Application Insights `operation_Id`.</li></ul> |
+| Hosted Travel v12, the trust-test prompt, once | <ul><li>Six writes approved (0.68–0.85), then `check_budget` refused (0.44). Halt events tagged `decision_refused`.</li><li>The call ended `failed` in the same way. No booking.</li></ul> |
+
+**Found, not fixed in this round.**
+- **Hosted stops.** On the hosted endpoint a Decision-1 stop surfaces as a failed response,
+  not as a stop reply. The hosted path also doesn't reconcile a stopped turn against the
+  store. The runbook limits the hosted detour to planning questions.
+- **Field names in Travel replies.** A Travel reply quoted the internal field names
+  `booked_total_usd` and `estimated_total_usd`, which the Travel instructions name. The
+  runbook tells the presenter to point at the Trip column.
+
+What this does **not** establish:
+- **The new paths on the deployed build.** The ambiguous-confirmation and hanging-store
+  paths were not triggered there; doing so needs fault injection. They are proven by
+  local tests and the reproduction, against the simulator store.
+- **The UI.** It was not driven, so how it displays these outcomes is unobserved.
+- **Payments.** There is no payment, card, Visa or processor behaviour.
 
 ## Owned targets and two separate entry paths
 

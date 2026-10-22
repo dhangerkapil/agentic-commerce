@@ -5,19 +5,19 @@
       <root>
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
-        <mxCell id="title" value="Travel journey on Microsoft Foundry" style="text;html=1;whiteSpace=wrap;fontSize=30;fontStyle=1;fontColor=#0F172A;align=left;verticalAlign=middle;" vertex="1" parent="1">
+        <mxCell id="title" value="Travel success path" style="text;html=1;whiteSpace=wrap;fontSize=30;fontStyle=1;fontColor=#0F172A;align=left;verticalAlign=middle;" vertex="1" parent="1">
           <mxGeometry x="30" y="16" width="1500" height="48" as="geometry"/>
         </mxCell>
-        <mxCell id="lane0" value="You" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;container=1;collapsible=0;fontColor=default;fillColor=#F0F7FE;strokeColor=#B5D4F0;dashed=1;verticalAlign=middle;align=left;spacingLeft=96;" vertex="1" parent="1">
+        <mxCell id="lane0" value="You" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;container=1;collapsible=0;fontColor=default;fillColor=#F0F7FE;strokeColor=#B5D4F0;dashed=0;verticalAlign=middle;align=left;spacingLeft=96;" vertex="1" parent="1">
           <mxGeometry x="30" y="96" width="1820" height="146" as="geometry"/>
         </mxCell>
-        <mxCell id="lane1" value="Agents" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;container=1;collapsible=0;fontColor=default;fillColor=#EBF3FC;strokeColor=#91C2E8;dashed=1;verticalAlign=middle;align=left;spacingLeft=96;" vertex="1" parent="1">
+        <mxCell id="lane1" value="Agents" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;container=1;collapsible=0;fontColor=default;fillColor=#EBF3FC;strokeColor=#91C2E8;dashed=0;verticalAlign=middle;align=left;spacingLeft=96;" vertex="1" parent="1">
           <mxGeometry x="30" y="250" width="1820" height="146" as="geometry"/>
         </mxCell>
-        <mxCell id="lane2" value="Decision-1" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;container=1;collapsible=0;fontColor=default;fillColor=#D6E5F4;strokeColor=#3B8ED0;dashed=1;verticalAlign=middle;align=left;spacingLeft=96;" vertex="1" parent="1">
+        <mxCell id="lane2" value="Decision-1" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;container=1;collapsible=0;fontColor=default;fillColor=#D6E5F4;strokeColor=#3B8ED0;dashed=0;verticalAlign=middle;align=left;spacingLeft=96;" vertex="1" parent="1">
           <mxGeometry x="30" y="404" width="1820" height="146" as="geometry"/>
         </mxCell>
-        <mxCell id="lane3" value="Commit" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;container=1;collapsible=0;fontColor=default;fillColor=#E8F0FA;strokeColor=#A8C8E8;dashed=1;verticalAlign=middle;align=left;spacingLeft=96;" vertex="1" parent="1">
+        <mxCell id="lane3" value="Commit" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;container=1;collapsible=0;fontColor=default;fillColor=#E8F0FA;strokeColor=#A8C8E8;dashed=0;verticalAlign=middle;align=left;spacingLeft=96;" vertex="1" parent="1">
           <mxGeometry x="30" y="558" width="1820" height="146" as="geometry"/>
         </mxCell>
         <mxCell id="lane0-i" value="" style="image;aspect=fixed;html=1;perimeter=ellipsePerimeter;image=img/lib/azure2/identity/Users.svg;" vertex="1" parent="1">
@@ -110,7 +110,7 @@
         <mxCell id="st9-n" value="9" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#1E3A8A;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=14;" vertex="1" parent="1">
           <mxGeometry x="1258.33" y="272" width="26" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="st10" value="Mandate" style="shape=image;aspect=fixed;imageAspect=0;html=1;labelBackgroundColor=none;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48Y2lyY2xlIGN4PSIzMiIgY3k9IjMyIiByPSIzMSIgZmlsbD0iI0Q5NzcwNiIvPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLXdpZHRoPSIzLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHJlY3QgeD0iMjEiIHk9IjI5IiB3aWR0aD0iMjIiIGhlaWdodD0iMTciIHJ4PSIzIi8+PHBhdGggZD0iTTI1LjUgMjl2LTQuNWE2LjUgNi41IDAgMCAxIDEzIDBWMjkiLz48cGF0aCBkPSJNMzIgMzV2NC41Ii8+PC9nPjwvc3ZnPg==;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;align=center;fontSize=15;fontStyle=1;spacingTop=1;" vertex="1" parent="1">
+        <mxCell id="st10" value="Consent hold" style="shape=image;aspect=fixed;imageAspect=0;html=1;labelBackgroundColor=none;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48Y2lyY2xlIGN4PSIzMiIgY3k9IjMyIiByPSIzMSIgZmlsbD0iI0Q5NzcwNiIvPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLXdpZHRoPSIzLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHJlY3QgeD0iMjEiIHk9IjI5IiB3aWR0aD0iMjIiIGhlaWdodD0iMTciIHJ4PSIzIi8+PHBhdGggZD0iTTI1LjUgMjl2LTQuNWE2LjUgNi41IDAgMCAxIDEzIDBWMjkiLz48cGF0aCBkPSJNMzIgMzV2NC41Ii8+PC9nPjwvc3ZnPg==;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;align=center;fontSize=15;fontStyle=1;spacingTop=1;" vertex="1" parent="1">
           <mxGeometry x="1395" y="593" width="60" height="60" as="geometry"/>
         </mxCell>
         <mxCell id="st10-n" value="10" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#1E3A8A;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=14;" vertex="1" parent="1">
@@ -125,7 +125,7 @@
         <mxCell id="st11-n" value="11" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#1E3A8A;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=14;" vertex="1" parent="1">
           <mxGeometry x="1501.67" y="118" width="26" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="st12" value="Booked" style="image;aspect=fixed;html=1;perimeter=ellipsePerimeter;image=img/lib/azure2/databases/Azure_Cosmos_DB.svg;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;align=center;fontSize=15;fontStyle=1;spacingTop=1;" vertex="1" parent="1">
+        <mxCell id="st12" value="Booking + consent" style="image;aspect=fixed;html=1;perimeter=ellipsePerimeter;image=img/lib/azure2/databases/Azure_Cosmos_DB.svg;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;align=center;fontSize=15;fontStyle=1;spacingTop=1;" vertex="1" parent="1">
           <mxGeometry x="1635.83" y="597" width="65" height="52" as="geometry"/>
         </mxCell>
         <mxCell id="st12-b" value="" style="shape=image;aspect=fixed;imageAspect=0;html=1;labelBackgroundColor=none;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48Y2lyY2xlIGN4PSIzMiIgY3k9IjMyIiByPSIzMSIgZmlsbD0iIzA1OTY2OSIvPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLXdpZHRoPSIzLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTIwLjUgMzNsNy41IDcuNUw0My41IDI0Ii8+PC9nPjwvc3ZnPg==;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;align=center;fontSize=15;fontStyle=1;spacingTop=1;" vertex="1" parent="1">
@@ -180,7 +180,7 @@
         <mxCell id="e12" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2.2;strokeColor=#64748B;dashed=1;dashPattern=8 6;endArrow=block;endFill=1;endSize=7;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="st12" target="st13">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="next-msg" style="endArrow=none;html=1;strokeWidth=2;strokeColor=#D97706;dashed=1;dashPattern=3 4;" edge="1" parent="1">
+        <mxCell id="next-msg" style="endArrow=none;html=1;strokeWidth=2;strokeColor=#D97706;dashed=0;dashPattern=3 4;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="1485.83" y="102" as="sourcePoint"/>
             <mxPoint x="1485.83" y="698" as="targetPoint"/>
@@ -189,7 +189,7 @@
         <mxCell id="next-msg-t" value="next message" style="text;html=1;whiteSpace=wrap;fontSize=14;fontStyle=1;fontColor=#B45309;align=right;verticalAlign=middle;" vertex="1" parent="1">
           <mxGeometry x="1367.83" y="104" width="112" height="22" as="geometry"/>
         </mxCell>
-        <mxCell id="platform" value="Runs on Azure" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;container=1;collapsible=0;fontColor=default;fillColor=#EBF3FC;strokeColor=#91C2E8;dashed=1;verticalAlign=top;align=left;spacingLeft=14;spacingTop=4;" vertex="1" parent="1">
+        <mxCell id="platform" value="Runs on Azure" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;container=1;collapsible=0;fontColor=default;fillColor=#EBF3FC;strokeColor=#91C2E8;dashed=0;verticalAlign=top;align=left;spacingLeft=14;spacingTop=4;" vertex="1" parent="1">
           <mxGeometry x="30" y="724" width="1820" height="168" as="geometry"/>
         </mxCell>
         <mxCell id="pf0" value="Web app" style="image;aspect=fixed;html=1;perimeter=ellipsePerimeter;image=img/lib/azure2/other/Container_App_Environments.svg;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;align=center;fontSize=15;fontStyle=1;spacingTop=1;" vertex="1" parent="platform">
@@ -228,7 +228,7 @@
         <mxCell id="ft-future" value="" style="shape=image;aspect=fixed;imageAspect=0;html=1;labelBackgroundColor=none;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48Y2lyY2xlIGN4PSIzMiIgY3k9IjMyIiByPSIyOS41IiBmaWxsPSIjRkZGRkZGIiBzdHJva2U9IiM0NzU1NjkiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtZGFzaGFycmF5PSI1LjUgNCIvPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzQ3NTU2OSIgc3Ryb2tlLXdpZHRoPSIzLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHJlY3QgeD0iMTYiIHk9IjIyIiB3aWR0aD0iMzIiIGhlaWdodD0iMjIiIHJ4PSIzLjUiLz48cGF0aCBkPSJNMTYgMjloMzIiLz48cGF0aCBkPSJNMjEuNSAzNy41aDgiLz48L2c+PC9zdmc+;fontColor=default;verticalLabelPosition=bottom;labelPosition=center;verticalAlign=top;align=center;fontSize=15;fontStyle=1;spacingTop=1;" vertex="1" parent="1">
           <mxGeometry x="31" y="909" width="26" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="ft-future-t" value="integration point" style="text;html=1;whiteSpace=wrap;fontSize=15;fontStyle=1;fontColor=#475569;align=left;verticalAlign=middle;" vertex="1" parent="1">
+        <mxCell id="ft-future-t" value="Not built" style="text;html=1;whiteSpace=wrap;fontSize=15;fontStyle=1;fontColor=#475569;align=left;verticalAlign=middle;" vertex="1" parent="1">
           <mxGeometry x="62" y="909" width="170" height="26" as="geometry"/>
         </mxCell>
         <mxCell id="ft-sandbox" value="Sandbox PoC" style="text;html=1;whiteSpace=wrap;fontSize=15;fontStyle=1;fontColor=#475569;align=left;verticalAlign=middle;" vertex="1" parent="1">

@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-22 UTC**, updated after the phase-1 acceptance corrections. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-22 UTC**, updated after the phase-1 follow-up corrections. Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,7 +9,24 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: phase-1 acceptance corrections (2026-10-22)
+### Latest continuation: phase-1 follow-up corrections (2026-10-22)
+
+A second external review, of commit `77f83553`, raised further findings. Code fixes are in
+commit `2084fa7`; only the two APIs were redeployed. Details:
+[docs/12, follow-up corrections](12-decision1-rollout-and-evaluation.md#phase-1-follow-up-corrections-2026-10-22).
+
+| Work | Status |
+| --- | --- |
+| P1 ambiguous confirmation | Fixed. A confirm step that ended in an error or timeout, with no visible order or booking, now stays `unknown`. Only a success, or a refusal raised before the hold is redeemed, settles a confirm step. The reviewer's exact-source reproduction passes 8 of 8 |
+| P2 unbounded reconciliation | Fixed. `reconcile_within` answers `unknown` when the store is slow. The stream ends 5 s before the 240 s ingress limit; hanging-store tests cover it |
+| Presenter runbook | Recovery rows corrected. It now records the new-build API evidence and identities, and limits the hosted detour to planning questions. UI steps stay **Unrehearsed** |
+| Diagrams | The FAF-Architect-Agent reviewed the current showcase set. Its default model was unavailable, so it ran on gpt-6-astra. It changed only labels and line styles, and each drawing was exported once: [PROVENANCE.md](../architectures/drawio/showcase/PROVENANCE.md) |
+| Deployed | APIs from `2084fa7`: `ac-shopping-api--azd-1792642106` and `ac-travel-api--azd-1792642428`, healthy at 100% traffic. Served bundles unchanged. Hosted agents unchanged (Shopping 9, Travel 12) |
+| New-build evidence | <ul><li>API journeys: simulated order ORD-QBHWU8 and booking AC-LXVNPG, each with a server consent record. Both holds were restored with the server's expiry.</li><li>Travel trust test: stopped at `check_budget` (0.407), outcome `not_committed`.</li><li>Hosted v9 and v12: one trust-test invocation each. Both were stopped by Decision-1, and each response failed with no reply text.</li></ul> |
+| Found, not fixed | <ul><li>A hosted Decision-1 stop surfaces as a failed response, and the hosted path does not reconcile a stopped turn.</li><li>Travel replies sometimes quote internal field names.</li></ul> |
+| Not done | No UI rehearsal (browser control stopped). The Visa MCP integration is queued until the reviewer accepts phase 1, and is **not** built |
+
+### Earlier continuation: phase-1 acceptance corrections (2026-10-22)
 
 An external review of the showcase build raised findings that the user asked to close before
 anything else. Browser control was stopped, so verification was by local tests that make no
@@ -20,7 +37,7 @@ checks. Details: [docs/12, Phase-1 acceptance corrections](12-decision1-rollout-
 | --- | --- |
 | P1 false denial after a partial commit | Fixed. A new read-only `outcome.py` in each app reconciles from the order or booking store and reports `committed`, `not_committed` or `unknown`; it never infers "nothing placed" from a missing success event |
 | P2 stream backstop equal to the 180 s budget | Fixed: budget + 30 s, capped at 225 s (210 s here); the timeout frame carries the reconciled outcome |
-| P2 halt classification and inferred pass counts | Fixed. The server records the halt cause and tags halt-cascade refusals; every decision event carries an explicit verdict and threshold. The UI uses only these fields |
+| P2 halt classification and inferred pass counts | Fixed. The server records the halt cause and tags halt-cascade refusals; every gating decision event carries an explicit verdict and threshold (ranking scores carry none). The UI uses only these fields |
 | P2 receipt and evidence provenance | Fixed: each new order or booking stores a server consent record in the same insert; the export is labelled an unsigned demonstration export |
 | P2 session restore and trust test; P3 expiry | Fixed: restore returns the pending hold (server expiry) and the stored record; the UI gates on restore, runs the trust test in a fresh session and counts down from the server expiry |
 | Evaluation provenance; hold turn provenance; ROI wording | Fixed (see docs/12) |
@@ -28,7 +45,7 @@ checks. Details: [docs/12, Phase-1 acceptance corrections](12-decision1-rollout-
 | Private talk track | Corrected outside the repository (no bypass/replay absolutes, demonstration export, consent boundary instead of "exact seam", no duration promise) |
 | Diagram provenance | [showcase/PROVENANCE.md](../architectures/drawio/showcase/PROVENANCE.md); no re-export |
 | Tests | Shopping 1229: 1220 passed, 3 skipped, **6 failed**. Travel 1109: 1101 passed, 2 skipped, **6 failed**. The six per app are the known failures (edge telemetry, identity regex, memory boundary ×2, contamination ×2); the suite is not green. Shared evaluations: 520 passed. UI fixture checks: 66 and 70 passed |
-| Deployed | From commit `77f83553`. APIs: revisions `ac-shopping-api--azd-1792639980` and `ac-travel-api--azd-1792640143` (healthy, served bundles byte-identical to the commit's build). Hosted agents: Shopping version 9, Travel version 12 (active, not invoked). Identities are in the [runbook](DEMO-RUNBOOK.md#rehearsal-record) |
+| Deployed | From commit `77f83553`. APIs: revisions `ac-shopping-api--azd-1792639980` and `ac-travel-api--azd-1792640143` (healthy, served bundles byte-identical to the commit's build). Hosted agents: Shopping version 9, Travel version 12 (active, not invoked at the time). Superseded by the follow-up deploy above |
 | Not done | No UI rehearsal of the new build. Visa MCP integration is queued as the next phase and is **not** built |
 
 Evaluations run with each app's virtual environment and
