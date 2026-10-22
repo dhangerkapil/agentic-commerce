@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import math
 import sys
 import time
+import uuid
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -313,6 +315,115 @@ def failed_turn_reply(outcome: Mapping[str, Any] | None) -> str:
         parts.append(sentence)
     parts.append(_CHECK_STATUS if hold else "Try rephrasing, or ask me to pick up where we left off.")
     return " ".join(parts)
+
+
+#: How long a streamed run may outlast its own turn budget before the adapter stops reading
+#: it and answers from the store instead.
+STREAMED_TURN_GRACE_S = 10.0
+
+
+def streamed_turn_outcome(*, seconds: float, steps_observable: bool) -> Any:
+    """Agent middleware for a streamed coordinator run, which is how the hosted agent runs.
+
+    The Responses host reads the coordinator's stream itself, so an exception raised in it,
+    a Decision-1 refusal halting the turn included, reached the caller as
+    ``response.failed`` carrying the exception's text. The API's planner settles the same
+    exception from the store. This gives a streamed run that ending: the store-reconciled
+    stop or failure reply as the final message, within the turn's budget, the grace and
+    the bounded store read. Nothing is retried, and every refusal still stops the turn.
+    Non-streamed runs pass through untouched; the planner settles those itself.
+    """
+    from agent_framework import AgentMiddleware, AgentResponse, AgentResponseUpdate, Content, ResponseStream
+
+    from . import outcome as outcomes
+
+    async def settle(failure: BaseException) -> str:
+        cause = halt_cause_of(failure) or ("timeout" if isinstance(failure, TimeoutError) else None)
+        telemetry.guardrail_event(
+            "turn_exception", action="contained", detail=f"{type(failure).__name__}: {failure}",
+            **({"cause": cause} if cause else {}),
+        )
+        ctx = telemetry.current_context()
+        outcome, _ = await outcomes.reconcile_within(
+            outcomes.RECONCILE_TIMEOUT_S, session_id=ctx.session_id, user_id=ctx.user_id, turn_id=ctx.turn_id,
+            interrupted=isinstance(failure, TimeoutError) or cause in ("timeout", "cancelled"),
+            steps_observable=steps_observable,
+        )
+        reply = stopped_turn_reply(outcome) if cause == DECISION_STOP else None
+        telemetry.business_event(
+            "turn_reconciled", entry="streamed", state=outcome.get("state"),
+            attempted=bool(outcome.get("attempted")), cause=cause or "", stop=reply is not None,
+        )
+        return reply or failed_turn_reply(outcome)
+
+    def final_message(text: str) -> AgentResponseUpdate:
+        return AgentResponseUpdate(
+            role="assistant", contents=[Content.from_text(text)], message_id=f"settled-{uuid.uuid4().hex}",
+        )
+
+    async def only(update: AgentResponseUpdate) -> AsyncIterator[AgentResponseUpdate]:
+        yield update
+
+    class StreamedTurnOutcome(AgentMiddleware):
+        async def process(self, context: Any, call_next: Callable) -> None:
+            if not context.stream:
+                await call_next()
+                return
+            deadline = time.monotonic() + seconds + STREAMED_TURN_GRACE_S
+            try:
+                await call_next()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 — refused before the stream existed
+                context.result = ResponseStream(only(final_message(await settle(exc))), finalizer=AgentResponse.from_updates)
+                return
+            inner = context.result
+            if not isinstance(inner, ResponseStream):
+                return
+            state: dict[str, Any] = {"final": None}
+
+            async def guarded() -> AsyncIterator[AgentResponseUpdate]:
+                settled = False
+                try:
+                    try:
+                        iterator = aiter(inner)
+                        while True:
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0:
+                                raise TimeoutError("The streamed turn outlasted its budget")
+                            try:
+                                async with asyncio.timeout(remaining):
+                                    update = await anext(iterator)
+                            except StopAsyncIteration:
+                                break
+                            yield update
+                        # Finishing can still refuse (a check on the whole response), so it is
+                        # done here, while a final message can still be added.
+                        async with asyncio.timeout(max(0.0, deadline - time.monotonic())):
+                            state["final"] = await inner.get_final_response()
+                        settled = True
+                        return
+                    except (asyncio.CancelledError, GeneratorExit):
+                        raise
+                    except Exception as exc:  # noqa: BLE001 — settled from the store below
+                        failure = exc
+                    settled = True
+                    # Stop the run before reading what it left in the store.
+                    with contextlib.suppress(Exception):
+                        await inner.close()
+                    yield final_message(await settle(failure))
+                finally:
+                    if not settled:
+                        # The caller stopped reading; release the inner stream as it would have.
+                        with contextlib.suppress(Exception):
+                            await inner.close()
+
+            def finalize(updates: Sequence[AgentResponseUpdate]) -> Any:
+                return state["final"] if state["final"] is not None else AgentResponse.from_updates(updates)
+
+            context.result = ResponseStream(guarded(), finalizer=finalize)
+
+    return StreamedTurnOutcome()
 
 
 def middleware(
@@ -629,7 +740,7 @@ def build_coordinator(
     agent_factory: Callable[..., Any], client_factory: Callable[[], Any],
     identity: Mapping[str, str], providers: list[Any], toolbox: Any | None,
     extra_coordinator_tools: frozenset[str], max_calls: int, seconds: float,
-    decisions: DecisionClient | None = None,
+    decisions: DecisionClient | None = None, outer_middleware: Sequence[Any] = (),
 ) -> Any:
     parts = partition(wrapped)
     delegation_tools = []
@@ -657,9 +768,13 @@ def build_coordinator(
         client, prompt + COORDINATOR_INSTRUCTIONS, id=identity["id"], name=identity["name"],
         description="Shopping coordinator with offers, inventory, cart/pricing and sandbox-order specialists.",
         tools=coordinator_tools, context_providers=providers or None,
-        middleware=middleware(
-            "coordinator", COORDINATOR_TOOLS | DELEGATIONS | extra_coordinator_tools,
-            max_calls=max_calls, seconds=seconds, decisions=decisions,
-        ),
+        # ``outer_middleware`` runs first, around everything else, the turn budget included.
+        middleware=[
+            *outer_middleware,
+            *middleware(
+                "coordinator", COORDINATOR_TOOLS | DELEGATIONS | extra_coordinator_tools,
+                max_calls=max_calls, seconds=seconds, decisions=decisions,
+            ),
+        ],
         default_options={"store": True, "parallel_tool_calls": False},
     )

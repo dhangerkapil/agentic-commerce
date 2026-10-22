@@ -19,7 +19,9 @@ makes the demo worth watching.
   primitive, and it does not stop being one because the client is our own UI.
 * **Run two turns in one session at once.** Serialised per session. The booking gate
   is a two-step protocol over shared state; interleaving turns makes its behaviour a
-  function of scheduling, which is not a property you want in a payment flow.
+  function of scheduling, which is not a property you want in a payment flow. A streamed
+  message waits for an earlier turn only as long as its own deadline allows, then
+  reports that it was not started.
 * **Stream anything the trace does not contain.** The activity feed is projected from
   the same telemetry records the KPI report and the traces read, through an
   allow-list. The UI cannot display a tool call that did not happen, and cannot
@@ -37,7 +39,7 @@ import uuid
 from collections import defaultdict
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Callable
 
 from fastapi import Body, FastAPI, Header, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -223,6 +225,10 @@ def _user_of(request: Request) -> str:
 # Session serialisation
 # --------------------------------------------------------------------------------
 
+class SessionBusy(Exception):
+    """An earlier turn in this conversation still held the session at the end of the wait."""
+
+
 class _SessionLocks:
     """One lock per session, created on demand and dropped when idle.
 
@@ -235,18 +241,51 @@ class _SessionLocks:
         self._locks: dict[str, asyncio.Lock] = {}
         self._waiters: dict[str, int] = defaultdict(int)
 
-    @asynccontextmanager
-    async def __call__(self, session_id: str) -> AsyncIterator[None]:
+    async def acquire(self, session_id: str, *, wait_s: float | None = None) -> Callable[[], None]:
+        """Take the session, waiting at most ``wait_s`` (no limit when ``None``).
+
+        Returns the release, which is idempotent. A lock that is free is taken even when
+        no wait is left. ``SessionBusy`` when another turn still holds it at the end of
+        the wait; waiting never disturbs that turn.
+        """
         lock = self._locks.setdefault(session_id, asyncio.Lock())
         self._waiters[session_id] += 1
         try:
-            async with lock:
-                yield
+            if wait_s is None:
+                await lock.acquire()
+            else:
+                async with asyncio.timeout(max(0.0, wait_s)):
+                    await lock.acquire()
+        except TimeoutError:
+            self._leave(session_id)
+            raise SessionBusy(session_id) from None
+        except BaseException:
+            self._leave(session_id)
+            raise
+        released = False
+
+        def release() -> None:
+            nonlocal released
+            if not released:
+                released = True
+                lock.release()
+                self._leave(session_id)
+
+        return release
+
+    @asynccontextmanager
+    async def __call__(self, session_id: str) -> AsyncIterator[None]:
+        release = await self.acquire(session_id)
+        try:
+            yield
         finally:
-            self._waiters[session_id] -= 1
-            if self._waiters[session_id] <= 0:
-                self._waiters.pop(session_id, None)
-                self._locks.pop(session_id, None)
+            release()
+
+    def _leave(self, session_id: str) -> None:
+        self._waiters[session_id] -= 1
+        if self._waiters[session_id] <= 0:
+            self._waiters.pop(session_id, None)
+            self._locks.pop(session_id, None)
 
 
 def _same_origin(url: str) -> str:
@@ -624,6 +663,9 @@ def create_app() -> FastAPI:
         turn_id = uuid.uuid4().hex[:12]
         # Everything below, the outcome read and the last frame included, ends before this.
         hard_end = received + STREAM_INGRESS_S - STREAM_FRAME_MARGIN_S
+        # The latest a turn may start: its whole backstop, then the stop and the outcome
+        # read, must still fit before ``hard_end``.
+        start_by = hard_end - STREAM_RECONCILE_S - STREAM_CANCEL_WAIT_S - stream_timeout_s()
 
         async def stopped_outcome(*, in_flight: bool) -> dict[str, Any]:
             # A stopped or failed stream says nothing about what was booked: read the
@@ -640,13 +682,28 @@ def create_app() -> FastAPI:
         async def events() -> AsyncIterator[str]:
             yield _sse("accepted", {"session_id": session_id, "turn_id": turn_id})
 
-            async with session_lock(session_id):
-                task = asyncio.create_task(
-                    concierge.turn(
-                        body.message, session_id=session_id,
-                        user_id=user_id, turn_id=turn_id,
-                    )
+            # An earlier turn in this conversation may still hold the session. The wait for
+            # it counts against this request's deadline; when it runs out, nothing has been
+            # started for this message and the frame says so. The earlier turn is left alone.
+            try:
+                release = await session_lock.acquire(session_id, wait_s=start_by - time.monotonic())
+            except SessionBusy:
+                yield _sse("error", {
+                    "error": "this conversation is still working on an earlier message, so this one was not started",
+                    "code": "session_busy", "turn_id": turn_id, "started": False,
+                })
+                return
+
+            task = asyncio.create_task(
+                concierge.turn(
+                    body.message, session_id=session_id,
+                    user_id=user_id, turn_id=turn_id,
                 )
+            )
+            # The session belongs to the turn, not to this stream: it is released when the
+            # turn has ended, so a later message never runs beside one still unwinding.
+            task.add_done_callback(lambda _done: release())
+            try:
                 seen = 0
                 # Measured from arrival, so time spent waiting for the session lock counts.
                 deadline = min(
@@ -686,6 +743,11 @@ def create_app() -> FastAPI:
                     return
 
                 yield _sse("done", result.to_dict())
+            finally:
+                # However this stream ends, a turn it leaves running is stopped. The session
+                # stays held until that turn has actually ended.
+                if not task.done():
+                    task.cancel()
 
         return StreamingResponse(
             events(),
