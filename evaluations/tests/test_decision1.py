@@ -1277,6 +1277,111 @@ async def test_the_hosted_agent_ends_a_stopped_turn_with_its_reconciled_reply(ap
     assert elapsed < 10, f"the hosted turn took {elapsed:.1f}s"
 
 
+async def test_the_hosted_reply_does_not_wait_for_a_stream_whose_cleanup_hangs(app, monkeypatch, tmp_path):
+    """A stopped model stream whose cleanup outlasts its cancellation must not hold the reply.
+
+    The coordinator's first model stream never answers; once cancelled, its cleanup waits to
+    be let go and ignores further cancellation. With every bound scaled down, the hosted
+    response still completes in time. It says the outcome is unknown, because the run has not
+    been confirmed stopped, invokes nothing a second time, and records the run's end once the
+    cleanup is let go.
+    """
+    from agent_framework import Agent, Content
+    from agent_framework.foundry import ResponsesHostServer
+    commit_role = "orders" if app.prefix == "shopping" else "booking"
+    requests = []
+
+    def transport(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        probabilities = {key: 0.0 for key in body["questions"]["route"]["criteria"]}
+        probabilities.update({commit_role: 0.95, "coordinator": 0.05})
+        return httpx.Response(200, json={"model": "microsoft-decision-1", "answers": {
+            "route": {"type": "choice", "choice": commit_role, "probabilities": probabilities}}})
+
+    hung, release, cleaned = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def hang():
+        hung.set()
+        try:
+            await asyncio.sleep(3600)
+        finally:
+            # A provider stream whose cleanup ignores cancellation until it is let go.
+            while not release.is_set():
+                with contextlib.suppress(asyncio.CancelledError):
+                    await release.wait()
+            cleaned.set()
+
+    handoff = Content.from_function_call(
+        call_id="handoff", name=f"delegate_{commit_role}",
+        arguments=json.dumps({"task": "Perform only the requested synthetic step."}),
+    )
+    root = scripted_client(app, [[handoff]], before_update=hang)
+    root.STORES_BY_DEFAULT = True
+    clients = []
+
+    def factory():
+        client = scripted_client(app, [[Content.from_text("Unexpected specialist.")]])
+        clients.append(client)
+        return client
+
+    # Scaled: the run gets 0.1 s and 0.05 s of grace, then 0.05 s to stop.
+    monkeypatch.setattr(app.orchestration, "STREAMED_TURN_GRACE_S", 0.05)
+    monkeypatch.setattr(app.orchestration, "STREAMED_TURN_SHUTDOWN_S", 0.05)
+    monkeypatch.setenv("AGENTSERVER_STATE_ROOT", str(tmp_path / "agentserver"))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        decisions = app.decision.DecisionClient(configuration(app), Credential(), http)
+        coordinator = app.orchestration.build_coordinator(
+            root, "Synthetic scoped instructions.", app.agent.build_tools(),
+            agent_factory=Agent, client_factory=factory, identity={"id": "fixture:1", "name": "fixture"},
+            providers=[], toolbox=None, extra_coordinator_tools=frozenset(), max_calls=8, seconds=10,
+            decisions=decisions,
+            outer_middleware=[app.orchestration.streamed_turn_outcome(seconds=0.1, steps_observable=True)],
+        )
+        server = ResponsesHostServer(coordinator)
+        server.add_middleware(app.agent.UserScopeMiddleware)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server), base_url="http://hosted") as client:
+            started = time.monotonic()
+            post = asyncio.create_task(client.post(
+                "/responses", json={"input": "Compare options without committing.", "stream": True},
+                headers={app.agent.CLIENT_USER_HEADER: "synthetic-user",
+                         app.agent.CLIENT_SESSION_HEADER: "decision-test-session"},
+            ))
+            # Waited on, not awaited: a reply held by the cleanup must fail this test, not hang it.
+            done, _ = await asyncio.wait({post}, timeout=5)
+            elapsed = time.monotonic() - started
+            answered_while_cleaning = hung.is_set() and not cleaned.is_set()
+            release.set()
+            assert post in done, "the hosted reply waited for the stream's cleanup"
+            response = post.result()
+            for _ in range(100):
+                if any(r.get("name") == "turn_producer_ended" for r in app.telemetry._recent):
+                    break
+                await asyncio.sleep(0.02)
+    assert response.status_code == 200
+    frames = _sse_frames(response.text)
+    names = [event for event, _ in frames]
+    assert "response.failed" not in names and names[-1] == "response.completed", names
+    completed = frames[-1][1]["response"]
+    (reply,) = [part["text"] for item in completed["output"] if item.get("type") == "message"
+                for part in item["content"] if part.get("type") == "output_text"]
+    assert "could not confirm whether" in reply and "Please don't confirm again" in reply
+    assert answered_while_cleaning, "the reply came only after the cleanup finished"
+    assert elapsed < 1.5, f"the hosted reply took {elapsed:.2f}s against a scaled bound of about 0.2s"
+    records = list(app.telemetry._recent)
+    (reconciled,) = [r for r in records if r.get("name") == "turn_reconciled"]
+    assert (reconciled["state"], reconciled["in_flight"], reconciled["cause"], reconciled["stop"]) == (
+        "unknown", True, "timeout", False)
+    assert (reconciled["user_id"], reconciled["session_id"]) == ("synthetic-user", "decision-test-session")
+    # One routing decision, one model call, no specialist and no tool: nothing ran twice.
+    assert len(requests) == 1 and len(root.calls) == 1 and all(not c.calls for c in clients)
+    assert not [r for r in records if r.get("kind") == "tool"]
+    # The run's end is recorded once its cleanup is let go, against the same turn.
+    assert cleaned.is_set()
+    (ended,) = [r for r in records if r.get("name") == "turn_producer_ended"]
+    assert ended["ended"] == "cancelled" and ended["turn_id"] == reconciled["turn_id"]
+
+
 @pytest.mark.parametrize("position", ["before", "after", "suppressed_cancellation", "caller_cancellation", "normal"])
 async def test_actual_framework_stream_consumption_keeps_turn_deadline(app, position):
     from agent_framework import Agent, Content
