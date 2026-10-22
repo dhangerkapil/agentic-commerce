@@ -96,11 +96,11 @@ def glyph(name: str, *, dashed: bool = False) -> str:
 
 # Container palette copied from the skill's agentic Foundry template.
 ZONE_PALETTE = {
-    "users": "fillColor=#F0F7FE;strokeColor=#B5D4F0;dashed=1;",
+    "users": "fillColor=#F0F7FE;strokeColor=#B5D4F0;dashed=0;",
     "subscription": "fillColor=#EBF3FB;strokeColor=#B5D4F0;",
-    "layer": "fillColor=#EBF3FC;strokeColor=#91C2E8;dashed=1;",
-    "foundry": "fillColor=#D6E5F4;strokeColor=#3B8ED0;dashed=1;",
-    "global": "fillColor=#E8F0FA;strokeColor=#A8C8E8;dashed=1;",
+    "layer": "fillColor=#EBF3FC;strokeColor=#91C2E8;dashed=0;",
+    "foundry": "fillColor=#D6E5F4;strokeColor=#3B8ED0;dashed=0;",
+    "global": "fillColor=#E8F0FA;strokeColor=#A8C8E8;dashed=0;",
     "external": "fillColor=#F0F7FE;strokeColor=#B5D4F0;dashed=1;",
 }
 ZONE_BASE = ("rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;container=1;collapsible=0;"
@@ -115,7 +115,7 @@ FLOW = ("edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2.5;strokeCo
         "endFill=1;endSize=7;")
 SOFT = ("edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#8EA0C8;endArrow=block;"
         "endFill=1;endSize=6;")
-WORDS = ("edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2.5;strokeColor=#D97706;dashed=1;"
+WORDS = ("edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2.5;strokeColor=#D97706;dashed=0;"
          "dashPattern=8 5;endArrow=block;endFill=1;endSize=7;")
 FUTURE = ("edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2.2;strokeColor=#64748B;dashed=1;"
           "dashPattern=8 6;endArrow=block;endFill=1;endSize=7;")
@@ -194,7 +194,7 @@ class Drawing:
                      (center[0] - size / 2, center[1] - size / 2, size, size), "1")
 
     def line(self, cid: str, start, end, *, color: str = "#D97706") -> None:
-        style = (f"endArrow=none;html=1;strokeWidth=2;strokeColor={color};dashed=1;dashPattern=3 4;")
+        style = (f"endArrow=none;html=1;strokeWidth=2;strokeColor={color};dashed=0;dashPattern=3 4;")
         self.lines.append(f'        <mxCell id="{self._id(cid)}" style="{style}" edge="1" parent="1">')
         self.lines.append('          <mxGeometry relative="1" as="geometry">')
         self.lines.append(f'            <mxPoint x="{start[0]:g}" y="{start[1]:g}" as="sourcePoint"/>')
@@ -255,7 +255,7 @@ def legend(d: Drawing, items: list[str], y: float, *, x: float = 30) -> None:
         d.text(f"lgt{n}", word, (x + 32, y - 13, 110, 26), size=15)
         x += 32 + 9 * len(word) + 34
     d.badge("lg-future", "card", (x + 14, y), size=26, dashed=True)
-    d.text("lg-future-t", "integration point", (x + 32, y - 13, 160, 26), size=15, color="#475569")
+    d.text("lg-future-t", "Not built", (x + 32, y - 13, 160, 26), size=15, color="#475569")
     d.text("lg-sandbox", "Sandbox PoC", (x + 200, y - 13, 140, 26), size=15, color="#475569")
 
 
@@ -266,7 +266,7 @@ def legend(d: Drawing, items: list[str], y: float, *, x: float = 30) -> None:
 
 def overview() -> Drawing:
     d = Drawing("Overview")
-    title(d, "Trusted agentic commerce on Microsoft Foundry")
+    title(d, "Trusted agentic commerce")
 
     d.zone("users", "Users", (30, 96, 180, 734), "users")
     d.icon("consumer", "Consumer", azure(AZ["users"]), (120, 320), (65, 52), parent="users")
@@ -323,7 +323,7 @@ def overview() -> Drawing:
     for i, (fx, y, tx) in enumerate(fan, 1):
         sx = 760 + 60 * fx
         d.edge(f"f{i}", "coord", f"sp{i}", SOFT, exit=(fx, 1), entry=(0.5, 0), points=[(sx, y), (tx, y)])
-    d.edge("e-host", "hosted", "team", SOFT + "dashed=1;dashPattern=6 5;", exit=(0.5, 0),
+    d.edge("e-host", "hosted", "team", SOFT + "dashed=0;dashPattern=6 5;", exit=(0.5, 0),
            entry=((570 - 510) / 560, 1))
     d.edge("e-gpt", "team", "gpt", SOFT, exit=((680 - 510) / 560, 1), entry=(0.5, 0))
     d.edge("e3", "team", "d1", FLOW, exit=((790 - 510) / 560, 1), entry=(0.5, 0))
@@ -340,7 +340,7 @@ def overview() -> Drawing:
     d.edge("e8", "gate", "payments", FUTURE, exit=(1, 0.9), entry=(0, 0.5), points=[(1262, 344), (1262, 570)])
     d.step("s8", 8, (1570, 570))
 
-    legend(d, ["Ask", "Plan", "Decide", "Mandate", "Approve", "Order", "Fulfil", "Pay"], 898, x=240)
+    legend(d, ["Ask", "Plan", "Decide", "Consent hold", "Approve", "Order", "Fulfil", "Pay"], 898, x=240)
     return d
 
 
@@ -425,7 +425,7 @@ def journey(name: str, heading: str, steps: list[tuple[int, str, str, str]], app
     d.badge("pf-d1-b", "gauge", (px + 3 * pgap + 28, 776))
 
     d.badge("ft-future", "card", (44, 922), size=26, dashed=True)
-    d.text("ft-future-t", "integration point", (62, 909, 170, 26), size=15, color="#475569")
+    d.text("ft-future-t", "Not built", (62, 909, 170, 26), size=15, color="#475569")
     d.text("ft-sandbox", "Sandbox PoC", (240, 909, 160, 26), size=15, color="#475569")
     return d
 
@@ -440,9 +440,9 @@ SHOPPING = [
     (2, "model", "gauge", "Check"),
     (1, "agent", "cart", "Add"),
     (1, "agent", "receipt", "Checkout"),
-    (3, "glyph", "lock", "Mandate"),
+    (3, "glyph", "lock", "Consent hold"),
     (0, "user", "check", "Approve"),
-    (3, "cosmos", "check", "Order"),
+    (3, "cosmos", "check", "Order + consent"),
     (3, "future", "card", "Pay"),
 ]
 
@@ -456,18 +456,18 @@ TRAVEL = [
     (1, "agent", "map", "Build"),
     (1, "agent", "wallet", "Budget"),
     (1, "agent", "ticket", "Book"),
-    (3, "glyph", "lock", "Mandate"),
+    (3, "glyph", "lock", "Consent hold"),
     (0, "user", "check", "Approve"),
-    (3, "cosmos", "check", "Booked"),
+    (3, "cosmos", "check", "Booking + consent"),
     (3, "future", "card", "Pay"),
 ]
 
 
 DRAWINGS = {
     "00-overview": (overview, 1880, 930),
-    "11-journey-travel": (lambda: journey("Travel journey", "Travel journey on Microsoft Foundry", TRAVEL, 11),
+    "11-journey-travel": (lambda: journey("Travel journey", "Travel success path", TRAVEL, 11),
                           1880, 950),
-    "12-journey-shopping": (lambda: journey("Shopping journey", "Shopping journey on Microsoft Foundry",
+    "12-journey-shopping": (lambda: journey("Shopping journey", "Shopping success path",
                                             SHOPPING, 11), 1880, 950),
 }
 
