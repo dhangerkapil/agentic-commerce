@@ -1039,8 +1039,13 @@ def _usage_of(context: Any) -> tuple[int, int]:
     return 0, 0
 
 
-async def build_agent(stack: AsyncExitStack) -> Any:
-    """Construct the concierge. Caller owns the credential's lifetime via ``stack``."""
+async def build_agent(stack: AsyncExitStack, *, streamed_outcomes: bool = False) -> Any:
+    """Construct the concierge. Caller owns the credential's lifetime via ``stack``.
+
+    ``streamed_outcomes`` is for the hosted agent, whose host reads the coordinator's
+    stream directly: a failed or stopped streamed turn then ends with the store-reconciled
+    reply instead of an exception. The API leaves it off and settles failures itself.
+    """
     from agent_framework import Agent
     from agent_framework.foundry import FoundryChatClient
     from azure.identity.aio import DefaultAzureCredential
@@ -1100,16 +1105,21 @@ async def build_agent(stack: AsyncExitStack) -> Any:
         decisions = DecisionClient(cfg, credential, http)
         _observed("decision", "entered")
     if cfg.multi_agent:
-        from .orchestration import build_coordinator
+        from .orchestration import build_coordinator, streamed_turn_outcome
+        outer = [streamed_turn_outcome(
+            seconds=cfg.request_timeout_s, steps_observable=decisions is not None,
+        )] if streamed_outcomes else []
         agent = build_coordinator(
             client, prompt, build_tools(), agent_factory=Agent, client_factory=client_factory,
             identity={"id": cfg.agent_id, "name": cfg.agent_name},
             providers=providers, toolbox=toolbox,
             extra_coordinator_tools=frozenset(_TOOLBOX_TOOLS | set(SKILL_TOOLS) if skills is not None else _TOOLBOX_TOOLS),
             max_calls=cfg.max_tool_calls, seconds=cfg.request_timeout_s, decisions=decisions,
+            outer_middleware=outer,
         )
         _observed("orchestration", "entered")
     else:
+        from .orchestration import streamed_turn_outcome
         agent = Agent(
             client,
             prompt,
@@ -1122,6 +1132,9 @@ async def build_agent(stack: AsyncExitStack) -> Any:
             ),
             tools=[*build_tools(), toolbox] if toolbox is not None else build_tools(),
             context_providers=providers or None,
+            middleware=[streamed_turn_outcome(
+                seconds=cfg.request_timeout_s, steps_observable=False,
+            )] if streamed_outcomes else None,
             # Persist the service conversation pointer, not a local transcript.
             default_options={"store": True},
         )

@@ -1165,13 +1165,16 @@ def test_api_telemetry_reads_are_owner_scoped():
     because the in-process callers already run inside the turn they are asking about.
     That default is right for them and wrong for anything reachable from a request, and
     nothing in the type system says which is which — so this does.
+
+    The session history now reaches the API through ``activity.session_events``, so the
+    scan covers that module's reads as well as the telemetry ones; five reads in all.
     """
     source = (Path(api.__file__)).read_text(encoding="utf-8")
-    calls = re.findall(r"telemetry\.(turn_events|session_events)\(([^)]*)\)", source)
+    calls = re.findall(r"\b(telemetry|activity)\.(turn_events|session_events)\(([^)]*)\)", source)
     assert len(calls) >= 5, "the scan found almost nothing; it is probably broken"
-    for name, arguments in calls:
+    for module, name, arguments in calls:
         assert "owner=" in arguments, (
-            f"telemetry.{name}({arguments}) in api.py is not scoped to the caller"
+            f"{module}.{name}({arguments}) in api.py is not scoped to the caller"
         )
 
 

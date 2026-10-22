@@ -16,11 +16,23 @@ The model decides *what* to price. This module decides what it costs.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Iterable
 
 from . import inventory
+
+#: The two totals by the names a traveller reads, keyed by their field names. The fields
+#: stay as they are everywhere else; only text shown to the traveller uses these names.
+CUSTOMER_LABELS = {"booked_total_usd": "booking total", "estimated_total_usd": "estimated trip total"}
+_FIELD_NAME = re.compile(r"`?(?<![\w])(" + "|".join(CUSTOMER_LABELS) + r")(?![\w])`?")
+
+
+def customer_wording(text: str) -> str:
+    """Reply text as the traveller should read it: each total by its name, not its field."""
+    return _FIELD_NAME.sub(lambda match: CUSTOMER_LABELS[match.group(1)], text)
+
 
 #: Per-day allowances not covered by flights, hotels or booked activities: meals,
 #: local transport, incidentals. Derived from the destination's own cost band so a

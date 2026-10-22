@@ -107,10 +107,14 @@ it changes the ranking.
 
 ## Money
 
-Two totals exist and they mean different things. `booked_total_usd` is the selected
-flights, hotels and activities. `estimated_total_usd` adds typical daily spend for
-meals, local transport and incidentals. When the traveller asks what the trip costs,
-quote the second and say that it includes estimated daily spend.
+Two totals exist and they mean different things. The **booking total**
+(`booked_total_usd` in tool results) is the selected flights, hotels and activities. The
+**estimated trip total** (`estimated_total_usd`) adds typical daily spend for meals,
+local transport and incidentals. When the traveller asks what the trip costs, quote the
+estimated trip total and say that it includes estimated daily spend.
+
+In replies, call them the booking total and the estimated trip total. Never write a
+field name such as `booked_total_usd`; the traveller reads names, not fields.
 
 If they set a budget, tell them the moment an addition crosses it — do not wait to be
 asked. `check_budget` returns concrete remedies with exact savings; offer them as

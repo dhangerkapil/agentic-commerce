@@ -129,7 +129,9 @@ async def serve() -> None:
     from agent_framework.foundry import ResponsesHostServer
 
     async with AsyncExitStack() as stack:
-        agent = await build_agent(stack)
+        # Streamed outcomes: this host reads the coordinator's stream itself, so a stopped
+        # or failed turn must end that stream with its reply, not raise through it.
+        agent = await build_agent(stack, streamed_outcomes=True)
         server = ResponsesHostServer(agent)
         server.register_server_version(f"shopping-concierge/{cfg.application_version}")
 

@@ -796,6 +796,86 @@ def test_a_stopped_stream_answers_unknown_before_the_ingress_limit_when_the_stor
     assert elapsed < 1.9, f"the last frame came {elapsed:.2f}s after the request, past the scaled ingress limit"
 
 
+def _sse_frames(body):
+    frames = []
+    for block in body.strip().split("\n\n"):
+        lines = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        frames.append((lines.get("event"), json.loads(lines.get("data") or "{}")))
+    return frames
+
+
+def test_a_queued_message_says_busy_within_its_deadline_and_leaves_the_running_turn_alone(app, monkeypatch):
+    import threading
+
+    from fastapi.testclient import TestClient
+    api = importlib.import_module(f"{app.prefix}_concierge.api")
+    agent = importlib.import_module(f"{app.prefix}_concierge.agent")
+    # Scaled a hundredfold: a 2.5 s "ingress limit" and a 1.5 s turn backstop leave a queued
+    # message 0.5 s (2.5 - 0.1 frame - 0.3 read - 0.1 stop - 1.5 backstop) to get the session.
+    monkeypatch.setattr(api, "stream_timeout_s", lambda: 1.5)
+    monkeypatch.setattr(api, "STREAM_CANCEL_WAIT_S", 0.1)
+    monkeypatch.setattr(api, "STREAM_INGRESS_S", 2.5)
+    monkeypatch.setattr(api, "STREAM_FRAME_MARGIN_S", 0.1)
+    monkeypatch.setattr(api, "STREAM_RECONCILE_S", 0.3)
+    started_turns, results = [], {}
+    holding = threading.Event()
+
+    async def turn(message, *, session_id, user_id, turn_id):
+        started_turns.append(message)
+        holding.set()
+        # Longer than the queued message may wait, and inside this turn's own backstop.
+        await asyncio.sleep(1.0)
+        return app.planner.TurnResult(
+            reply=f"finished: {message}", session_id=session_id, turn_id=turn_id,
+            trace_id="", span_id="", mode="offline",
+        )
+
+    def stream(client, message):
+        started = time.monotonic()
+        with client.stream(
+            "POST", "/api/chat/stream", json={"message": message, "session_id": "contended"},
+            headers={agent.CLIENT_USER_HEADER: "synthetic-user"},
+        ) as response:
+            body = response.read().decode()
+        results[message] = (time.monotonic() - started, _sse_frames(body))
+
+    with TestClient(api.create_app()) as client:
+        monkeypatch.setattr(client.app.state.concierge, "turn", turn)
+        holder = threading.Thread(target=stream, args=(client, "first"))
+        holder.start()
+        assert holding.wait(5), "the first turn never started"
+        stream(client, "second")
+        still_running = "first" not in results
+        holder.join(5)
+
+    waited, frames = results["second"]
+    assert [event for event, _ in frames] == ["accepted", "error"]
+    busy = frames[-1][1]
+    assert (busy["code"], busy["started"]) == ("session_busy", False)
+    assert "outcome" not in busy, "a message that was never started has no store outcome to report"
+    assert waited < 1.0, f"busy came {waited:.2f}s after the request; the scaled bound was 0.5 s"
+    assert still_running, "busy must be answered while the earlier turn still runs"
+    # Nothing was started for the queued message, and the earlier turn finished undisturbed.
+    assert started_turns == ["first"]
+    finished = results["first"][1]
+    assert finished[-1] == ("done", finished[-1][1]) and finished[-1][1]["reply"] == "finished: first"
+
+    async def lock_contract():
+        locks = api._SessionLocks()
+        release = await locks.acquire("s", wait_s=-1)           # free: taken even with no wait left
+        began = time.monotonic()
+        with pytest.raises(api.SessionBusy):
+            await locks.acquire("s", wait_s=0.05)               # held: busy at the bound, not later
+        assert time.monotonic() - began < 0.5
+        release()
+        release()                                                # idempotent
+        again = await locks.acquire("s", wait_s=0)
+        again()
+        assert not locks._locks and not locks._waiters          # nothing left behind
+
+    asyncio.run(lock_contract())
+
+
 async def test_reconciliation_reads_only_the_callers_store_and_says_unknown_when_it_cannot(app, monkeypatch):
     c = commerce(app)
     assert (await app.outcome.reconcile(session_id="decision-test-session", user_id="synthetic-user"))[0]["state"] == "not_committed"
@@ -1100,6 +1180,101 @@ async def test_actual_framework_decision_controlled_handoffs(app, stream, case):
         assert halted and all(r.get("code") == "turn_halted" and r.get("cause") == "decision_refused" for r in halted)
     else:
         assert checks == []
+
+
+@pytest.mark.parametrize("case", ["decision_stop", "unrelated_failure", "slow_store"])
+async def test_the_hosted_agent_ends_a_stopped_turn_with_its_reconciled_reply(app, monkeypatch, tmp_path, case):
+    """The hosted entry point, end to end in-process: Responses host, the real coordinator,
+    scripted model clients and a mocked Decision-1. A stopped or failed turn used to end in
+    ``response.failed`` with the exception's text; it now completes with the reply the API
+    gives, read from the store within the bound. The refusal itself still stops the turn."""
+    from agent_framework import Agent, Content
+    from agent_framework.foundry import ResponsesHostServer
+    commit_role = "orders" if app.prefix == "shopping" else "booking"
+    action = "request_checkout" if app.prefix == "shopping" else "request_booking"
+
+    def transport(request):
+        body = json.loads(request.content)
+        if "route" in body["questions"]:
+            probabilities = {key: 0.0 for key in body["questions"]["route"]["criteria"]}
+            probabilities.update({commit_role: 0.95, "coordinator": 0.05})
+            answers = {"route": {"type": "choice", "choice": commit_role, "probabilities": probabilities}}
+        else:
+            answers = {"appropriate": {"type": "noul", "noul": 0.1}}
+        return httpx.Response(200, json={"model": "microsoft-decision-1", "answers": answers})
+
+    # The unrelated failure hands off to the wrong specialist: a broken handoff, not a Decision stop.
+    wrong = "delegate_" + ("inventory" if app.prefix == "shopping" else "budget")
+    handoff = Content.from_function_call(
+        call_id="handoff", name=wrong if case == "unrelated_failure" else f"delegate_{commit_role}",
+        arguments=json.dumps({"task": "Perform only the requested synthetic step."}),
+    )
+    root = scripted_client(app, [[handoff], [Content.from_text("Scoped specialist finished.")]])
+    root.STORES_BY_DEFAULT = True         # as the Foundry client declares; the host requires it
+    clients = []
+
+    def factory():
+        arguments = {} if app.prefix == "shopping" else {"itinerary_id": "synthetic-itinerary"}
+        script = [[Content.from_function_call(call_id="domain", name=action, arguments=json.dumps(arguments))],
+                  [Content.from_text("Synthetic specialist response.")]] if len(clients) == 3 else \
+            [[Content.from_text("Unexpected specialist.")]]
+        client = scripted_client(app, script)
+        clients.append(client)
+        return client
+
+    if case == "slow_store":
+        async def hang(**kwargs):
+            await asyncio.sleep(3600)
+
+        monkeypatch.setattr(app.outcome, "RECONCILE_TIMEOUT_S", 0.2)
+        monkeypatch.setattr(app.outcome, "reconcile", hang)
+    monkeypatch.setenv("AGENTSERVER_STATE_ROOT", str(tmp_path / "agentserver"))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        decisions = app.decision.DecisionClient(configuration(app), Credential(), http)
+        coordinator = app.orchestration.build_coordinator(
+            root, "Synthetic scoped instructions.", app.agent.build_tools(),
+            agent_factory=Agent, client_factory=factory, identity={"id": "fixture:1", "name": "fixture"},
+            providers=[], toolbox=None, extra_coordinator_tools=frozenset(), max_calls=8, seconds=10,
+            decisions=decisions,
+            outer_middleware=[app.orchestration.streamed_turn_outcome(seconds=10, steps_observable=True)],
+        )
+        server = ResponsesHostServer(coordinator)
+        server.add_middleware(app.agent.UserScopeMiddleware)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server), base_url="http://hosted") as client:
+            started = time.monotonic()
+            response = await client.post(
+                "/responses", json={"input": "Compare options without committing.", "stream": True},
+                headers={app.agent.CLIENT_USER_HEADER: "synthetic-user",
+                         app.agent.CLIENT_SESSION_HEADER: "decision-test-session"},
+            )
+            elapsed = time.monotonic() - started
+    assert response.status_code == 200
+    frames = _sse_frames(response.text)
+    names = [event for event, _ in frames]
+    assert "response.failed" not in names and names[-1] == "response.completed", names
+    completed = frames[-1][1]["response"]
+    assert completed["status"] == "completed" and completed["error"] is None
+    (reply,) = [part["text"] for item in completed["output"] if item.get("type") == "message"
+                for part in item["content"] if part.get("type") == "output_text"]
+    records = app.telemetry._recent
+    (reconciled,) = [r for r in records if r.get("name") == "turn_reconciled"]
+    noun = "order was placed" if app.prefix == "shopping" else "booking was made"
+    if case == "decision_stop":
+        assert reply.startswith("Decision-1 did not approve the next step, so I stopped.")
+        assert f"No {noun}." in reply or ("No booking was made." in reply)
+        assert (reconciled["state"], reconciled["cause"], reconciled["stop"]) == ("not_committed", "decision_refused", True)
+        # The refusal still stopped the turn: the refused step never ran.
+        assert not [r for r in records if r.get("kind") == "tool" and r.get("name") == action]
+    elif case == "unrelated_failure":
+        assert reply.startswith("Something went wrong while I was working on that.")
+        assert reconciled["stop"] is False and reconciled["cause"] != "decision_refused"
+    else:
+        assert reply.startswith("Decision-1 did not approve the next step, so I stopped.")
+        assert "could not confirm whether" in reply and "check the" in reply
+        assert reconciled["state"] == "unknown"
+    (contained,) = [r for r in records if r.get("name") == "turn_exception"]
+    assert contained.get("cause") == reconciled["cause"] or not reconciled["cause"]
+    assert elapsed < 10, f"the hosted turn took {elapsed:.1f}s"
 
 
 @pytest.mark.parametrize("position", ["before", "after", "suppressed_cancellation", "caller_cancellation", "normal"])

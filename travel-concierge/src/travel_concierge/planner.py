@@ -41,6 +41,7 @@ from typing import Any
 from . import activity, conversation, instructions, policy, store, telemetry, tools, turns
 from . import outcome as outcomes
 from .config import settings
+from .pricing import customer_wording
 # Imported for the document-id contract alone: a reversal has to address the exact
 # booking ``confirm_booking`` wrote, and that id is a function of the itinerary.
 from .tools import booking
@@ -435,7 +436,8 @@ class Concierge:
         await conversation.remember(
             ctx.session_id, ctx.user_id, _service_id(session),
         )
-        return _text_of(response)
+        # The model reads the totals' field names in tool results; the traveller reads names.
+        return customer_wording(_text_of(response))
 
     async def _open_session(self, ctx: telemetry.SessionContext) -> Any:
         """A framework session for this conversation: resumed if possible, else new.
