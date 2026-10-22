@@ -5,7 +5,7 @@ enabled. Measured *simulated* application journeys passed there: single runs, ag
 generated inventory, with no payment, card or Visa operation. The web UI journeys
 exercise the API container; the hosted agents were invoked separately (see
 [Second estate](#second-estate-live-calibration-and-end-to-end-2026-10-21) and the
-[third follow-up](#phase-1-third-follow-up-2026-10-22)). The rest of
+[fourth follow-up](#phase-1-fourth-follow-up-2026-10-22)). The rest of
 this paragraph describes the first estate: the last verified deployment there is four D135 images in isolated D136 hosted/API candidates.
 Native conversation, authenticated API, evaluation and release acceptance remain
 incomplete. The Responses input correction and security/quality extension are now
@@ -484,7 +484,7 @@ hosted agents were redeployed.
 
 | Finding | Change | Evidence |
 |---|---|---|
-| **P2: a stopped stream's cleanup could hold the hosted reply.** The adapter awaited the coordinator's stream under `asyncio.timeout` and then closed it inline. The framework's `ResponseStream` awaits provider cleanup while it handles a cancellation. So a cleanup that outlasted its cancellation kept the request open past its budget, and the store read never began. The reviewer reproduced it at a 0.02 s budget: still pending at 0.125 s and 0.140 s. | <ul><li>The run now goes in a task of its own: the rest of the pipeline, its stream and its final response. The adapter waits on it only with time limits and never awaits its cancellation.</li><li>The reply deadline is the turn budget plus a 10 s grace. The adapter then asks the run to stop and waits at most 5 s.</li><li>A run not confirmed stopped is reported in flight. The outcome is `unknown`, never `not_committed`, and the reply says "Please don't confirm again — ask me to check the … status first".</li><li>The run's eventual end is recorded by a done callback, without blocking the reply: a log warning, plus a `turn_producer_ended` record in the event log. Nothing is retried or restarted.</li><li>The hosted reply is now bounded by 180 + 10 + 5 + 8 = **203 s**, plus writing the final message.</li></ul> | A hosted request through the real `ResponsesHostServer`, in both domains. The coordinator's model stream never answers; once cancelled, its cleanup ignores cancellation until released. With bounds scaled to 0.1 s + 0.05 s + 0.05 s: <ul><li>The reply completed in 0.30 s (Shopping) and 0.27 s (Travel), while the cleanup was still pending.</li><li>State `unknown`, `in_flight` true, cause `timeout`, under the request's own user and session.</li><li>One routing decision and one model call; no specialist and no tool.</li><li>After release, the run's end was recorded as `cancelled` against the same turn.</li><li>The same test fails on the previous adapter in both domains: the reply was still pending after 5 s.</li><li>The accepted refusal, unrelated-failure and slow-store tests pass unchanged.</li></ul> |
+| **P2: a stopped stream's cleanup could hold the hosted reply.** The adapter awaited the coordinator's stream under `asyncio.timeout` and then closed it inline. The framework's `ResponseStream` awaits provider cleanup while it handles a cancellation. So a cleanup that outlasted its cancellation kept the request open past its budget, and the store read never began. The reviewer reproduced it at a 0.02 s budget: still pending at 0.125 s and 0.140 s. | <ul><li>The run now goes in a task of its own: the rest of the pipeline, its stream and its final response. The adapter waits on it only with time limits and never awaits its cancellation.</li><li>The reply deadline is the turn budget plus a 10 s grace. The adapter then asks the run to stop and waits at most 5 s.</li><li>A run not confirmed stopped is reported in flight. If the store does not show an order or booking, the outcome stays `unknown`: it never becomes `not_committed` merely because the run has not finished. A visible order or booking still settles it as `committed`. An `unknown` reply says "Please don't confirm again — ask me to check the … status first".</li><li>The run's eventual end is recorded by a done callback, without blocking the reply: a log warning, plus a `turn_producer_ended` record in the event log. Nothing is retried or restarted.</li><li>The hosted reply is now bounded by 180 + 10 + 5 + 8 = **203 s**, plus writing the final message.</li></ul> | A hosted request through the real `ResponsesHostServer`, in both domains. The coordinator's model stream never answers; once cancelled, its cleanup ignores cancellation until released. With bounds scaled to 0.1 s + 0.05 s + 0.05 s: <ul><li>The reply completed in 0.30 s (Shopping) and 0.27 s (Travel), while the cleanup was still pending.</li><li>State `unknown`, `in_flight` true, cause `timeout`, under the request's own user and session.</li><li>One routing decision and one model call; no specialist and no tool.</li><li>After release, the run's end was recorded as `cancelled` against the same turn.</li><li>The same test fails on the previous adapter in both domains: the reply was still pending after 5 s.</li><li>The accepted refusal, unrelated-failure and slow-store tests pass unchanged.</li></ul> |
 
 **Verification.**
 - Shared evaluations: 267 passed in each venv (the accepted 266 plus the new regression),
@@ -520,10 +520,75 @@ What this does **not** establish:
 - **The delayed-cleanup path on the deployed agents.** There was no live fault injection. The
   path is proven in-process.
 - **The adapter's own records in Application Insights.** In the hosted container,
-  `turn_exception` and `turn_reconciled`, and a refusal raised before routing, are written to
-  the in-process event log. They are not exported, because they are emitted outside a model,
-  tool or Decision-1 span. The live refusal is evidenced by the response stream and the
-  request's dependency spans.
+  `turn_exception`, `turn_reconciled` and `turn_producer_ended`, and a refusal raised before
+  routing, are written to the in-process event log. They are not exported, because they are
+  emitted outside a model, tool or Decision-1 span. The live refusal is evidenced by the
+  response stream and the request's dependency spans. *Superseded: the three outcome records
+  are exported since the [fourth follow-up](#phase-1-fourth-follow-up-2026-10-22).*
+- **The UI.** It was not driven.
+
+### Phase-1 fourth follow-up (2026-10-22)
+
+A review of `5173efdd` and `60e5304c` accepted the producer-task cleanup bound, its tests and
+the version 11 and 14 receipts. It found that the hosted outcome records were never exported,
+and four documentation statements to correct. Commit `aa8ca265` fixes the export, and only the
+two hosted agents were redeployed.
+
+| Finding | Change | Evidence |
+|---|---|---|
+| **P2: the hosted outcome records never reached Application Insights.** `_emit` exports a record only through the current span, and only while that span is recording. In the hosted container the agent server attaches the platform's trace context as a remote parent and opens no span of its own. So `turn_exception` and `turn_reconciled` were written only to the container's event log. A run that ends late also outlives every span its request had, so `turn_producer_ended` was lost the same way. | <ul><li>`telemetry.exported_span` opens a short span of the solution's own and emits the record inside it. The span joins the trace the turn's run started in, captured when the run starts, or begins a trace of its own when there was none.</li><li>Each span is stamped with the domain, session and turn. The user appears as a pseudonym (`enduser.pseudo.id`, shown as `user_Id` in Application Insights). The raw user id, the store's partition key, stays in the local event log.</li><li>The `turn_exception` detail passes through the existing `policy.redact` on the way out.</li><li>Deadlines, the shutdown wait, reconciliation and the no-replay rule are unchanged. The store read now takes the turn identity captured when the run started, which is the same turn.</li></ul> | <ul><li>**In-memory exporter.** With the current span absent, non-recording, or a finished request span, a bare record is not exported, and the same record on `exported_span` is. It lands in the right trace, as the turn's own. Converting it with the Azure Monitor exporter gives the expected `operation_Id`, `operation_ParentId` and `user_Id`, and no raw user id.</li><li>**Through the real `ResponsesHostServer`.** A request with no user words under a platform `traceparent`, and a provider error that carries a bearer token and an email address with no trace context at all. Both outcome records are exported as the request's turn, and the token and address are redacted.</li><li>**The delayed-cleanup case, with an instrumented request span.** `turn_producer_ended` is exported after that span has ended, as its child, against the same turn. The reply, the in-flight outcome and the single invocation are as accepted.</li><li>**Previous adapter.** The three hosted tests fail in both domains: no outcome record is exported.</li></ul> |
+
+**Verification.**
+- Shared evaluations: 273 passed in each venv (the accepted 267 plus 6 new), 0 failed.
+- Affected app test files: Shopping 141 passed (telemetry, orchestration, host, agent, entry
+  points) and Travel 121 passed (telemetry, host, agent, entry points), 0 failed.
+- The full app suites were not re-run. Their last result, on `8e406438`, stands: five known
+  failures per app, so they are not green.
+
+**Deployed** from `aa8ca265`, hosted agents only, in 3 min 25 s and 3 min 31 s. The APIs are
+unchanged, on their `8e406438` revisions. The commit adds a telemetry helper that only the
+hosted adapter calls, and the API images were not rebuilt.
+
+| Component | Identity | State |
+|---|---|---|
+| Shopping hosted agent | version 12, image `azd-deploy-1792651862` (`sha256:1bc68a599e8aa8945e1642ff2bf1869b5339f959992c8f7e27e9817cf1999618`) | Active |
+| Travel hosted agent | version 15, image `azd-deploy-1792652079` (`sha256:5589a7d230209c6982af1eb4422441e4a2874321dbc062acee542a3ad7c0603b`) | Active |
+
+**Live check.** One fresh request per domain with no user words (a single space), through
+`azd ai agent invoke <agent> " " --version <n> --new-session -o raw`. Then one Application
+Insights query over both operations.
+
+| | Shopping 12 | Travel 15 |
+|---|---|---|
+| Response | `response.completed` with the generic failure reply, "Something went wrong while I was working on that…" | Same |
+| Request id, which is the `operation_Id` | `aee4d0f15bd18d775cb64ff70dc2802c` | `b94495ce7a20b8ec3d1fc8165adc0b6b` |
+| Application Insights request duration | 2.30 s | 2.29 s |
+| Client elapsed, including azd's session setup | 27.0 s | 25.6 s |
+| Exported outcome records | `ac.turn_exception`, with event `guardrail.turn_exception` and detail "OrchestrationRefused: Decision routing requires the original user message". `ac.turn_reconciled`, with event `business.turn_reconciled`: state `committed`, `in_flight` false, `stop` false | Same records and values |
+| Trace linkage | Both are children of the platform's `invoke_agent` request (`c1049dafd949b7c1`) | Children of `14e56ddd5275e047` |
+| Identity | Domain `shopping`, turn `f96561994370`. Session and `user_Id` are both `anon-30f90eba899e`: no session header was sent, so the session is derived from the same user digest | Domain `travel`, turn `d304eda1c8c9`. Same session and `user_Id` |
+| Store calls in the operation | `query_items`, `read` and two `read_item`; no write | `query_items`, `read` and one `read_item`; no write |
+
+`committed` is the store's answer about the caller's conversation, not about this turn. That
+conversation's current cart (itinerary) already has an order (booking) from an earlier turn.
+This turn attempted nothing, which is why the reply adds no outcome sentence.
+
+The first query attempt failed at the command-line boundary: `az` is a `.cmd` on Windows, so a
+multi-line query was cut at its first line. That failure read no telemetry. It is recorded as a
+failure, not as an empty result. The private query helper now joins the query onto one line. It
+also keeps a redacted error, exits non-zero on failure, and states its time window with every
+result.
+
+What this does **not** establish:
+- **A live Decision-1 stop or a late run end on the deployed agents.** Neither was triggered,
+  and the late path is proven in-process.
+- **A full live listing of these two requests' calls.** The query selected the request, the
+  outcome records and the store calls. That this refusal makes no model, Decision-1 or tool
+  call is shown by the local test of the same path, and by the full listing for versions 11
+  and 14.
+- **Every hosted record.** Other records made inside the run before routing, such as the
+  refusal's own `orchestration_refused` event, still reach Application Insights only when a
+  span records. Their type and message travel on the exported `turn_exception`.
 - **The UI.** It was not driven.
 
 ## Owned targets and two separate entry paths

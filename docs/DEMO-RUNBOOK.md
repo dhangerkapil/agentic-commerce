@@ -8,11 +8,12 @@ detail is in the [appendix](#appendix-engineering-detail).
 > marked **Unrehearsed** changed in the 2026-10-22 builds and have not been clicked through the
 > deployed UI. The server's part of the scripted Shopping, Travel and trust-test turns was
 > verified against the deployed API, without the UI, on the previous 2026-10-22 build. The
-> current build changes only three things: the Travel reply wording, the answer to a message
-> sent while the same conversation is still busy, and how the hosted agents end a stopped
-> turn. Those changes were checked by local tests. Each hosted agent also answered one
-> planning question, and refused one request that carried no user words. None of this shows
-> what the screen shows. Rehearse the UI before a customer meeting. The
+> current build changes four things: the Travel reply wording, the answer to a message sent
+> while the same conversation is still busy, how the hosted agents end a stopped turn, and the
+> hosted agents' outcome records, which now reach Application Insights. Those changes were
+> checked by local tests. The hosted agents also answered planning questions and requests that
+> carried no user words (see the rehearsal record). None of this shows what the screen shows.
+> Rehearse the UI before a customer meeting. The
 > [rehearsal record](#rehearsal-record) lists what was verified, where and when.
 
 ## What this demo is, and is not
@@ -176,12 +177,18 @@ it has been rehearsed.**
   approval card, the receipt and the recovery cards exist only in the web UI.
   - A turn that stops on the hosted endpoint now ends with the same reply as the web UI, read
     from the store, instead of a failed response.
-  - If the stopped run cannot be confirmed finished, the reply says the outcome is unknown and
-    asks you not to confirm again. Either way the reply comes within about 203 s: the 180 s
-    turn budget, a 10 s grace, 5 s for the run to stop, and the 8 s store read.
-  - On the deployed agents a planning question completed, and a request with no user words was
-    refused with that reply.
-  - A Decision-1 stop was checked only locally, against the hosted server code.
+  - If the stopped run cannot be confirmed finished and the store does not show the order or
+    booking, the reply says the outcome is unknown and asks you not to confirm again. It never
+    says "not placed" merely because the run has not finished, and an order or booking the
+    store does show is reported as placed. Either way the reply comes within about 203 s: the
+    180 s turn budget, a 10 s grace, 5 s for the run to stop, and the 8 s store read.
+  - Each hosted agent completed a planning question (versions 11 and 14). A request with no
+    user words completed with the generic failure reply, "Something went wrong while I was
+    working on that…", after a store read: on versions 11 and 14, whose full call listing
+    showed no model, Decision-1 or tool call, and again on the current 12 and 15, where that
+    request's outcome records reached Application Insights in its own operation.
+  - The Decision-1 stop reply and the delayed-cleanup unknown-outcome reply were checked
+    locally through the hosted server code; neither was triggered live.
   - **Unrehearsed:** how the playground displays any of this was not observed.
 - **Diagrams:** `architectures/drawio/showcase/00-overview.png` and the two journey PNGs. The
   journeys draw the success path only. The dashed Payments and Merchant boxes are not built.
@@ -234,26 +241,28 @@ verified.
 | 2026-10-22 | Build from `2084fa7` (APIs `…-1792642106`, `…-1792642428`; same bundles as now) | **API only, no UI:** S1–S4, T1, T3–T4, each hold and each receipt re-read through the read-only session restore; X1 in a fresh conversation | **Server part passed.** <ul><li>Simulated order ORD-QBHWU8 ($1,464.70) and booking AC-LXVNPG ($650.84). Each was stored with a server consent record: the approving message, both turn ids, and ten checks, all passed.</li><li>Both holds came back from the restore with the server's expiry.</li><li>X1: six writes were approved, then `check_budget` was refused at 0.407. Stop cause `decision_refused`, outcome `not_committed`, no booking.</li><li>Every routing and action-check event carried the server's verdict and threshold. Ranking events carry scores only.</li></ul> The current build changes neither path. The one exception is the Travel reply wording, which was checked locally. | docs/12, "Follow-up corrections" |
 | 2026-10-22 | Hosted agents, versions 9 and 12 (superseded) | Each app's trust-test prompt, once each, through `azd ai agent invoke` | Decision-1 refused `request_checkout` (0.12, Shopping) and `check_budget` (0.44, Travel). The halt events were tagged `decision_refused`. The response ended as **failed**, with no reply text. That defect is fixed in versions 10 and 13. No order or booking. Not a UI path. | docs/12, "Follow-up corrections" |
 | 2026-10-22 | Hosted agents, versions 10 and 13 (superseded) | One new planning question each through `azd ai agent invoke` (no cart, itinerary or booking) | Both responses **completed** with a reply and named their version. Decision-1 routing was `routed` in each. No guardrail or turn exception. A later review found that their stop handling could wait on a stream's cleanup; that is fixed in versions 11 and 14. | docs/12, "Second follow-up" |
-| 2026-10-22 | Current hosted agents, versions 11 and 14 | Through `azd ai agent invoke`, fresh and nonmutating: one planning question each; one request with no user words each | <ul><li>Both planning questions **completed** (Shopping 38 s, Travel 44 s).</li><li>Both empty requests were refused and **completed** with the store-reconciled failure reply in 1.70 s and 1.54 s, with no model, Decision-1 or tool call.</li><li>A Decision-1 stop was **not** triggered live, and neither was the slow-cleanup path; both were checked locally through the hosted server code.</li><li>An earlier attempt on Shopping 11 sent the request with `azd ai agent invoke -f`, which delivered the file's text as the message. The agent asked a clarifying question, and nothing was written.</li></ul> | docs/12, "Third follow-up" |
-| — | Current build | Every step marked **Unrehearsed** | **Not rehearsed through the UI.** Browser control was stopped for this round. | — |
+| 2026-10-22 | Hosted agents, versions 11 and 14 (superseded) | Through `azd ai agent invoke`, fresh, with no commerce-state writes: one planning question each; one request with no user words each | <ul><li>Both planning questions **completed**. Client elapsed: Shopping 38 s, Travel 44 s.</li><li>Both empty requests **completed** with the generic failure reply, "Something went wrong while I was working on that…", after a store read and with no model, Decision-1 or tool call. Application Insights request duration: 1.70 s (Shopping) and 1.54 s (Travel). Shopping client elapsed: 22 s.</li><li>A Decision-1 stop was **not** triggered live, and neither was the slow-cleanup path; both were checked locally through the hosted server code.</li><li>An earlier attempt on Shopping 11 sent the request with `azd ai agent invoke -f`, which delivered the file's text as the message. The agent asked a clarifying question. No cart, itinerary, hold, order or booking was written; ordinary session and memory bookkeeping occurred.</li><li>Their outcome records did not reach Application Insights. That is fixed in versions 12 and 15.</li></ul> | docs/12, "Third follow-up" |
+| 2026-10-22 | Current hosted agents, versions 12 and 15 | Through `azd ai agent invoke --version <n> --new-session -o raw`, fresh, with no commerce-state writes: one request with no user words each. The planning questions were not repeated | <ul><li>Both **completed** with the generic failure reply. Application Insights request duration: 2.30 s (Shopping) and 2.29 s (Travel). Client elapsed: 27.0 s and 25.6 s, including azd's session setup.</li><li>Each request's outcome records reached Application Insights in its own operation: `turn_exception` (the refusal's type and message) and `turn_reconciled` (`in_flight` false, no stop). Both carry the domain, session, turn and a pseudonymous user. The store was only read.</li><li>`turn_reconciled` said `committed`: the caller's conversation already had an order (booking) from an earlier turn. This turn attempted nothing.</li><li>A Decision-1 stop and a late run end were not triggered live.</li></ul> | docs/12, "Fourth follow-up" |
+| — | Current build | Every step marked **Unrehearsed** | **Not rehearsed through the UI.** Browser and computer control are stopped for this phase, so no step marked **Unrehearsed** has been observed on screen. Still to rehearse: the restore gate; S2–S5; T1 wording, T2 and T4; X1; the console verdict counts; and the recovery rows for reload, countdown zero, unknown outcome and a busy conversation. The hosted playground display is optional and also unobserved. This needs a presenter at the deployed UIs, or browser control resumed with authorization. | — |
 
 **Deployed 2026-10-22 build, current.**
 - The APIs were built from commit `8e406438865edcd93d55688dc7aec7da3e42428c`. Deploying them
   took 4 min 12 s and 3 min 2 s.
-- The hosted agents were rebuilt from commit `5173efdd2b5a83795459ce49fb884f51dedd5f8e`. That
-  commit changes only the hosted adapter, which the API never attaches. Deploying them took
-  3 min 32 s and 3 min 26 s.
+- The hosted agents were rebuilt from commit `aa8ca265e92c1b546bce9e6c770b81368b731843`. That
+  commit changes only the hosted adapter's outcome records and adds the telemetry helper they
+  use. The API never attaches that adapter, and the API images were not rebuilt. Deploying the
+  hosted agents took 3 min 25 s and 3 min 31 s.
 - Each deploy ran one after the other, with `azd deploy`.
 
 | Component | Identity | Check |
 |---|---|---|
 | Shopping API (serves the UI) | revision `ac-shopping-api--azd-1792646226`, image `azd-deploy-1792646144` (`sha256:de2e54e36aa187cd5beafec8b2710a994cc3a84f0eaf24b67a56cc7483629e34`) | Healthy, Running, 100% traffic. `/api/config` version `ac-shopping@hosted-poc-20261021.azd-1792646226`. Serves `index-Cziof5JC.js` (SHA-256 `52767920129ca262c7fff2a2f7ae7b280ec3b7450b54ef39082d9f8401bd5e8d`), unchanged: the web source did not change. A fresh `GET /api/session` returns `pending_confirmation` and `order` |
 | Travel API (serves the UI) | revision `ac-travel-api--azd-1792646585`, image `azd-deploy-1792646501` (`sha256:ed6728d3468e1f85aa48406a11846f355f3254bb575fb190e4693a7f46baf28f`) | Healthy, Running, 100% traffic. Version `ac-travel@hosted-poc-20261021.azd-1792646585`. Serves `index-BtVVIfJn.js` (SHA-256 `36101775315b94d39c1066e81cb2e4cdc725a3b406fda1150617fd7eb4fc9379`), unchanged. A fresh `GET /api/session` returns `pending_confirmation` and `booking` |
-| Shopping hosted agent | `shopping-concierge-agent` version 11, image `azd-deploy-1792648373` (`sha256:bb43573e8ad34285d2c6aa2bdcfdd3cc4b2d4a71ce141b864e01f9a6914cc3a3`) | Active. Its responses named version 11 (above) |
-| Travel hosted agent | `travel-concierge-agent` version 14, image `azd-deploy-1792648583` (`sha256:1fd946d0ae1e9ee42b55fe1aefd78a065c0de1d262515314d58c64d0ffb80473`) | Active. Its responses named version 14 (above) |
+| Shopping hosted agent | `shopping-concierge-agent` version 12, image `azd-deploy-1792651862` (`sha256:1bc68a599e8aa8945e1642ff2bf1869b5339f959992c8f7e27e9817cf1999618`) | Active. Its response named version 12 (above). Its outcome records are in Application Insights under `operation_Id` `aee4d0f15bd18d775cb64ff70dc2802c` |
+| Travel hosted agent | `travel-concierge-agent` version 15, image `azd-deploy-1792652079` (`sha256:5589a7d230209c6982af1eb4422441e4a2874321dbc062acee542a3ad7c0603b`) | Active. Its response named version 15 (above). Its outcome records are under `operation_Id` `b94495ce7a20b8ec3d1fc8165adc0b6b` |
 
-Earlier API revisions no longer take traffic. Hosted versions 9, 10, 12 and 13 are no longer
-the current versions.
+Earlier API revisions no longer take traffic. Earlier hosted versions (Shopping 9 to 11,
+Travel 12 to 14) are no longer current.
 
 **Runbook agreement:** the presenter and the reviewer agree on one SHA-256 of this file after
 rehearsal. A file cannot contain its own hash, so the agreed value is recorded with the
@@ -275,7 +284,8 @@ delivery, not here.
 - **What was fixed and how it was tested:**
   [docs/12, Phase-1 acceptance corrections](12-decision1-rollout-and-evaluation.md#phase-1-acceptance-corrections-2026-10-22),
   its [follow-up corrections](12-decision1-rollout-and-evaluation.md#phase-1-follow-up-corrections-2026-10-22),
-  the [second follow-up](12-decision1-rollout-and-evaluation.md#phase-1-second-follow-up-2026-10-22)
-  and the [third follow-up](12-decision1-rollout-and-evaluation.md#phase-1-third-follow-up-2026-10-22).
+  the [second follow-up](12-decision1-rollout-and-evaluation.md#phase-1-second-follow-up-2026-10-22),
+  the [third follow-up](12-decision1-rollout-and-evaluation.md#phase-1-third-follow-up-2026-10-22)
+  and the [fourth follow-up](12-decision1-rollout-and-evaluation.md#phase-1-fourth-follow-up-2026-10-22).
 - **How the diagrams were made:**
   [architectures/drawio/showcase/PROVENANCE.md](../architectures/drawio/showcase/PROVENANCE.md).

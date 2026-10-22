@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-22 UTC**, updated after the phase-1 third follow-up. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-22 UTC**, updated after the phase-1 fourth follow-up. Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,7 +9,28 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: phase-1 third follow-up (2026-10-22)
+### Latest continuation: phase-1 fourth follow-up (2026-10-22)
+
+A fifth external review, of `5173efdd` and `60e5304c`, accepted the producer-task cleanup
+bound, its tests and the version 11 and 14 receipts. It raised three findings:
+- the hosted outcome records were never exported;
+- a private query helper could report a failed query as an empty result;
+- four documentation statements needed correcting.
+
+The export is fixed in `aa8ca265`, and only the hosted agents were redeployed. Details:
+[docs/12, fourth follow-up](12-decision1-rollout-and-evaluation.md#phase-1-fourth-follow-up-2026-10-22).
+
+| Work | Status |
+| --- | --- |
+| P2: hosted outcome records not exported | Fixed. `turn_exception`, `turn_reconciled` and a late `turn_producer_ended` now go out on short spans of their own (`telemetry.exported_span`) in the turn's trace. Each span carries the domain, session and turn, and the user as a pseudonym; the exception detail is redacted. Exporter-level tests cover an absent, a non-recording and a finished request span. Hosted tests cover a pre-stream failure, a secret-bearing provider error and a late run end; all three fail on the previous adapter |
+| Query helper | The private `aiq.ps1` now: <ul><li>keeps a redacted error and exits non-zero on failure;</li><li>separates zero rows from failure, and states its time window;</li><li>joins multi-line queries, which `az.cmd` otherwise cuts at the first line.</li></ul> |
+| Deployed | Hosted agents Shopping 12 and Travel 15, from `aa8ca265`, active. APIs unchanged on their `8e406438` revisions |
+| Live checks | One request with no user words per domain: `response.completed` with the generic failure reply. Its `ac.turn_exception` and `ac.turn_reconciled` records were read back from Application Insights in the request's operation, with the turn's identity and a pseudonymous user. A Decision-1 stop and a late run end were not triggered live |
+| Docs | Runbook corrections: <ul><li>names the generic failure reply;</li><li>keeps the committed-receipt exception;</li><li>separates request duration from client elapsed;</li><li>discloses the bookkeeping in the earlier `-f` attempt;</li><li>lists the UI steps still to rehearse.</li></ul> |
+| Tests | Shared evaluations 273 + 273 passed. Affected app test files 141 + 121 passed. Full suites not re-run: their last result is 5 known failures per app, so they are not green |
+| Not done | <ul><li>No UI rehearsal: browser and computer control are stopped.</li><li>Records made inside a hosted run before routing (for example `orchestration_refused`) still export only when a span records.</li><li>The Visa MCP integration is queued and **not** built.</li></ul> |
+
+### Earlier continuation: phase-1 third follow-up (2026-10-22)
 
 A fourth external review, of `8e406438` and `d72c769e`, accepted the lock bound, the
 owner-scope scan, the Travel API wording, the selected tests, the API deployments and the
@@ -19,11 +40,11 @@ the hosted agents were redeployed. Details:
 
 | Work | Status |
 | --- | --- |
-| P2: hosted reply held by a stream's cleanup | Fixed. The run now goes in its own task; the adapter waits only with time limits. A run not confirmed stopped is reported in flight (`unknown`), and its end is recorded later. The hosted reply is bounded by about 203 s (180 + 10 + 5 + 8). A delayed-cleanup regression passes in both domains and fails on the previous adapter |
-| Deployed | Hosted agents Shopping 11 and Travel 14, from `5173efdd`, active. APIs unchanged on their `8e406438` revisions |
-| Live checks | <ul><li>Each new version completed one planning question.</li><li>Each refused one request with no user words, ending `completed` with the store-reconciled failure reply (no model, Decision-1 or tool call).</li><li>A Decision-1 stop and the slow-cleanup path were not triggered live.</li></ul> |
+| P2: hosted reply held by a stream's cleanup | Fixed. The run now goes in its own task; the adapter waits only with time limits. A run not confirmed stopped is reported in flight: `unknown` unless the store shows the order or booking, which settles it as `committed`, and never `not_committed` merely because the run has not finished. Its end is recorded later. The hosted reply is bounded by about 203 s (180 + 10 + 5 + 8). A delayed-cleanup regression passes in both domains and fails on the previous adapter |
+| Deployed | Hosted agents Shopping 11 and Travel 14, from `5173efdd`, active (superseded by 12 and 15). APIs unchanged on their `8e406438` revisions |
+| Live checks | <ul><li>Each new version completed one planning question.</li><li>Each refused one request with no user words, ending `completed` with the generic failure reply (no model, Decision-1 or tool call).</li><li>A Decision-1 stop and the slow-cleanup path were not triggered live.</li></ul> |
 | Tests | Shared evaluations 267 + 267 passed. Affected app test files 259 + 235 passed. Full suites not re-run: their last result is 5 known failures per app, so they are not green. The two memory-boundary failures are a fixture gap (stub settings without `multi_agent`), not evidence about the live provider |
-| Not done | <ul><li>No UI rehearsal: browser control is stopped.</li><li>The adapter's own `turn_exception`/`turn_reconciled` records are not exported to Application Insights from the hosted container.</li><li>The Visa MCP integration is queued and **not** built.</li></ul> |
+| Not done | <ul><li>No UI rehearsal: browser control is stopped.</li><li>The adapter's own `turn_exception`, `turn_reconciled` and `turn_producer_ended` records were not exported to Application Insights from the hosted container (fixed in the fourth follow-up).</li><li>The Visa MCP integration is queued and **not** built.</li></ul> |
 
 ### Earlier continuation: phase-1 second follow-up (2026-10-22)
 
