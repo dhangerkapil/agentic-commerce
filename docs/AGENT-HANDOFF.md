@@ -27,7 +27,8 @@ checks. Details: [docs/12, Phase-1 acceptance corrections](12-decision1-rollout-
 | Presenter runbook | [DEMO-RUNBOOK.md](DEMO-RUNBOOK.md): the links, clicks, expected results, recovery and payment story. Steps changed in this build are marked **Unrehearsed** |
 | Private talk track | Corrected outside the repository (no bypass/replay absolutes, demonstration export, consent boundary instead of "exact seam", no duration promise) |
 | Diagram provenance | [showcase/PROVENANCE.md](../architectures/drawio/showcase/PROVENANCE.md); no re-export |
-| Tests | Shopping 1229: 1220 passed, 3 skipped, **6 failed**. Travel 1109: 1101 passed, 2 skipped, **6 failed**. The six per app are the known failures (edge telemetry, identity regex, memory boundary ×2, contamination ×2); the suite is not green. Shared evaluations: 520 passed |
+| Tests | Shopping 1229: 1220 passed, 3 skipped, **6 failed**. Travel 1109: 1101 passed, 2 skipped, **6 failed**. The six per app are the known failures (edge telemetry, identity regex, memory boundary ×2, contamination ×2); the suite is not green. Shared evaluations: 520 passed. UI fixture checks: 66 and 70 passed |
+| Deployed | From commit `77f83553`. APIs: revisions `ac-shopping-api--azd-1792639980` and `ac-travel-api--azd-1792640143` (healthy, served bundles byte-identical to the commit's build). Hosted agents: Shopping version 9, Travel version 12 (active, not invoked). Identities are in the [runbook](DEMO-RUNBOOK.md#rehearsal-record) |
 | Not done | No UI rehearsal of the new build. Visa MCP integration is queued as the next phase and is **not** built |
 
 Evaluations run with each app's virtual environment and

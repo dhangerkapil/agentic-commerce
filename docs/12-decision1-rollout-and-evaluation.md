@@ -340,6 +340,23 @@ What this does **not** establish:
 - The interrupted-outcome handling is proven against the simulator store, not against a provider.
 - No live rehearsal of these fixes through the deployed UI; browser control was stopped for this round.
 
+Verification:
+
+- **Shared evaluations:** 520 passed (Shopping venv 273, Travel venv 247).
+- **App suites:** Shopping 1229 tests (1220 passed, 3 skipped, 6 failed); Travel 1109 (1101 passed, 2 skipped, 6 failed). The six failures in each app are the known ones (edge telemetry, identity regex, memory boundary ×2, contamination ×2), so the suite is **not green**.
+- **Web:** typecheck and build clean; UI fixture checks 66 (Shopping) and 70 (Travel) passed.
+- **Diagram contracts:** 4 passed.
+
+Deployed from commit `77f83553`. Read-only checks only, with no business operations:
+
+| Component | Identity | Check |
+|---|---|---|
+| Shopping API | revision `ac-shopping-api--azd-1792639980`, image digest `sha256:f90218457eaa…7123` | Healthy, 100% traffic; version `…azd-1792639980`; served bundle byte-identical to the local build; restore returns `pending_confirmation` and `order` |
+| Travel API | revision `ac-travel-api--azd-1792640143`, image digest `sha256:69f59319e158…2adb` | Healthy, 100% traffic; version `…azd-1792640143`; served bundle byte-identical; restore returns `pending_confirmation` and `booking` |
+| Hosted agents | Shopping version 9 (`sha256:440ec5890945…d570`), Travel version 12 (`sha256:88558a0f4a71…9ac2`) | Active; **not invoked** after the deploy |
+
+Full identities are in the [runbook's rehearsal record](DEMO-RUNBOOK.md#rehearsal-record).
+
 ## Owned targets and two separate entry paths
 
 | Application | Environment | Owned hosted agent | Existing Container App | Decision deployment |

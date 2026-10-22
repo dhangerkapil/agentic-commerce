@@ -151,10 +151,11 @@ it has been rehearsed.**
   handoffs to each specialist, the tools they ran, ranking scores, and the action checks
   with their verdicts. The footer shows turn duration, tool count, Decision-1 calls, tokens
   and estimated model cost. **Unrehearsed:** the verdict counts are new in this build.
-- **Optional detour, the hosted agents:** in the Microsoft Foundry portal, open your project,
-  then **Agents**, then `shopping-concierge-agent` or `travel-concierge-agent`, then
-  **Playground**. This is the second entry point, the same code published as a hosted agent
-  with its own Microsoft Entra agent identity
+- **Optional detour, the hosted agents:** open the **Agent playground (portal)** link that
+  `azd deploy` prints for `shopping-concierge-agent` or `travel-concierge-agent`. It carries
+  tenant-specific identifiers, so it is not reproduced here, and the portal navigation was not
+  re-verified in this round. This is the second entry point: the same code published as a
+  hosted agent with its own Microsoft Entra agent identity
   ([Learn: agent identity](https://learn.microsoft.com/azure/foundry/agents/concepts/agent-identity)).
   It does not share conversations with the web UI.
 - **Diagrams:** `architectures/drawio/showcase/00-overview.png` and the two journey PNGs. The
@@ -204,9 +205,20 @@ verified.
 | Date | Build (API revision · served bundle) | Path | Result | Evidence |
 |---|---|---|---|---|
 | 2026-10-21 | Previous build (see [docs/12](12-decision1-rollout-and-evaluation.md#deployed-showcase-build-verified-live-2026-10-21)) | S1–S5, T1, T3–T4, X1 | Passed through the UI. Simulated order ORD-7VDTZX and booking AC-97HCTG. Their receipts showed the policy list, not a server record. | docs/12 |
-| — | 2026-10-22 build (identities below) | All steps marked **Unrehearsed** | **Not rehearsed.** Browser control was stopped for this round; the changes were verified by local tests only. | docs/12, "Phase-1 acceptance corrections" |
+| — | 2026-10-22 build (identities below) | All steps marked **Unrehearsed** | **Not rehearsed.** Browser control was stopped for this round. The changes were verified by local tests only (shared evaluations 520 passed; UI fixture checks 66 and 70 passed) plus the read-only deployment checks below. | docs/12, "Phase-1 acceptance corrections" |
 
-**Deployed 2026-10-22 build:** recorded after deployment below.
+**Deployed 2026-10-22 build** (from commit `77f83553f0f1ddb74b162f8c7d390c470915c12f`; read-only checks, no business operations):
+
+| Component | Identity | Read-only check |
+|---|---|---|
+| Shopping API (serves the UI) | revision `ac-shopping-api--azd-1792639980`, image `azd-deploy-1792639867` (`sha256:f90218457eaa26d994e8cd095b12e47cb694e79f624e6f8c64ad08d027e17123`) | Healthy, Running, 100% traffic. `/api/config` version `ac-shopping@hosted-poc-20261021.azd-1792639980`. The served `index-Cziof5JC.js` is byte-identical to the local build of the commit (SHA-256 `52767920129ca262c7fff2a2f7ae7b280ec3b7450b54ef39082d9f8401bd5e8d`). A fresh `GET /api/session` returns `pending_confirmation` and `order` |
+| Travel API (serves the UI) | revision `ac-travel-api--azd-1792640143`, image `azd-deploy-1792640037` (`sha256:69f59319e158c11f188ddb0de9d518b4f4017462c8efed3be91e8fd5a00a2adb`) | Healthy, Running, 100% traffic. Version `ac-travel@hosted-poc-20261021.azd-1792640143`. The served `index-BtVVIfJn.js` is byte-identical (SHA-256 `36101775315b94d39c1066e81cb2e4cdc725a3b406fda1150617fd7eb4fc9379`). A fresh `GET /api/session` returns `pending_confirmation` and `booking` |
+| Shopping hosted agent | `shopping-concierge-agent` version 9, image `azd-deploy-1792639868` (`sha256:440ec5890945295df2b6914aa1e39e3752e83add5720a31c2b38bc58577bd570`) | Status active. **Not invoked** after the deploy |
+| Travel hosted agent | `travel-concierge-agent` version 12, image `azd-deploy-1792640042` (`sha256:88558a0f4a71a10a6a4ee28e5a17c070054c9fcf65e5707326fa77affa069ac2`) | Status active. **Not invoked** after the deploy |
+
+The first deploy attempt failed while azd streamed build logs (`BlobNotFound`) for builds still
+queued on the registry. Those builds later succeeded but were never deployed; the retry above
+built and deployed the same commit.
 
 **Runbook agreement:** the presenter and the reviewer agree on one SHA-256 of this file after
 rehearsal. A file cannot contain its own hash, so the agreed value is recorded with the
