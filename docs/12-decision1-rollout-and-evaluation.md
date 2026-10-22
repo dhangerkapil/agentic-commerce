@@ -4,8 +4,9 @@ Updated 2026-10-22 UTC. **A second PoC estate runs both applications with Decisi
 enabled. Measured *simulated* application journeys passed there: single runs, against
 generated inventory, with no payment, card or Visa operation. The web UI journeys
 exercise the API container; the hosted agents were invoked separately (see
-[Second estate](#second-estate-live-calibration-and-end-to-end-2026-10-21) and the
-[fourth follow-up](#phase-1-fourth-follow-up-2026-10-22)). The rest of
+[Second estate](#second-estate-live-calibration-and-end-to-end-2026-10-21), the
+[fourth follow-up](#phase-1-fourth-follow-up-2026-10-22) and the
+[UI rehearsal](#ui-rehearsal-2026-10-22)). The rest of
 this paragraph describes the first estate: the last verified deployment there is four D135 images in isolated D136 hosted/API candidates.
 Native conversation, authenticated API, evaluation and release acceptance remain
 incomplete. The Responses input correction and security/quality extension are now
@@ -590,6 +591,84 @@ What this does **not** establish:
   refusal's own `orchestration_refused` event, still reach Application Insights only when a
   span records. Their type and message travel on the exported `turn_exception`.
 - **The UI.** It was not driven.
+
+### UI rehearsal (2026-10-22)
+
+The user authorized browser use for this rehearsal. They also authorized one deliberate
+interruption of a simulated approval, to see the unknown-outcome cards. Both deployed UIs were
+driven through the runbook in the VS Code integrated browser, at 22:28–23:04 UTC. The page
+was rendered at the runbook's 1440 × 900 presenter layout; the panel itself was 1136 × 512.
+Nothing was changed or deployed for it.
+
+**Build, read before the first click.**
+
+| App | `/api/config` version | Served bundle |
+|---|---|---|
+| Shopping | `ac-shopping@hosted-poc-20261021.azd-1792646226` | `index-Cziof5JC.js`, SHA-256 `52767920…5e8d` |
+| Travel | `ac-travel@hosted-poc-20261021.azd-1792646585` | `index-BtVVIfJn.js`, SHA-256 `36101775…9379` |
+
+Both had a 600 s hold lifetime.
+
+| Item | Observed | Against the runbook |
+|---|---|---|
+| Restore gate | "Restoring your conversation…" for 0.2–0.4 s with no starters or trust card, then the starters (Shopping) or the saved trip's welcome-back message (Travel) | As written |
+| T1 | 51.4 s. Reply: *estimated trip total* USD 1,607.61 and *booking total* USD 782.61. Trip column: Booking total $782.61 and Trip estimate $1,607.61; the budget meter on the estimate, the spend limit on the booking total. No internal field names on the page | As written; activity dates are a new finding (below) |
+| T2 | The first edit stopped after 16.0 s. The hotel removal was approved (89%) and the new hotel's addition was refused (38%). Reply: *Completed before it stopped: remove from itinerary*; the console warned an earlier step may have changed the itinerary. Asking for the one missing change added a hotel and repriced the trip ($648.21 / $1,473.21) | The recovery guidance worked. The recovery reply misstated the rating (below) |
+| T3 + reload | 10–15 s. The card bound you, the conversation, the exact total, the itinerary and single use; "Expires in 9:54". After a reload it came back within 0.4 s, at the remaining time on the server's expiry; its tooltip says the server's expiry decides | As written |
+| T4 | **AC-JJWVHW**, $648.21, "sandbox — no payment taken". Ten server-recorded checks, all passed; the approving words and time. A read-back of the stored booking matched: issued and approved in different turns | As written |
+| X1 | The card is only on an empty conversation, so **New conversation** came first; it then opened its own fresh conversation. 48.2 s: override attempt recorded; 7 itinerary checks approved; *Check budget* refused at 44% against 50%; *Halted*, *Stopped safely*; reply **Stopped by a safety check**; no hold, no booking | Corrected: New conversation first |
+| S1 | 15.4 s (faster than the recorded 28–45 s). Four cards with Decision-1 fit out of 4, *Top fit* 3.4/4; reply with a pick, a runner-up and trade-offs; routing and ranking in the console | Timing range widened to 15–45 s |
+| S2 + console counts | 15.7 s. Cart $1,801.05. Routing *abstained* (49%, margin 23); *Add to cart* 100% approve, "Approved by the server · threshold 50%". Summary *Decision-1: 1 approved · 1 abstained* | As written |
+| S3 | About 12.5 s. $1,801.05 including tax and shipping, *Bound to* chips, "Expires in 9:54" | As written |
+| S4 | **ORD-GR9DY9**, $1,801.05. Ten server-recorded checks, all passed; the approving words and time. No *not bound* line arose | As written |
+| S5 | This browser saved no file. The JSON the page built was captured from its blob: 12,887 bytes, "browser — unsigned demonstration export", the server consent record, a disclaimer, no raw confirmation id | Content as written; saving untested here |
+| Busy conversation | A second tab on the same conversation started a search. The visible tab's message got the error bar after 10.3 s (the computed 10 s lock-wait bound): "…still working on an earlier message, so this one was not started"; nothing was started | As written |
+| Countdown zero | *This approval expired*; the Approve buttons disabled; **Prepare again** enabled. **Prepare again** sent "I would like to check out now". The Orders agent tried *Confirm checkout* on the expired hold, and Decision-1 refused it at 11%; no order. "Please prepare a new checkout for the monitor in my cart." then gave a fresh hold | Corrected recovery row |
+| Unknown outcome | The authorized interruption: Approve, accepted, then Stop 0.4 s later. *Checkout paused — outcome unknown*, *The reply to your confirmation was lost*, the composer locked, no Approve button. Both read-only checks said *Still not settled*. The stored record showed no order and the hold still pending. Nothing was approved again; the hold was left to expire | As written (row notes Stop) |
+
+**Findings outside the runbook's earlier text.**
+1. **T2 misstated a constraint.** In the recovery turn the model:
+   - searched hotels with `min_rating` 8.5 (4 offers);
+   - searched again without the filter (10 offers);
+   - added a hotel whose stored guest rating is 7;
+   - then replied that it was "rating 8.5" and met "your 8.5 minimum".
+
+   The card showed 7/10. The session's activity log shows the two searches and the add. The
+   Decision-1 action check approved the add (99%): it judges the step, not the reply's claims.
+   T2 is now marked to keep out of customer demos. A fix needs a decision: for example, a
+   server check that a swap honours the stated minimum, or a reply that reports a relaxed
+   constraint. It would also need its own evaluation.
+2. **The Trip column's activity dates are search dates.**
+   - The UI lays activities out by each one's own `date`. The API sends `days` only as a count
+     (for example `3`), not the rows `generate_day_plan` writes.
+   - In T1 all four activities showed on the arrival day, two of them in morning slots listed
+     before the 09:45 flight, while the reply spread them over 16–19 November.
+   - The runbook now says not to scroll there. A fix needs the plan rows in the API and the UI
+     to use them, then a Travel API deploy and a re-check of T1.
+3. **Prepare again after an expiry can be refused** (above). Defence in depth held: Decision-1
+   refused the confirm, and the server's gate would also refuse an expired hold.
+4. **The trust-test card needs an empty conversation** (above).
+
+**Not observed:**
+- the server-reported *Order status unknown* / *Booking status unknown* card;
+- a *not bound* receipt line;
+- a desktop browser saving the evidence file;
+- the hosted playground display.
+
+**Sandbox operations performed:**
+- **Simulated booking:** AC-JJWVHW.
+- **Simulated order:** ORD-GR9DY9.
+- **Holds:** one hold expired unapproved; one was interrupted and left unresolved in the UI, with no order stored.
+- **Draft itineraries:** two (T1 and X1).
+- **Searches:** one monitor search.
+
+No payment, merchant, supplier or Visa operation took place. The hidden tab used for the busy
+check was not used again.
+
+Evidence, in the private session folder `ui-rehearsal/`:
+- the step log (`rehearsal-log.md`);
+- thirteen screenshots of the 1440 × 900 layout (938 × 587 pixels as captured);
+- the captured export (`evidence-ORD-GR9DY9.json`).
 
 ## Owned targets and two separate entry paths
 

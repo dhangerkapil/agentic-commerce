@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-22 UTC**, updated after the phase-1 fourth follow-up. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-22 UTC**, updated after the phase-1 UI rehearsal. Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,7 +9,22 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: phase-1 fourth follow-up (2026-10-22)
+### Latest continuation: phase-1 UI rehearsal (2026-10-22)
+
+The external review accepted `aa8ca265` and `93330278`, and the user authorized browser use. Both
+deployed UIs were then rehearsed through `docs/DEMO-RUNBOOK.md`, on the API revisions and
+bundles it names. No code was changed and nothing was deployed. Details:
+[docs/12, UI rehearsal](12-decision1-rollout-and-evaluation.md#ui-rehearsal-2026-10-22).
+
+| Work | Status |
+| --- | --- |
+| Rehearsed | <ul><li>The restore gate.</li><li>Travel T1–T4 with a reload while an approval was waiting, and X1.</li><li>Shopping S1–S5 with the console verdict counts.</li><li>A busy conversation and countdown zero.</li><li>One user-authorized interruption: Stop pressed during an approval.</li></ul> Simulated booking AC-JJWVHW and order ORD-GR9DY9; no payment |
+| Runbook corrections from the rehearsal | <ul><li>X1 needs **New conversation** first.</li><li>**Prepare again** after an expiry can be refused by Decision-1: the agent tried to confirm the expired hold, refused at 11%.</li><li>T2 is kept out of customer demos: its recovery reply said a 7/10 hotel met the 8.5 minimum.</li><li>Don't scroll to the Trip column's activity dates or Day by day: they show search dates.</li></ul> |
+| Open product defects (need a decision) | <ul><li>T2's reply can misstate a constraint the agent relaxed.</li><li>The API sends `days` as a count, so the UI cannot show the generated day plan.</li></ul> |
+| Not observed | The server-reported *Order/Booking status unknown* card; a *not bound* receipt line; a desktop browser saving the evidence file; the hosted playground |
+| Not done | <ul><li>Runbook hash agreement with the reviewer.</li><li>The Visa MCP integration: queued and **not** built.</li></ul> |
+
+### Earlier continuation: phase-1 fourth follow-up (2026-10-22)
 
 A fifth external review, of `5173efdd` and `60e5304c`, accepted the producer-task cleanup
 bound, its tests and the version 11 and 14 receipts. It raised three findings:
@@ -28,7 +43,7 @@ The export is fixed in `aa8ca265`, and only the hosted agents were redeployed. D
 | Live checks | One request with no user words per domain: `response.completed` with the generic failure reply. Its `ac.turn_exception` and `ac.turn_reconciled` records were read back from Application Insights in the request's operation, with the turn's identity and a pseudonymous user. A Decision-1 stop and a late run end were not triggered live |
 | Docs | Runbook corrections: <ul><li>names the generic failure reply;</li><li>keeps the committed-receipt exception;</li><li>separates request duration from client elapsed;</li><li>discloses the bookkeeping in the earlier `-f` attempt;</li><li>lists the UI steps still to rehearse.</li></ul> |
 | Tests | Shared evaluations 273 + 273 passed. Affected app test files 141 + 121 passed. Full suites not re-run: their last result is 5 known failures per app, so they are not green |
-| Not done | <ul><li>No UI rehearsal: browser and computer control are stopped.</li><li>Records made inside a hosted run before routing (for example `orchestration_refused`) still export only when a span records.</li><li>The Visa MCP integration is queued and **not** built.</li></ul> |
+| Not done | <ul><li>No UI rehearsal: browser and computer control were stopped (done afterwards, see the UI rehearsal above).</li><li>Records made inside a hosted run before routing (for example `orchestration_refused`) still export only when a span records.</li><li>The Visa MCP integration is queued and **not** built.</li></ul> |
 
 ### Earlier continuation: phase-1 third follow-up (2026-10-22)
 
