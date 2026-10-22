@@ -6,14 +6,17 @@ every success record of the turn is missing. Reading the absence of a success ev
 "nothing was booked" told a traveller with a booked trip that they had none.
 
 So the answer comes from the booking document itself, addressed by the id ``confirm_booking``
-derives from the itinerary, inside the caller's own partition and session. When the store
-cannot be read, or a confirmation step started and never reported back, the answer is
-``unknown`` and the traveller is asked to check the status rather than confirm again.
-Nothing here writes.
+derives from the itinerary, inside the caller's own partition and session. A confirmation
+step whose result does not say what it wrote — an unexpected error, a cancelled or timed-out
+call, a refusal that means the hold was already gone — is not a "no": its write may still
+reach the store. Then, unless the booking is already visible, the answer is ``unknown`` and
+the traveller is asked to check the status rather than confirm again. An unreadable or slow
+store is ``unknown`` too. Nothing here writes, and nothing here retries.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from datetime import datetime, timezone
@@ -25,6 +28,9 @@ logger = logging.getLogger(__name__)
 
 #: The one step that books a trip.
 COMMITMENT_STEP = "confirm_booking"
+
+#: How long a reconciliation inside a turn may wait on the store before answering ``unknown``.
+RECONCILE_TIMEOUT_S = 8.0
 
 _CONSENT_FIELDS = (
     "recorded_by", "confirmation_digest", "issued_turn_id", "issued_at", "expires_at",
@@ -44,22 +50,42 @@ def iso(epoch: Any) -> str | None:
 
 
 def commitment_steps(turn_id: str | None = None, owner: str | None = None) -> tuple[bool, bool]:
-    """Whether a confirmation step started in this turn, and whether it returned.
+    """Whether a confirmation step started in this turn, and whether every one is settled.
 
-    Started means Decision-1 approved the confirm step or the tool recorded a result. A
-    step that started without a tool record was interrupted mid-call, and a write it sent
-    may still land.
+    Started means Decision-1 approved the confirm step or the tool recorded a result.
+    Settled means each such step ended with a result that says what it wrote: a success,
+    or a refusal ``confirm_booking`` raises while the hold is still intact, before it is
+    redeemed, so that call wrote nothing. Anything else is unsettled:
+    - an approved step with no result (interrupted mid-call);
+    - an unexpected error (``internal_error``) or an exception recorded without a code;
+    - a refusal meaning the hold was already gone (``unknown_confirmation``, ``already_used``).
+    A write such a step sent may still reach the store.
     """
-    started = returned = False
+    # Raised by confirm_booking before redemption, or before it ran at all: nothing written.
+    before_redemption = frozenset({
+        "itinerary_not_found", "tool_unavailable",
+        "expired", "not_your_confirmation", "session_mismatch", "same_turn_confirmation",
+        "approval_on_flagged_turn", "no_user_approval", "approval_ambiguous", "approval_conditional",
+        "approval_withdrawn", "approval_not_explicit", "approval_not_specific",
+        "itinerary_mismatch", "itinerary_changed", "amount_changed",
+        "empty_itinerary", "over_limit", "incomplete_itinerary", "no_core_component",
+    })
+    started, settled = False, True
+    approved = results = 0
     for record in telemetry.turn_events(turn_id, kinds=("tool", "business"), owner=owner):
         if record.get("kind") == "tool" and record.get("name") == COMMITMENT_STEP:
-            started = returned = True
+            started = True
+            results += 1
+            status = record.get("status")
+            if not (status == "ok" or (status == "error" and record.get("error_code") in before_redemption)):
+                settled = False
         elif (
             record.get("name") == "decision_made" and record.get("step") == COMMITMENT_STEP
             and record.get("verdict") == "approved"
         ):
             started = True
-    return started, returned
+            approved += 1
+    return started, settled and approved <= results
 
 
 async def durable_booking(itinerary_id: str) -> dict[str, Any] | None:
@@ -93,15 +119,18 @@ def public_booking(row: dict[str, Any], *, reconciled: bool = False) -> dict[str
 
 async def reconcile(
     *, session_id: str, user_id: str, turn_id: str | None = None,
-    interrupted: bool = False, steps_observable: bool = True,
+    interrupted: bool = False, steps_observable: bool = True, in_flight: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """The durable outcome for this session's itinerary, and the booking row when there is one.
 
-    ``interrupted`` is a turn cancelled or timed out mid-flight. Without Decision-1 action
-    checks (``steps_observable`` false) a confirm step in flight leaves no trace, so an
-    interrupted turn then cannot rule a booking out.
+    A visible booking is ``committed``. ``not_committed`` only when nothing can still
+    write: every confirmation step in the turn is settled, and the turn is not still running
+    (``in_flight``). ``interrupted`` is a turn cancelled or timed out mid-flight; without
+    Decision-1 action checks (``steps_observable`` false) a confirm step in flight leaves
+    no trace, so an interrupted turn then cannot rule a booking out. Otherwise ``unknown``:
+    an absent row is not a negative while a write may still land.
     """
-    started, returned = commitment_steps(turn_id, user_id)
+    started, settled = commitment_steps(turn_id, user_id)
     base: dict[str, Any] = {"attempted": started, "reference": None, "total_usd": None, "checked_at": now_iso()}
     try:
         itinerary = await store.current_itinerary(session_id, user_id)
@@ -114,9 +143,32 @@ async def reconcile(
             **base, "state": "committed", "reference": row.get("bookingReference"),
             "total_usd": row.get("totalUsd"), "note": "The booking store holds a booking for this itinerary.",
         }, row
-    if (started and not returned) or (interrupted and not steps_observable):
-        return {**base, "state": "unknown", "note": "A confirmation step started and did not report back."}, None
+    if in_flight:
+        return {**base, "state": "unknown", "note": "The turn was still running when the store was read."}, None
+    if (started and not settled) or (interrupted and not steps_observable):
+        return {
+            **base, "state": "unknown",
+            "note": "A confirmation step did not report a result that settles it; its write may still land.",
+        }, None
     return {**base, "state": "not_committed", "note": "The booking store holds no booking for this itinerary."}, None
+
+
+async def reconcile_within(budget_s: float, **kwargs: Any) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """:func:`reconcile`, answering ``unknown`` rather than waiting on the store past ``budget_s``.
+
+    A slow or unreachable store is evidence of nothing, so running out of time is reported
+    as unknown — never as "not committed" — and nothing is read again or retried.
+    """
+    started, _ = commitment_steps(kwargs.get("turn_id"), kwargs.get("user_id"))
+    late = {"attempted": started, "reference": None, "total_usd": None, "state": "unknown"}
+    if budget_s <= 0:
+        return {**late, "checked_at": now_iso(), "note": "No time was left to read the booking store."}, None
+    try:
+        async with asyncio.timeout(budget_s):
+            return await reconcile(**kwargs)
+    except TimeoutError:
+        logger.warning("outcome: the booking store did not answer within %.1fs", budget_s)
+        return {**late, "checked_at": now_iso(), "note": "The booking store did not answer in time."}, None
 
 
 async def pending_confirmation(session_id: str, user_id: str, itinerary_id: str) -> dict[str, Any] | None:

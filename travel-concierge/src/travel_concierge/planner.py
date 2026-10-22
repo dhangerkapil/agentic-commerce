@@ -522,8 +522,8 @@ class Concierge:
 
         cause = halt_cause_of(failure)
         ctx = telemetry.current_context()
-        result.outcome, row = await outcomes.reconcile(
-            session_id=result.session_id, user_id=ctx.user_id, turn_id=result.turn_id,
+        result.outcome, row = await outcomes.reconcile_within(
+            outcomes.RECONCILE_TIMEOUT_S, session_id=result.session_id, user_id=ctx.user_id, turn_id=result.turn_id,
             interrupted=isinstance(failure, TimeoutError) or cause in ("timeout", "cancelled"),
             steps_observable=self.mode == "live" and settings().decision_enabled,
         )
