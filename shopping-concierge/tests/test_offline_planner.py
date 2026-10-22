@@ -566,10 +566,11 @@ def test_every_starter_the_client_is_given_parses_into_something_to_act_on():
     `offline.py`, and nothing but this test stops one being edited away from the other.
     """
     with TestClient(api.create_app()) as client:
-        starters = client.get("/api/config").json()["suggestions"]
+        body = client.get("/api/config").json()
+    starters = body["suggestions"]
 
     assert starters, "the UI renders this list; an empty one is a blank first screen"
-    for said in starters:
+    for said in [*starters, body["trust_test"]]:
         slots = offline.extract(said)
         assert intent(said) != "help", (
             f"{said!r} is offered as a way to begin and routes to the help text"

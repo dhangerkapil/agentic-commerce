@@ -61,13 +61,13 @@ export function RunDetails({ config, session, last, activity, activityNotice, bu
             <table className="kpi-table">
               <tbody>
                 <Row k="Configured mode" v={config.mode === 'live' ? 'Live' : 'Offline'} />
-                <Row k="Planner" v={config.model} />
+                <Row k="Planner" v={config.mode === 'live' ? 'Hosted model on Microsoft Foundry' : config.model} />
                 <Row k="Orchestration" v={config.multi_agent ? 'Coordinator + specialist agents' : 'Single agent / offline planner'} />
-                {config.decision_model && <Row k="Decision-1 deployment" v={config.decision_model} />}
+                {config.decision_model && <Row k="Decision model" v={decisionModelName(config.decision_model)} />}
                 {config.decision_rubric && <Row k="Decision rubric" v={config.decision_rubric} />}
                 <Row k="Prompt variant" v={config.prompt_variant} />
-                <Row k="Agent" v={config.agent} />
-                <Row k="Build" v={config.version} />
+                <Row k="Agent" v={config.title || 'Shopping Concierge'} />
+                <Row k="Build" v={buildDate(config.version)} />
               </tbody>
             </table>
             {config.decision_model && (
@@ -242,12 +242,28 @@ function Row({ k, v }: { k: string; v: string }) {
   return <tr><td>{k}</td><td>{v}</td></tr>
 }
 
+/**
+ * The decision model's display name. Current builds send one; older builds sent the
+ * deployment name in the same field, and a deployment is an estate detail that does not
+ * belong on a demo screen — so anything that is not already the display name is shown as
+ * the model it runs.
+ */
+function decisionModelName(value: string): string {
+  return /decision-1/i.test(value) ? value : 'Microsoft Decision-1'
+}
+
+/**
+ * When this build was made, and nothing else. The server's version string embeds the
+ * deployment environment's name, and the hosted model and agent fields above are
+ * deployment and resource names — none of which belongs on a screen shown to customers.
+ */
+function buildDate(version: string): string {
+  const m = /(20\d{2})(\d{2})(\d{2})/.exec(version ?? '')
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : '—'
+}
+
 function Note({ children }: { children: React.ReactNode }) {
-  return (
-    <p style={{ fontSize: 11.5, color: 'var(--ink-3)', margin: '-8px 0 18px' }}>
-      {children}
-    </p>
-  )
+  return <p className="drawer-note">{children}</p>
 }
 
 /** A value nobody should have to retype, with the button that saves them from it. */

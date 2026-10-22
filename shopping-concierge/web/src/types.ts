@@ -19,8 +19,15 @@ export interface Config {
   model: string
   prompt_variant: string
   multi_agent?: boolean
+  /** A display name ("Microsoft Decision-1"), never a deployment. Null when it is off. */
   decision_model?: string | null
   decision_rubric?: string | null
+  /** The per-order ceiling the server enforces at checkout. Absent on older builds. */
+  spend_limit_usd?: number
+  /** How long a prepared checkout stays redeemable, in seconds. Absent on older builds. */
+  confirmation_ttl_s?: number
+  /** An instruction-override attempt, offered apart from the starters. Absent on older builds. */
+  trust_test?: string
   simulated: boolean
   disclaimer: string
   suggestions: string[]

@@ -34,7 +34,7 @@ of it.
 | Reused — never created | Travel creates inside it | Shopping creates inside it |
 |---|---|---|
 | Microsoft Foundry project | `travel-concierge-agent` — one hosted agent, a new version per deploy | `shopping-concierge-agent` — one hosted agent, a new version per deploy |
-| Existing model deployments | `gpt-5.4` for generation; `kd-decision-1` for typed Decision calls when enabled | `gpt-5.4` for generation; `kd-decision-1-dz` for typed Decision calls when enabled |
+| Existing model deployments | `gpt-5.4` for generation; a Decision-1 deployment for typed Decision calls when enabled | `gpt-5.4` for generation; a Decision-1 deployment for typed Decision calls when enabled |
 | Azure Cosmos DB account (shared), serverless, Entra-only | database `ac-travel` | database `ac-shopping` |
 | Application Insights (shared) | nothing — 0 created | nothing — 0 created |
 

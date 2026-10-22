@@ -127,7 +127,8 @@ function detail(e: ActivityEvent): string {
   const bits: string[] = []
 
   if (e.name === 'decision_made') {
-    bits.push(`${humanise(e.decision_purpose ?? 'decision')} via ${e.model ?? 'Decision-1'}`)
+    // Always the model's name, never `e.model`: older builds put a deployment there.
+    bits.push(`${humanise(e.decision_purpose ?? 'decision')} via Decision-1`)
     if (e.choice) bits.push(`selected ${e.choice}`)
     if (e.probability !== undefined) bits.push(`probability ${(e.probability * 100).toFixed(1)}%`)
     if (e.margin !== undefined) bits.push(`margin ${(e.margin * 100).toFixed(1)} points`)

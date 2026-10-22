@@ -160,9 +160,10 @@ the response's logical reference. None of these results clears the release gates
 
 ## Verified target and research
 
-Read-only Azure CLI discovery found the existing `kd-foundry` account in East US 2,
-resource group `rg-kd-foundry`, and project `proj-kd`. The project endpoint returned
-by Azure is `https://kd-foundry.services.ai.azure.com/api/projects/proj-kd`.
+Read-only Azure CLI discovery found the existing Foundry account in East US 2, its
+resource group and its project. The project endpoint returned by Azure has the form
+`https://<account>.services.ai.azure.com/api/projects/<project>`; the actual names
+stay in local environment files.
 Initial CLI resource discovery succeeded. Saved authentication status is not proof
 of agent access: subsequent azd credential checks failed, editor-based agent and
 insight reads returned 403, and a CLI agent read failed with a TLS EOF. These are
@@ -207,8 +208,8 @@ Later D123 image and D131 candidate-version outcomes are tracked in the runbook.
 
 | Application | Existing Decision-1 deployment | Deployment type | Model version |
 | --- | --- | --- | --- |
-| Shopping | `kd-decision-1-dz` | DataZoneStandard | 1 |
-| Travel | `kd-decision-1` | GlobalStandard | 1 |
+| Shopping | Data Zone deployment (name kept locally) | DataZoneStandard | 1 |
+| Travel | Global deployment (name kept locally) | GlobalStandard | 1 |
 
 Both deployments were observed as Succeeded with capacity 60. Reuse them without
 changing model capacity, SKU, resource networking or shared permissions.

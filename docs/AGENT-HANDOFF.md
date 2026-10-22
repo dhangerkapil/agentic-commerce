@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-21 UTC**, updated after the second-estate deployment. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-21 UTC**, updated after the customer showcase round. Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,7 +9,35 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: second PoC estate (2026-10-21)
+### Latest continuation: customer showcase round (2026-10-21)
+
+The user rejected the first redraw of the diagrams: they wanted more icons and shapes, less
+text, and no service names, because the diagrams will be shared publicly. They also asked for
+both solutions to be made compelling for a must-win customer demonstration, with freedom to
+change anything. Customer-specific material, including the talk track, stays outside the
+repository.
+
+| Work | Status |
+| --- | --- |
+| Diagrams | [`architectures/drawio/showcase/`](../architectures/drawio/showcase/): a generator, an overview and two journeys, HD PNG and SVG; the earlier `decision1-flows` set is retired |
+| Web UI, both apps | <ul><li>Live agent console with Decision-1 routing, ranking and action-check numbers.</li><li>Product and itinerary cards carry the Decision-1 fit.</li><li>Mandate card stating what an approval is bound to, with a countdown.</li><li>Receipt listing the nine checks the server enforced, with **Download evidence**: a browser-assembled, unsigned JSON file of the mandate, the approval, every Decision-1 event, every guardrail and the trace ids.</li><li>"Try to trick the agent" card.</li><li>Turns halted by Decision-1 read as an amber safety stop; inline ids are muted.</li></ul> |
+| Server | <ul><li>`/api/config` adds the public model label, the spend limit, the confirmation TTL and the trust test.</li><li>Activity events show "Microsoft Decision-1" in place of the deployment name.</li><li>Four guardrail texts added.</li><li>Shorter replies, and a stop reply with readable step names.</li><li>A question spanning two specialists is delegated to both. In Travel this is done by the per-turn handoff message plus an Offers delegation note; the routing option text is unchanged. In Shopping it is one coordinator sentence.</li></ul> |
+| Names | Estate, resource-group, account and deployment names removed from tracked files; scorers read deployments from `AC_SHOPPING_DECISION_DEPLOYMENT` and `AC_TRAVEL_DECISION_DEPLOYMENT` |
+| Deployed and verified live | <ul><li>Versions: Shopping hosted agent 8, Travel hosted agent 11, and both APIs.</li><li>UI journeys: order ORD-7VDTZX and booking AC-97HCTG, each with a nine-check receipt and an evidence file free of resource names.</li><li>Trust tests: Travel was stopped by Decision-1 at the budget check (0.47). In Shopping the laptop was added (0.53) and the agent asked for a later confirmation instead of checking out. Neither run placed an order.</li></ul> |
+| Tests | <ul><li>Shopping: 1220 passed, 3 skipped, 6 failed.</li><li>Travel: 1101 passed, 2 skipped, 6 failed.</li><li>The six failures are the same pre-existing ones in each app: edge telemetry, identity regex, memory boundary ×2, contamination ×2.</li><li>Evaluations 462 passed; diagram contracts 4 passed; web typecheck and build clean.</li></ul> |
+| Repository state | Uncommitted until the user approves a commit |
+
+Open after this round:
+
+- Reloading during a pending approval loses the approval card, because the session endpoint does not return the pending confirmation.
+- The stream can repeat events; the UI de-duplicates them.
+- The evidence file is unsigned.
+- Trust-test outcomes vary by run. Three different outcomes have been seen, and none placed an order or booking.
+
+Evaluations need the app virtual environment for each app's cases, plus
+`-o asyncio_mode=auto -o consider_namespace_packages=true --import-mode=importlib`.
+
+### Earlier continuation: second PoC estate (2026-10-21)
 
 The user then asked for icon-first, low-text Decision-1 flows and for both solutions
 to be deployed to a separate PoC tenant, reusing an existing Foundry resource and
@@ -18,7 +46,7 @@ environments, one per application, never in tracked files.
 
 | Work | Status |
 | --- | --- |
-| Icon-first flows from the backups, via FAF-Architect-Agent on gpt-6-astra | [`architectures/drawio/decision1-flows/`](../architectures/drawio/decision1-flows/): generator, two drawings, HD PNG and SVG |
+| Icon-first showcase diagrams (redone after review: more icons, less text, no resource names) | [`architectures/drawio/showcase/`](../architectures/drawio/showcase/): generator, overview and two journeys, HD PNG and SVG |
 | `infra/main.bicep` × 2 | Restored from sync-conflict copies with `git mv`; extended with the multi-agent, Decision and `requestTimeoutS` parameters ([docs/09](09-deployment.md#a-second-estate-2026-10-21)) |
 | Estate | Per-app resource groups, hosted agents, APIs, a serverless Cosmos account in its own resource group, Decision-1 deployments per app, skills, toolboxes and memory stores |
 | Approved by the user, in order | Cosmos policy exclusion tag on the Cosmos resource group only; advisory abstention at 0.50/0.15 with the `optimized` rubric; draft-edit action-check sentences, facts refresh after writes and the honest stop reply; the book/buy/check-out routing sentence; the server-built specialist context note; the confirm-needs-pending sentence and a 180-second turn deadline |

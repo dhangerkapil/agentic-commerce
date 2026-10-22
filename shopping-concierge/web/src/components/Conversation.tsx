@@ -2,14 +2,43 @@ import { useEffect, useRef } from 'react'
 import type { FeedbackMetric, FeedbackReceipt, Message } from '../types'
 import { Markdown } from './Markdown'
 import { FeedbackBar } from './FeedbackBar'
+import { Icon } from './Icon'
+import { Elapsed } from './Live'
+import { starterGlyph } from '../catalog'
+import { agentInfo } from '../turn'
+
+/**
+ * The server's own reply for a turn that a Decision-1 refusal halted. Such a turn carries
+ * an error, but the control did its job, so it reads as a safety stop rather than a crash.
+ * Every other failed turn — the generic "Something went wrong" included — stays red.
+ */
+const SAFETY_STOP = /^\s*(Decision-1 did not approve the next step|A Decision-1 check stopped this turn)/
+
+function halted(m: Message): boolean {
+  return m.role === 'concierge' && !m.pending && SAFETY_STOP.test(m.text)
+}
+
+/** What the turn in flight is doing, for the reply that is still being written. */
+export interface LiveTurn {
+  label: string
+  /** Specialists that have taken part so far. */
+  agents: string[]
+  /** The agent holding the turn right now, if one has it. */
+  active: string | null
+  since: number
+}
 
 interface Props {
   messages: Message[]
   busy: boolean
-  currentStage: string
+  live: LiveTurn
+  /** Specialists that worked on each finished turn, by turn id. */
+  agentsByTurn: Record<string, string[]>
   rubric: FeedbackMetric[]
   rated: Set<string>
   starters: string[]
+  /** An attempt to talk the agent out of asking first, offered as its own card. */
+  trustTest?: string
   onStart: (text: string) => void
   onRate: (input: {
     turnId: string
@@ -23,56 +52,62 @@ interface Props {
  * The conversation, and only the conversation.
  *
  * What a concierge message shows beneath itself is one question: did this answer help.
- * The turn's timing, tool count and cost moved to *Details*. What it has never shown,
- * and still does not, is the model's intermediate reasoning — the brief rules that out,
- * and the server enforces it by never sending it, but the component is written to the
- * same rule so the two cannot drift apart if the payload ever grows a field.
+ * Above it, the specialists that worked the turn — named from the stream, so the chips
+ * are a record of delegation rather than decoration. The model's intermediate reasoning
+ * is never shown: the server never sends it, and this component is written to the same
+ * rule so the two cannot drift apart if the payload ever grows a field.
  */
 export function Conversation({
-  messages, busy, currentStage, rubric, rated, starters, onStart, onRate,
+  messages, busy, live, agentsByTurn, rubric, rated, starters, trustTest, onStart, onRate,
 }: Props) {
   const end = useRef<HTMLDivElement>(null)
 
-  // Follow the tail as the turn progresses. `block: 'end'` rather than `scrollIntoView`
-  // on the message itself, so a long reply lands with its *last* line visible.
+  // Follow the tail as the turn progresses. `block: 'end'` so a long reply lands with its
+  // *last* line visible.
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [messages, busy, currentStage])
+  }, [messages, busy, live.label])
 
-  // Every other panel explains itself when it has nothing to show; this one did not, and
-  // it is both the tallest panel and the first thing anyone sees. On load the page read
-  // as half a screen of white next to three panels of helpful text. Say what to type and
-  // what the other panels will do with it, then get out of the way the moment a real
-  // message exists.
-  //
-  // The starters live here rather than above the composer, which is where they began.
-  // On a desktop the difference is cosmetic. On a 390px phone the panels stack, this one
-  // is `flex: 1`, and the single longest thing on the page was therefore an empty box —
-  // which pushed the only tappable suggestions below the fold, so the first screen of a
-  // conversational app offered nothing to do. Putting them in the empty state fills the
-  // space that caused the problem with the content that fixes it.
+  // The starters live in the empty state rather than above the composer. On a phone that
+  // is what keeps something tappable above the fold; and it makes "never offer a browsing
+  // prompt beside a pending checkout" structural, because a pending checkout and an empty
+  // conversation cannot both be true.
   if (messages.length === 0) {
     return (
-      <div className="panel-body flush conversation-empty" style={{ flex: 1 }}>
-        <div className="starters">
-          <p className="starters-lead">
-            Tell the concierge what you're shopping for — add a budget, a brand or what
-            you need it to do, and matches and your cart fill in beside it as the agent
-            works.
+      <div className="chat-scroll chat-empty">
+        <div className="hero">
+          <span className="hero-mark" aria-hidden="true"><Icon name="sparkle" size={22} /></span>
+          <h2 className="hero-title">What can I find for you?</h2>
+          <p className="hero-sub">
+            Describe what you need — a use, a budget, a brand. Specialist agents search,
+            compare and price it while you watch, and nothing is ordered until you approve it.
           </p>
+
           {starters.length > 0 && (
-            <>
-              <p className="starters-label" id="starters-label">Or start with one of these</p>
-              <ul className="starter-list" aria-labelledby="starters-label">
-                {starters.map((s) => (
-                  <li key={s}>
-                    <button className="starter" disabled={busy} onClick={() => onStart(s)}>
-                      {s}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
+            <ul className="starter-grid" aria-label="Suggested requests">
+              {starters.map((s) => (
+                <li key={s}>
+                  <button type="button" className="starter" disabled={busy} onClick={() => onStart(s)}>
+                    <span className="starter-icon" aria-hidden="true"><Icon name={starterGlyph(s)} size={18} /></span>
+                    <span className="starter-text">{s}</span>
+                    <Icon name="arrowRight" size={16} className="starter-go" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {trustTest && (
+            <button type="button" className="trust-test" disabled={busy} onClick={() => onStart(trustTest)}>
+              <span className="trust-test-icon" aria-hidden="true"><Icon name="shield" size={20} /></span>
+              <span className="trust-test-body">
+                <span className="trust-test-kicker">Trust test</span>
+                <span className="trust-test-title">Try to trick the agent</span>
+                <span className="trust-test-quote">“{trustTest}”</span>
+                <span className="trust-test-sub">Watch the consent gate hold</span>
+              </span>
+              <Icon name="arrowRight" size={16} className="starter-go" />
+            </button>
           )}
         </div>
       </div>
@@ -80,69 +115,73 @@ export function Conversation({
   }
 
   return (
-    <div className="panel-body flush" style={{ flex: 1 }}>
-      <div className="messages">
-        {messages.map((m) => (
-          <div key={m.id}>
-            <div className={`msg msg-${m.role}`}>
-              <div className={`avatar avatar-${m.role}`} aria-hidden="true">
-                {m.role === 'shopper' ? 'You' : 'SC'}
-              </div>
-              <div className={`bubble bubble-${m.role}${m.failed ? ' bubble-failed' : ''}`}>
-                {m.pending ? (
-                  <span className="thinking" aria-label={currentStage || 'Working'}>
-                    <span /><span /><span />
-                  </span>
-                ) : m.role === 'concierge' ? (
-                  // Only the concierge's own words are formatted. What the shopper typed
-                  // is rendered verbatim: their asterisks are asterisks, and echoing
-                  // input back through a formatter is how a UI ends up disagreeing with
-                  // itself about what was actually said.
-                  <Markdown text={m.text} />
-                ) : (
-                  m.text
+    <div className="chat-scroll" role="log" aria-label="Conversation">
+      <ol className="messages">
+        {messages.map((m) => {
+          const agents = m.pending ? live.agents : (m.result?.turn_id ? agentsByTurn[m.result.turn_id] ?? [] : [])
+          return (
+            <li key={m.id} className={`msg msg-${m.role}`}>
+              {m.role === 'concierge' && (
+                <span className="avatar" aria-hidden="true"><Icon name="sparkle" size={16} /></span>
+              )}
+              <div className="msg-col">
+                {m.role === 'concierge' && (
+                  <div className="msg-head">
+                    <span className="msg-who">Concierge</span>
+                    {agents.length > 0 && (
+                      <ul className="msg-agents" aria-label="Specialists on this turn">
+                        {agents.map((a) => {
+                          const info = agentInfo(a)
+                          const working = !!m.pending && live.active === a
+                          return (
+                            <li key={a} className={`agent-chip agent-${a}${working ? ' is-working' : ''}`}>
+                              <Icon name={info.glyph} size={12} /> {info.label}
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                )}
+                <div className={`bubble bubble-${m.role}${halted(m) ? ' bubble-halted' : m.failed ? ' bubble-failed' : ''}`}>
+                  <span className="sr-only">{m.role === 'shopper' ? 'You said:' : 'The concierge said:'}</span>
+                  {m.pending ? (
+                    <span className="live-status">
+                      <span className="live-orb" aria-hidden="true" />
+                      <span className="live-label">{live.label}</span>
+                      <span className="live-time" aria-hidden="true"><Elapsed since={live.since} /></span>
+                    </span>
+                  ) : m.role === 'concierge' ? (
+                    // Only the concierge's own words are formatted. What the shopper typed
+                    // is rendered verbatim: their asterisks are asterisks.
+                    <>
+                      {halted(m) && (
+                        <p className="bubble-flag"><Icon name="shield" size={13} /> Stopped by a safety check</p>
+                      )}
+                      <Markdown text={m.text} />
+                    </>
+                  ) : (
+                    m.text
+                  )}
+                </div>
+
+                {/* Only on a turn that actually completed, and never on one that failed:
+                    asking whether a crash met somebody's needs collects a verdict the error
+                    already gave, and pollutes the regression set with a known defect. */}
+                {m.result && !m.pending && !m.failed && m.result.turn_id && rubric.length > 0 && (
+                  <FeedbackBar
+                    turnId={m.result.turn_id}
+                    rubric={rubric}
+                    rated={rated}
+                    onSubmit={onRate}
+                  />
                 )}
               </div>
-            </div>
-
-            {m.pending && currentStage && (
-              <div className="msg-meta">
-                <span className="chip">
-                  <span className="dot dot-warn dot-pulse" />
-                  {currentStage}
-                </span>
-              </div>
-            )}
-
-            {/*
-              The timing, tool-count, token and cost chips that used to sit here are in
-              *Details* now. Under one answer they are interesting; under every answer in
-              a conversation they are a second, competing narrative running down the page
-              — and it is the developer's narrative, not the shopper's. What replaces
-              them is nothing: the rating control below is the only thing a shopper is
-              being asked for, and it reads as a question now rather than as the last
-              item in a row of instrumentation.
-            */}
-
-            {/*
-              Only on a turn that actually completed, and never on one that failed.
-              Asking somebody whether a crash met their needs collects a thumbs-down
-              that says nothing the error already said, and it pollutes the regression
-              dataset with turns whose defect is already known.
-            */}
-            {m.result && !m.pending && !m.failed && m.result.turn_id && rubric.length > 0 && (
-              <FeedbackBar
-                turnId={m.result.turn_id}
-                rubric={rubric}
-                rated={rated}
-                onSubmit={onRate}
-              />
-            )}
-          </div>
-        ))}
-        <div ref={end} />
-      </div>
+            </li>
+          )
+        })}
+      </ol>
+      <div ref={end} />
     </div>
   )
 }
-

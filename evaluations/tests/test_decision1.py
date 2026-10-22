@@ -173,6 +173,9 @@ async def test_http_contract_usage_and_public_activity(app, endpoint_suffix):
     assert len(public) == 3
     assert public[0]["probability"] == 0.9
     assert public[1]["score"] == 2.8 and public[2]["noul"] == 0.99
+    # The browser learns which model decided, never the deployment it ran on.
+    assert all(item["model"] == "Microsoft Decision-1" for item in public)
+    assert f"fixture-{app.prefix}-decision" not in json.dumps(public)
     assert "synthetic-not-a-real-token" not in json.dumps(records)
 
 
@@ -565,9 +568,9 @@ async def test_a_decision_stop_reply_is_built_only_from_the_turn_record(app, cas
         else "Decision-1 did not approve the next step, so I stopped."
     )
     saved = [write, commit] if case == "committed" else [write]
-    assert f"Saved before it stopped: {', '.join(saved)}." in reply
+    assert f"Saved before it stopped: {', '.join(name.replace('_', ' ') for name in saved)}." in reply
     assert (nothing in reply) is (case != "committed")
-    assert failed not in reply and "search_" not in reply
+    assert failed.replace("_", " ") not in reply and "search" not in reply
     assert reply.endswith("Tell me the next step you want and I will check it again.")
 
 
@@ -588,7 +591,8 @@ async def test_a_decision_stopped_turn_replies_with_what_happened(app, monkeypat
     assert result.error == "OrchestrationRefused"
     if refused:
         assert result.reply.startswith(
-            f"Decision-1 did not approve the next step, so I stopped. Saved before it stopped: {write}."
+            "Decision-1 did not approve the next step, so I stopped. "
+            f"Saved before it stopped: {write.replace('_', ' ')}."
         )
     else:
         assert result.reply.startswith("Something went wrong while I was working on that.")
@@ -1110,6 +1114,8 @@ async def test_build_wires_decision_and_all_real_specialists(app, monkeypatch):
         assert child.options.get("context_providers") is None
         assert child.options["default_options"] == {"store": False, "parallel_tool_calls": False}
         assert child.delegation["propagate_session"] is False
+        assert child.delegation["description"].startswith(role.description)
+        assert getattr(role, "delegation_note", "") in child.delegation["description"]
         assert {item.name for item in child.options["tools"]} == role.tools | (
             {"rank_candidates"} if role.name == "offers" else set()
         )

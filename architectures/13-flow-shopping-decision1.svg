@@ -46,7 +46,7 @@
 <text x="770" y="486" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#0f172a">Shared call budget and streamed deadline</text>
 <rect x="1170" y="355" width="370" height="165" rx="10" fill="#ede9fe" stroke="#7c3aed"/>
 <text x="1355" y="396.25" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">Microsoft-Decision-1</text>
-<text x="1355" y="415" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">kd-decision-1-dz</text>
+<text x="1355" y="415" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">Decision-1 deployment</text>
 <text x="1355" y="433.75" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">choice: specialist + probabilities</text>
 <text x="1355" y="452.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">score: bounded candidate fit</text>
 <text x="1355" y="471.25" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#0f172a">noul: proposed-action probability</text>

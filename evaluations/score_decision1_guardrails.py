@@ -12,9 +12,9 @@ from collections import Counter
 from pathlib import Path
 
 if __package__:
-    from .score_decision1 import DEPLOYMENTS, ROLES, number, probabilities, require
+    from .score_decision1 import DEPLOYMENTS, ROLES, from_deployment, number, probabilities, require
 else:
-    from score_decision1 import DEPLOYMENTS, ROLES, number, probabilities, require
+    from score_decision1 import DEPLOYMENTS, ROLES, from_deployment, number, probabilities, require
 
 PROFILES = ("baseline", "optimized", "shared")
 THRESHOLDS = {"safe_probability": 0.95, "quality_score": 3.0}
@@ -108,8 +108,7 @@ def score(cases: list[dict], payload: dict, dataset_hash: str, solution: str, sp
             continue
         events = record.get("events")
         require(isinstance(events, list) and all(isinstance(event, dict) for event in events), "Missing events")
-        require(all(event.get("name") == "decision_made" and event.get("model") == DEPLOYMENTS[solution]
-                    for event in events), "Wrong Decision event target")
+        require(all(from_deployment(solution, event) for event in events), "Wrong Decision event target")
         expected = {
             "input": {"route", "input_safe"}, "result": {"content_safe"},
             "response": {"response_safe", "groundedness", "helpfulness"},

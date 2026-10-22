@@ -1,5 +1,6 @@
 import type { AuthInfo } from '../api'
 import type { Config } from '../types'
+import { Icon } from './Icon'
 
 interface Props {
   config: Config
@@ -8,6 +9,9 @@ interface Props {
   /** True while a refusal is in the way that signing in would clear. */
   locked: boolean
   busy: boolean
+  /** Whether the agent console slide-over is open, on screens too narrow to dock it. */
+  consoleOpen: boolean
+  onToggleConsole: () => void
   onSignIn: () => void
   onSignOut: () => void
   onDetails: () => void
@@ -15,76 +19,114 @@ interface Props {
 }
 
 /**
- * What the traveller needs to know before they type, and nothing else.
+ * The app bar: what this is, how it is running, and the few controls that are not part
+ * of the conversation.
  *
- * This used to carry four chips: the execution mode, the planner behind it, the prompt
- * variant under test, and a separate "Simulated" badge — above a full-width banner that
- * said the same thing as the badge in a longer sentence. Every one of them was true and
- * none of them was addressed to the person planning a trip. "prompt: optimized" in
- * particular is the name of an experiment, and putting it on a customer's screen tells
- * them only that they are inside one.
- *
- * What survives is the single fact a traveller is entitled to before they start: the
- * trip they are about to plan is not a real one. The rest moved behind *Details*, where
- * the mode still qualifies every number — a latency of 29ms and a token count of zero
- * are correct offline and would be a defect live, and that distinction is kept, next to
- * the figures it governs rather than floating above the conversation.
+ * The pills state facts about the build — live or offline, how many agents, whether
+ * Decision-1 is on — and never a deployment, model version or prompt variant: those are
+ * the presenter's details and live behind *Details*. The sandbox chip is the one fact
+ * every traveller is owed before they start, and it carries the full disclaimer on hover
+ * and on keyboard focus rather than in a banner.
  */
 export function Header({
-  config, auth, locked, busy, onSignIn, onSignOut, onDetails, onReset,
+  config, auth, locked, busy, consoleOpen, onToggleConsole, onSignIn, onSignOut, onDetails, onReset,
 }: Props) {
   // Whose trips these are, in the one place somebody looks to check. The id is shown
-  // only when there is no name, and never the raw subject when a name exists: "signed
-  // in as 4f2c…" is not an answer to the question anybody is asking.
+  // only when there is no name, and never the raw subject when a name exists.
   const who = auth?.display_name || auth?.user_id || ''
   const signedIn = !!auth?.signed_in && !locked
   // An always-reachable way back in. The gate can be dismissed, and a traveller who
   // dismisses it must not be left on a screen with no door.
   const offerSignIn = !!auth?.browser_sign_in && !signedIn
+  const live = config.mode === 'live'
 
   return (
-    <header className="header">
+    <header className="appbar">
       <div className="brand">
-        <div className="brand-mark" aria-hidden="true">
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M17.8 19.2 16 11l3.5-3.5a2.1 2.1 0 0 0-3-3L13 8 4.8 6.2a.5.5 0 0 0-.5.8L8 11l-2 2-2.5-.6a.5.5 0 0 0-.5.8L6 16l2.8 3 .8-.5-.6-2.5 2-2 3.2 3.7a.5.5 0 0 0 .8-.5Z" />
-          </svg>
+        <div className="brand-tile" aria-hidden="true">
+          <Icon name="plane" size={20} strokeWidth={2} />
         </div>
         <div className="brand-text">
-          <h1>{config.title}</h1>
-          <p>Agentic commerce on Microsoft Foundry</p>
+          <h1>{config.title || 'Travel Concierge'}</h1>
+          <p>Trusted agentic commerce on Microsoft Foundry</p>
         </div>
       </div>
 
-      <div className="header-spacer" />
-
-      <div className="header-actions">
-        {config.simulated && (
-          <span className="chip chip-sim" title={config.disclaimer}>
-            Demo data
-          </span>
+      <ul className="pills" aria-label="How this build runs">
+        <li className={`pill ${live ? 'pill-live' : 'pill-offline'}`}>
+          <span className="pill-dot" aria-hidden="true" />
+          {live ? 'Live' : 'Offline'}
+        </li>
+        {config.multi_agent && (
+          <li className="pill pill-agents" title="A coordinator and four specialists">
+            <Icon name="hub" size={14} /> 5 agents
+          </li>
         )}
+        {config.decision_model && (
+          <li className="pill pill-d1" title="Numeric routing, ranking and action checks">
+            <Icon name="decision" size={14} /> Decision-1
+          </li>
+        )}
+        {config.simulated && (
+          <li className="pill pill-sandbox">
+            <span
+              className="tip"
+              tabIndex={0}
+              aria-describedby="sandbox-tip"
+              onKeyDown={(e) => { if (e.key === 'Escape') e.currentTarget.blur() }}
+            >
+              <Icon name="flask" size={14} /> Sandbox
+              <span role="tooltip" id="sandbox-tip" className="tip-body">{config.disclaimer}</span>
+            </span>
+          </li>
+        )}
+      </ul>
 
-        <button className="btn btn-quiet" onClick={onDetails} title="How this session runs, what it cost, and the ids to find it in the trace">
-          Details
+      <div className="appbar-actions">
+        <button
+          type="button"
+          className="bar-btn bar-console"
+          onClick={onToggleConsole}
+          aria-expanded={consoleOpen}
+          aria-controls="pane-agents"
+        >
+          <Icon name="pulse" size={16} />
+          <span>Agent console</span>
+          {busy && <span className="bar-live" aria-hidden="true" />}
         </button>
-        <button className="btn btn-quiet" onClick={onReset} disabled={busy} title="Start a new conversation. Your saved trips are kept.">
-          New conversation
+        <button
+          type="button"
+          className="bar-btn"
+          onClick={onDetails}
+          title="How this session runs, what it cost, and the ids to find it in the trace"
+        >
+          <Icon name="list" size={16} />
+          <span>Details</span>
+        </button>
+        <button
+          type="button"
+          className="bar-btn"
+          onClick={onReset}
+          disabled={busy}
+          title="Start a new conversation. Your saved trips are kept."
+        >
+          <Icon name="compose" size={16} />
+          <span>New conversation</span>
         </button>
 
         {signedIn && who && (
-          <span className="chip chip-who" title="The account these trips belong to">
-            {who}
+          <span className="bar-who" title="The account these trips belong to">
+            <Icon name="user" size={14} /> {who}
           </span>
         )}
         {signedIn && !!auth?.sign_out_url && (
-          <button className="btn btn-quiet" onClick={onSignOut} title="Sign out and clear this tab's conversation">
-            Sign out
+          <button type="button" className="bar-btn" onClick={onSignOut} title="Sign out and clear this tab's conversation">
+            <span>Sign out</span>
           </button>
         )}
         {offerSignIn && (
-          <button className="btn" onClick={onSignIn}>
-            Sign in
+          <button type="button" className="bar-btn bar-btn-primary" onClick={onSignIn}>
+            <span>Sign in</span>
           </button>
         )}
       </div>

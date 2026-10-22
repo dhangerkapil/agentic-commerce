@@ -6,16 +6,28 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import statistics
 import sys
 from collections import Counter
 from pathlib import Path
 
-DEPLOYMENTS = {"shopping": "kd-decision-1-dz", "travel": "kd-decision-1"}
+# The deployment each observation must come from. Names live in the caller's environment,
+# never in this repository.
+DEPLOYMENTS = {
+    "shopping": os.environ.get("AC_SHOPPING_DECISION_DEPLOYMENT", "shopping-decision-1"),
+    "travel": os.environ.get("AC_TRAVEL_DECISION_DEPLOYMENT", "travel-decision-1"),
+}
+#: What the public activity stream reports in place of a deployment name.
+PUBLIC_MODEL = "Microsoft Decision-1"
 ROLES = {
     "shopping": {"offers", "inventory", "cart_pricing", "orders", "coordinator"},
     "travel": {"offers", "itinerary", "budget", "booking", "coordinator"},
 }
+
+
+def from_deployment(solution: str, event: dict) -> bool:
+    return event.get("name") == "decision_made" and event.get("model") in (DEPLOYMENTS[solution], PUBLIC_MODEL)
 
 
 def require(condition: bool, message: str) -> None:
@@ -108,8 +120,8 @@ def score(cases: list[dict], payload: dict, dataset_hash: str, solution: str, sp
         events = record.get("events")
         require(isinstance(events, list) and bool(events) and all(isinstance(event, dict) for event in events),
                 "Successful records need saved decision events")
-        require(all(event.get("name") == "decision_made" and event.get("model") == DEPLOYMENTS[solution]
-                    for event in events), "Events must belong to the selected Decision deployment")
+        require(all(from_deployment(solution, event) for event in events),
+                "Events must belong to the selected Decision deployment")
         if any(event.get("usage_measured") is not True for event in events):
             counts["usage_unknown"] += 1
         if kind == "route":

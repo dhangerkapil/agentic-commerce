@@ -99,7 +99,8 @@ class FlowDiagramTests(unittest.TestCase):
                     "No automatic retry/replay", "no rollback", "same-turn domain tool results",
                 ):
                     self.assertIn(required, labels)
-                self.assertNotIn("kd-decision", labels)
+                # A deployment name is an estate detail; the model name is not.
+                self.assertNotRegex(labels, r"\b[a-z0-9-]+-decision-?1(-dz)?\b")
 
     def test_specialists_and_tool_counts_match_source(self):
         for solution, spec in diagrams.SPEC.items():

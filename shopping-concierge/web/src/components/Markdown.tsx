@@ -37,9 +37,17 @@ function blocks(text: string): ReactNode[] {
 
   const flushPara = () => {
     if (!para.length) return
+    // A short line ending in a colon introduces what follows — "Why it wins:" above a
+    // list. Set as a label so a long reply scans as sections rather than as one wall.
+    const lead = para.length === 1 && para[0].length <= 64 && para[0].endsWith(':')
+    // Consecutive "Label: value" lines are a record, not prose — "Order reference: …",
+    // "Status: …" — and joining them with spaces turns them into one run-on sentence.
+    const record = para.length > 1 && para.every((l) => FIELD.test(l))
     out.push(
-      <p key={`p${out.length}`} className="md-p">
-        {inline(para.join(' '))}
+      <p key={`p${out.length}`} className={lead ? 'md-p md-lead' : 'md-p'}>
+        {record
+          ? para.map((l, i) => <Fragment key={i}>{i > 0 && <br />}{inline(l)}</Fragment>)
+          : inline(para.join(' '))}
       </p>,
     )
     para = []
@@ -108,8 +116,12 @@ function blocks(text: string): ReactNode[] {
   return out
 }
 
-//: `**bold**` first so that `_x_` inside a bold run is still reached by recursion.
-const INLINE = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_|`[^`]+`)/
+//: `**bold**` first so that `_x_` inside a bold run is still reached by recursion. Underscore
+//: emphasis needs a word boundary on both sides, or `add_to_itinerary` turns italic.
+const INLINE = /(\*\*[^*]+\*\*|(?<!\w)__[^_]+__(?!\w)|\*[^*\s][^*]*\*|(?<!\w)_[^_\s][^_]*_(?!\w)|`[^`]+`)/
+
+//: A short label, a colon, then a value: one field of a record.
+const FIELD = /^[^\s:][^:]{0,40}:\s+\S/
 
 function inline(text: string): ReactNode[] {
   const parts = text.split(INLINE).filter((s) => s !== '')
