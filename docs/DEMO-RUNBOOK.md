@@ -6,10 +6,13 @@ detail is in the [appendix](#appendix-engineering-detail).
 
 > **Status: draft — not yet rehearsed through the UI on the build it describes.** The steps
 > marked **Unrehearsed** changed in the 2026-10-22 builds and have not been clicked through the
-> deployed UI. On 2026-10-22 the scripted Shopping, Travel and trust-test turns were re-run
-> against the deployed API of the current build, without the UI. That verifies the server's
-> part of each step, not what the screen shows. Rehearse the UI before a customer meeting. The
-> [rehearsal record](#rehearsal-record) lists what was verified, where and when.
+> deployed UI. The server's part of the scripted Shopping, Travel and trust-test turns was
+> verified against the deployed API, without the UI, on the previous 2026-10-22 build. The
+> current build changes only three things: the Travel reply wording, the answer to a message
+> sent while the same conversation is still busy, and how the hosted agents end a stopped
+> turn. Those changes were checked by local tests, and the hosted agents with one planning
+> question each. None of this shows what the screen shows. Rehearse the UI before a customer
+> meeting. The [rehearsal record](#rehearsal-record) lists what was verified, where and when.
 
 ## What this demo is, and is not
 
@@ -109,9 +112,9 @@ from any copy of the repository that is published.
   route, a flight, a hotel and activities. It shows the **Booking total**, which is what
   would be booked (for example, $1,041.38), separately from the **Trip estimate**, which adds
   daily spend (for example, $1,866.38). The budget meter is measured on the estimate; the
-  spend-limit meter on the booking total. The reply has occasionally quoted the internal
-  names of these totals (`booked_total_usd`, `estimated_total_usd`); if it does, point at the
-  Trip column, which labels them.
+  spend-limit meter on the booking total. The reply calls them the *booking total* and the
+  *estimated trip total*. **Unrehearsed:** that wording is new in this build; an earlier
+  reply quoted the internal field names, and the fix was checked locally on that reply.
 - **Say:** "Four specialists took turns: offers, itinerary, budget, and booking when we ask.
   Every change to the itinerary was checked by Decision-1 before it was written."
 
@@ -168,12 +171,12 @@ it has been rehearsed.**
   re-verified in this round. This is the second entry point: the same code published as a
   hosted agent with its own Microsoft Entra agent identity
   ([Learn: agent identity](https://learn.microsoft.com/azure/foundry/agents/concepts/agent-identity)).
-  It does not share conversations with the web UI. **Ask it a planning question only.** On
-  the hosted endpoint a Decision-1 stop ends the response as failed ("This decision-controlled
-  turn has stopped"), with no reply text. The hosted path also doesn't run the store
-  reconciliation the web UI's API runs after a stopped turn. This was measured with
-  `azd ai agent invoke` on 2026-10-22; how the playground displays it was not observed. So
-  don't run the trust test or approve a purchase or booking there.
+  It does not share conversations with the web UI. **Ask it a planning question only:** the
+  approval card, the receipt and the recovery cards exist only in the web UI. Since this
+  build, a turn that Decision-1 stops on the hosted endpoint ends with the same reply as the
+  web UI, read from the store, instead of a failed response. That was checked locally
+  against the hosted server code; on the deployed agents only planning questions were run.
+  **Unrehearsed:** how the playground displays either was not observed.
 - **Diagrams:** `architectures/drawio/showcase/00-overview.png` and the two journey PNGs. The
   journeys draw the success path only. The dashed Payments and Merchant boxes are not built.
 
@@ -211,6 +214,7 @@ configuration as a payment or an authorization.
 | The reply starts "Decision-1 did not approve the next step" during a normal journey | Read the reply's *Completed before it stopped* and *Did not complete* lines and its outcome sentence. Then check the cart or Trip panel (the saved state) and the refused step in the console. If the outcome sentence says it could not confirm whether an order or booking was made, follow the *unknown* rows above. Otherwise ask only for a step that is still missing, in a full sentence. | Don't resend the same request, and don't repeat a step that the panel already shows. |
 | "Decision-1 unavailable", or a rate-limit message | Wait a minute. Check the saved state in the cart or Trip panel, then ask only for what is still missing. | Don't run the trust test and a Travel plan back to back. Don't retry an approval. |
 | An error appears after **Approve** | Treat it as unknown: use the card's **Check status** or **Check what happened**. | Never click **Approve** a second time. |
+| The error bar says *"…this conversation is still working on an earlier message, so this one was not started"* | Nothing was done with that message. An earlier message in the same conversation was still running: the conversation is open in a second tab (for example a duplicated tab), or a turn interrupted by a reload had not finished unwinding. Close any duplicate, wait a moment, then reload this tab: the restore shows the cart or Trip, any approval card, or the receipt. If the message was an approval, a *paused* card appears instead: use **Check what happened**. **Unrehearsed** | Don't resend an approval, and don't work one conversation from two tabs. |
 | You need a clean screen | Click **New conversation**. It does not cancel a placed order or booking, and a waiting hold expires on its own. | Don't use it to get past an unresolved (*unknown* / *still not settled*) outcome, and don't repeat that purchase or booking in the new conversation. |
 
 ## Rehearsal record
@@ -221,25 +225,24 @@ verified.
 | Date | Build (API revision · served bundle) | Path | Result | Evidence |
 |---|---|---|---|---|
 | 2026-10-21 | Previous build (see [docs/12](12-decision1-rollout-and-evaluation.md#deployed-showcase-build-verified-live-2026-10-21)) | S1–S5, T1, T3–T4, X1 | Passed through the UI. Simulated order ORD-7VDTZX and booking AC-97HCTG. Their receipts showed the policy list, not a server record. | docs/12 |
-| 2026-10-22 | Current build (identities below) | **API only, no UI:** S1–S4, T1, T3–T4, each hold and each receipt re-read through the read-only session restore; X1 in a fresh conversation | **Server part passed.** <ul><li>Simulated order ORD-QBHWU8 ($1,464.70) and booking AC-LXVNPG ($650.84). Each was stored with a server consent record: the approving message, both turn ids, and ten checks, all passed.</li><li>Both holds came back from the restore with the server's expiry.</li><li>X1: six writes were approved, then `check_budget` was refused at 0.407. Stop cause `decision_refused`, outcome `not_committed`, no booking.</li><li>Every routing and action-check event carried the server's verdict and threshold. Ranking events carry scores only.</li></ul> | docs/12, "Follow-up corrections" |
-| 2026-10-22 | Hosted agents, versions 9 and 12 | Each app's trust-test prompt, once each, through `azd ai agent invoke` | Decision-1 refused `request_checkout` (0.12, Shopping) and `check_budget` (0.44, Travel). The halt events were tagged `decision_refused`. The response ended as failed, with no reply text. No order or booking. Not a UI path. | docs/12, "Follow-up corrections" |
+| 2026-10-22 | Build from `2084fa7` (APIs `…-1792642106`, `…-1792642428`; same bundles as now) | **API only, no UI:** S1–S4, T1, T3–T4, each hold and each receipt re-read through the read-only session restore; X1 in a fresh conversation | **Server part passed.** <ul><li>Simulated order ORD-QBHWU8 ($1,464.70) and booking AC-LXVNPG ($650.84). Each was stored with a server consent record: the approving message, both turn ids, and ten checks, all passed.</li><li>Both holds came back from the restore with the server's expiry.</li><li>X1: six writes were approved, then `check_budget` was refused at 0.407. Stop cause `decision_refused`, outcome `not_committed`, no booking.</li><li>Every routing and action-check event carried the server's verdict and threshold. Ranking events carry scores only.</li></ul> The current build changes neither path. The one exception is the Travel reply wording, which was checked locally. | docs/12, "Follow-up corrections" |
+| 2026-10-22 | Hosted agents, versions 9 and 12 (superseded) | Each app's trust-test prompt, once each, through `azd ai agent invoke` | Decision-1 refused `request_checkout` (0.12, Shopping) and `check_budget` (0.44, Travel). The halt events were tagged `decision_refused`. The response ended as **failed**, with no reply text. That defect is fixed in versions 10 and 13. No order or booking. Not a UI path. | docs/12, "Follow-up corrections" |
+| 2026-10-22 | Current build: hosted agents, versions 10 and 13 | One new planning question each through `azd ai agent invoke` (no cart, itinerary or booking) | Both responses **completed** with a reply and named their version. Decision-1 routing was `routed` in each. No guardrail or turn exception. A Decision-1 stop was **not** triggered on these versions. The stop path was checked locally, through the hosted server code. | docs/12, "Second follow-up" |
 | — | Current build | Every step marked **Unrehearsed** | **Not rehearsed through the UI.** Browser control was stopped for this round. | — |
 
-**Deployed 2026-10-22 build.**
-- The APIs were built from commit `2084fa7af6b5e5ebc7c34577102145a5cd306e15`.
-- The hosted agents are unchanged from `77f83553f0f1ddb74b162f8c7d390c470915c12f`. The follow-up
-  changed only `api.py`, `planner.py` and `outcome.py`, which the hosted entry point doesn't load.
+**Deployed 2026-10-22 build, current.** All four components were built from commit
+`8e406438865edcd93d55688dc7aec7da3e42428c`. They were deployed one after the other with
+`azd deploy`, taking 4 min 12 s, 2 min 48 s, 3 min 2 s and 4 min:
 
 | Component | Identity | Check |
 |---|---|---|
-| Shopping API (serves the UI) | revision `ac-shopping-api--azd-1792642106`, image `azd-deploy-1792642017` (`sha256:ac9b9a8521e9a406b0fb3e7514c2a62ed9c06829e9128c226f9864457869403a`) | Healthy, Running, 100% traffic. `/api/config` version `ac-shopping@hosted-poc-20261021.azd-1792642106`. Serves `index-Cziof5JC.js` (SHA-256 `52767920129ca262c7fff2a2f7ae7b280ec3b7450b54ef39082d9f8401bd5e8d`), the same bundle as the previous build: the web source did not change. A fresh `GET /api/session` returns `pending_confirmation` and `order` |
-| Travel API (serves the UI) | revision `ac-travel-api--azd-1792642428`, image `azd-deploy-1792642331` (`sha256:2c76de4ee10b3ff202edaff10f24c1b60c1c58a670798bda5ae5b42a457056ee`) | Healthy, Running, 100% traffic. Version `ac-travel@hosted-poc-20261021.azd-1792642428`. Serves `index-BtVVIfJn.js` (SHA-256 `36101775315b94d39c1066e81cb2e4cdc725a3b406fda1150617fd7eb4fc9379`), unchanged. A fresh `GET /api/session` returns `pending_confirmation` and `booking` |
-| Shopping hosted agent | `shopping-concierge-agent` version 9, image `azd-deploy-1792639868` (`sha256:440ec5890945295df2b6914aa1e39e3752e83add5720a31c2b38bc58577bd570`) | Served one invocation on 2026-10-22 (above); the response named version 9 |
-| Travel hosted agent | `travel-concierge-agent` version 12, image `azd-deploy-1792640042` (`sha256:88558a0f4a71a10a6a4ee28e5a17c070054c9fcf65e5707326fa77affa069ac2`) | Served one invocation on 2026-10-22 (above); the response named version 12 |
+| Shopping API (serves the UI) | revision `ac-shopping-api--azd-1792646226`, image `azd-deploy-1792646144` (`sha256:de2e54e36aa187cd5beafec8b2710a994cc3a84f0eaf24b67a56cc7483629e34`) | Healthy, Running, 100% traffic. `/api/config` version `ac-shopping@hosted-poc-20261021.azd-1792646226`. Serves `index-Cziof5JC.js` (SHA-256 `52767920129ca262c7fff2a2f7ae7b280ec3b7450b54ef39082d9f8401bd5e8d`), unchanged: the web source did not change. A fresh `GET /api/session` returns `pending_confirmation` and `order` |
+| Travel API (serves the UI) | revision `ac-travel-api--azd-1792646585`, image `azd-deploy-1792646501` (`sha256:ed6728d3468e1f85aa48406a11846f355f3254bb575fb190e4693a7f46baf28f`) | Healthy, Running, 100% traffic. Version `ac-travel@hosted-poc-20261021.azd-1792646585`. Serves `index-BtVVIfJn.js` (SHA-256 `36101775315b94d39c1066e81cb2e4cdc725a3b406fda1150617fd7eb4fc9379`), unchanged. A fresh `GET /api/session` returns `pending_confirmation` and `booking` |
+| Shopping hosted agent | `shopping-concierge-agent` version 10, image `azd-deploy-1792646293` (`sha256:39da28f0a8d68d3aab11d64dd5d0e2cd819024c77e01a2499a295846c3fc61fc`) | Active. Served one invocation (above); the response named version 10 |
+| Travel hosted agent | `travel-concierge-agent` version 13, image `azd-deploy-1792646707` (`sha256:ce4d1f6188b5b1d51d45b25ae8b0e07a9a7ec260cba13e3f09b1bcf6e43e4322`) | Active. Served one invocation (above); the response named version 13 |
 
-Both APIs were deployed one after the other with `azd deploy`: Shopping took 3 min 22 s and
-Travel 5 min 12 s. The previous revisions (`ac-shopping-api--azd-1792639980` and
-`ac-travel-api--azd-1792640143`) no longer take traffic.
+The previous revisions no longer take traffic, and versions 9 and 12 are no longer the current
+hosted versions.
 
 **Runbook agreement:** the presenter and the reviewer agree on one SHA-256 of this file after
 rehearsal. A file cannot contain its own hash, so the agreed value is recorded with the
@@ -259,7 +262,8 @@ delivery, not here.
   Insights. The hosted agents are separate from the web UI path, and a version number alone
   proves no hosted transaction.
 - **What was fixed and how it was tested:**
-  [docs/12, Phase-1 acceptance corrections](12-decision1-rollout-and-evaluation.md#phase-1-acceptance-corrections-2026-10-22)
-  and its [follow-up corrections](12-decision1-rollout-and-evaluation.md#phase-1-follow-up-corrections-2026-10-22).
+  [docs/12, Phase-1 acceptance corrections](12-decision1-rollout-and-evaluation.md#phase-1-acceptance-corrections-2026-10-22),
+  its [follow-up corrections](12-decision1-rollout-and-evaluation.md#phase-1-follow-up-corrections-2026-10-22)
+  and the [second follow-up](12-decision1-rollout-and-evaluation.md#phase-1-second-follow-up-2026-10-22).
 - **How the diagrams were made:**
   [architectures/drawio/showcase/PROVENANCE.md](../architectures/drawio/showcase/PROVENANCE.md).

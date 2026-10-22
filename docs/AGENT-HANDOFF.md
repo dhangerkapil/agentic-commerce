@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-22 UTC**, updated after the phase-1 follow-up corrections. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-22 UTC**, updated after the phase-1 second follow-up. Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,7 +9,24 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: phase-1 follow-up corrections (2026-10-22)
+### Latest continuation: phase-1 second follow-up (2026-10-22)
+
+A third external review, of commit `35eb9f73`, accepted the ambiguous-confirmation fix, the
+new-build API journeys and the architect-reviewed diagrams, and raised four findings. Code
+fixes are in commit `8e406438`. Both APIs and both hosted agents were redeployed from it.
+Details: [docs/12, second follow-up](12-decision1-rollout-and-evaluation.md#phase-1-second-follow-up-2026-10-22).
+
+| Work | Status |
+| --- | --- |
+| P2 session-lock wait | Fixed. A streamed message waits for an earlier turn only while its backstop still fits; then it answers `session_busy` (`started: false`) and starts nothing. The lock lasts as long as the turn |
+| Hosted stops | Fixed. A hosted-only middleware ends a stopped or failed streamed turn with the API's store-reconciled reply instead of `response.failed`. Proven in-process through the real hosted server |
+| Owner-scope scan | Fixed. The scan now also covers `activity.session_events`: five reads, all owner-scoped |
+| Travel field names | Fixed. Replies name the booking total and the estimated trip total; the API reply is checked on the way out |
+| Deployed | All from `8e406438`. APIs `ac-shopping-api--azd-1792646226` and `ac-travel-api--azd-1792646585`, healthy at 100% traffic, served bundles unchanged. Hosted agents Shopping 10 and Travel 13, active; each served one new planning question to `response.completed` |
+| Tests | Shared evaluations 266 + 266 passed. App suites: Shopping 1,221 passed, 3 skipped, **5 failed**; Travel 1,105 passed, 2 skipped, **5 failed**. These are the known failures, so the suites are not green |
+| Not done | <ul><li>No UI rehearsal: browser control is stopped.</li><li>No live hosted stop on versions 10 and 13; that would replay the trust test.</li><li>The Visa MCP integration is queued until the reviewer accepts phase 1, and is **not** built.</li></ul> |
+
+### Earlier continuation: phase-1 follow-up corrections (2026-10-22)
 
 A second external review, of commit `77f83553`, raised further findings. Code fixes are in
 commit `2084fa7`; only the two APIs were redeployed. Details:
@@ -21,9 +38,9 @@ commit `2084fa7`; only the two APIs were redeployed. Details:
 | P2 unbounded reconciliation | Fixed. `reconcile_within` answers `unknown` when the store is slow. The stream ends 5 s before the 240 s ingress limit; hanging-store tests cover it |
 | Presenter runbook | Recovery rows corrected. It now records the new-build API evidence and identities, and limits the hosted detour to planning questions. UI steps stay **Unrehearsed** |
 | Diagrams | The FAF-Architect-Agent reviewed the current showcase set. Its default model was unavailable, so it ran on gpt-6-astra. It changed only labels and line styles, and each drawing was exported once: [PROVENANCE.md](../architectures/drawio/showcase/PROVENANCE.md) |
-| Deployed | APIs from `2084fa7`: `ac-shopping-api--azd-1792642106` and `ac-travel-api--azd-1792642428`, healthy at 100% traffic. Served bundles unchanged. Hosted agents unchanged (Shopping 9, Travel 12) |
+| Deployed | APIs from `2084fa7`: `ac-shopping-api--azd-1792642106` and `ac-travel-api--azd-1792642428`, healthy at 100% traffic. Served bundles unchanged. Hosted agents unchanged (Shopping 9, Travel 12). Superseded by the second follow-up |
 | New-build evidence | <ul><li>API journeys: simulated order ORD-QBHWU8 and booking AC-LXVNPG, each with a server consent record. Both holds were restored with the server's expiry.</li><li>Travel trust test: stopped at `check_budget` (0.407), outcome `not_committed`.</li><li>Hosted v9 and v12: one trust-test invocation each. Both were stopped by Decision-1, and each response failed with no reply text.</li></ul> |
-| Found, not fixed | <ul><li>A hosted Decision-1 stop surfaces as a failed response, and the hosted path does not reconcile a stopped turn.</li><li>Travel replies sometimes quote internal field names.</li></ul> |
+| Found, not fixed | <ul><li>A hosted Decision-1 stop surfaces as a failed response, and the hosted path does not reconcile a stopped turn.</li><li>Travel replies sometimes quote internal field names.</li></ul> Both fixed in the second follow-up above |
 | Not done | No UI rehearsal (browser control stopped). The Visa MCP integration is queued until the reviewer accepts phase 1, and is **not** built |
 
 ### Earlier continuation: phase-1 acceptance corrections (2026-10-22)

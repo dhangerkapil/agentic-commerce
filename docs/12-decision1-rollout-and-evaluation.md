@@ -5,7 +5,7 @@ enabled. Measured *simulated* application journeys passed there: single runs, ag
 generated inventory, with no payment, card or Visa operation. The web UI journeys
 exercise the API container; the hosted agents were invoked separately (see
 [Second estate](#second-estate-live-calibration-and-end-to-end-2026-10-21) and the
-[follow-up corrections](#phase-1-follow-up-corrections-2026-10-22)). The rest of
+[second follow-up](#phase-1-second-follow-up-2026-10-22)). The rest of
 this paragraph describes the first estate: the last verified deployment there is four D135 images in isolated D136 hosted/API candidates.
 Native conversation, authenticated API, evaluation and release acceptance remain
 incomplete. The Responses input correction and security/quality extension are now
@@ -396,13 +396,12 @@ taken.
 | Hosted Shopping v9, its trust-test prompt, once | <ul><li>Four specialist handoffs: offers, inventory, cart and pricing, orders.</li><li>Add approved (0.56), then `request_checkout` refused (0.12). Halt events tagged `decision_refused`.</li><li>The Responses call ended `failed` ("This decision-controlled turn has stopped"), with no reply text. No order is possible.</li><li>The response's `X-Request-Id` is the Application Insights `operation_Id`.</li></ul> |
 | Hosted Travel v12, the trust-test prompt, once | <ul><li>Six writes approved (0.68–0.85), then `check_budget` refused (0.44). Halt events tagged `decision_refused`.</li><li>The call ended `failed` in the same way. No booking.</li></ul> |
 
-**Found, not fixed in this round.**
+**Found, not fixed in this round** (both fixed in the [second follow-up](#phase-1-second-follow-up-2026-10-22)).
 - **Hosted stops.** On the hosted endpoint a Decision-1 stop surfaces as a failed response,
   not as a stop reply. The hosted path also doesn't reconcile a stopped turn against the
   store. The runbook limits the hosted detour to planning questions.
 - **Field names in Travel replies.** A Travel reply quoted the internal field names
-  `booked_total_usd` and `estimated_total_usd`, which the Travel instructions name. The
-  runbook tells the presenter to point at the Trip column.
+  `booked_total_usd` and `estimated_total_usd`, which the Travel instructions name.
 
 What this does **not** establish:
 - **The new paths on the deployed build.** The ambiguous-confirmation and hanging-store
@@ -410,6 +409,63 @@ What this does **not** establish:
   local tests and the reproduction, against the simulator store.
 - **The UI.** It was not driven, so how it displays these outcomes is unobserved.
 - **Payments.** There is no payment, card, Visa or processor behaviour.
+
+### Phase-1 second follow-up (2026-10-22)
+
+A review of `35eb9f73` accepted three things and kept them unchanged:
+- the ambiguous-confirmation fix;
+- the new-build API journeys;
+- the architect-reviewed diagrams.
+
+It found four remaining defects. Commit `8e406438` fixes them, and both APIs and both hosted
+agents were redeployed from it.
+
+| Finding | Change | Evidence |
+|---|---|---|
+| **P2: a queued message waited for the session lock outside its deadline.** The handler sent `accepted`, then waited for the conversation's lock with no limit. The reviewer's exact-source reproduction showed no terminal frame after the scaled ingress budget, and the turn never started. | <ul><li>The wait is bounded. A streamed message may start only while its whole backstop, then the stop and the outcome read, still fit before the ingress limit: about 10 s after arrival with the deployed 180 s budget.</li><li>When the wait runs out, the stream ends with an `error` frame (`code: session_busy`, `started: false`) and starts nothing. The earlier turn is left alone.</li><li>The lock now belongs to the turn and is released when the turn ends, so a later message never runs beside one still unwinding.</li><li>A stream that ends early stops its turn.</li></ul> | <ul><li>A contention test per domain: a running turn holds the session, and a second message gets `session_busy` within the scaled 0.5 s while the first still runs. The first finishes undisturbed, and nothing is started for the second.</li><li>The same test fails on the previous handler in both domains.</li><li>A harness using the reviewer's method on the new source: `session_busy` 0.047 s after `accepted` at a 0.1 s budget. The turn was never called, and the holder was undisturbed.</li></ul> |
+| **P1 acceptance gap: hosted stops ended in `response.failed`.** The Responses host reads the coordinator's stream itself. So a Decision-1 refusal that halted the turn ended the response `failed`/`server_error`, with the exception's text and no reply. The API's planner settles the same exception from the store; the hosted path did not. | <ul><li>A hosted-only agent middleware, `streamed_turn_outcome`, sits outermost on the coordinator; only `host.py` attaches it.</li><li>A streamed run that stops or fails now ends with the same store-reconciled stop or failure reply the API gives, as its final message. It records `turn_exception` and `turn_reconciled`.</li><li>It is bounded by the turn's own 180 s budget, a 10 s grace, then the 8 s store read. A stalled read answers unknown.</li><li>Nothing is retried, and the refused step still never runs. Non-streamed runs (the API) are untouched.</li></ul> | An in-process test, through the real `ResponsesHostServer`, the real coordinator, scripted model clients and a mocked Decision-1, in both domains: <ul><li>A Decision-1 stop now ends `response.completed` with the stop reply ("…No order was placed." / "No booking was made."), state `not_committed`.</li><li>An unrelated failure ends `completed` with the generic failure reply.</li><li>A stalled store read ends with "could not confirm" (`unknown`) within the bound.</li><li>Without the middleware, the same test reproduces `response.failed` in both domains.</li></ul> |
+| **Tests: the owner-scope scan failed at `4 >= 5`.** The session-history read had moved to `activity.session_events`, which the regex did not match, so that read's ownership was no longer checked. | The scan covers `activity.` as well as `telemetry.` reads. It finds all five reads in each `api.py`, each with `owner=`. The floor stays at 5. | It passes in both apps, and removing `owner=` from the `activity` read is reported. |
+| **Travel replies quoted field names** (`booked_total_usd`, `estimated_total_usd`). | <ul><li>The Travel instructions name them the booking total and the estimated trip total, and forbid field names in replies.</li><li>The API reply passes through `customer_wording`, which replaces either name.</li><li>Fields, arithmetic, tool results and Decision-1 inputs are unchanged.</li></ul> | <ul><li>The saved reply's sentences now read "estimated trip total $1640.84" and "The booking total is $650.84".</li><li>A test of the live path through `_live_turn`.</li><li>A test of the instruction text.</li></ul> |
+
+**Verification.**
+- Shared evaluations: 266 passed in each venv, 0 failed, with the usual `-k shopping` /
+  `-k travel` selection.
+- App suites: **not green**. The identity failure is fixed. The remaining five per app are the
+  known ones: edge telemetry, memory boundary ×2, contamination ×2. The memory-boundary
+  failures were re-run against the previous `agent.py` and fail the same way.
+
+  | App | Tests | Passed | Skipped | Failed |
+  |---|---:|---:|---:|---:|
+  | Shopping | 1,229 | 1,221 | 3 | 5 |
+  | Travel | 1,112 | 1,105 | 2 | 5 |
+
+**Deployed** from `8e406438`, one after the other. Full identities are in the
+[runbook](DEMO-RUNBOOK.md#rehearsal-record).
+
+| Component | Identity | State |
+|---|---|---|
+| Shopping API | revision `ac-shopping-api--azd-1792646226` (`sha256:de2e54e3…9e34`) | Healthy, 100% traffic, served bundle unchanged |
+| Travel API | revision `ac-travel-api--azd-1792646585` (`sha256:ed6728d3…f28f`) | Healthy, 100% traffic, served bundle unchanged |
+| Shopping hosted agent | version 10 (`sha256:39da28f0…61fc`) | Active |
+| Travel hosted agent | version 13 (`sha256:ce4d1f61…4322`) | Active |
+
+**Hosted execution on the new versions.** One new planning question each, through
+`azd ai agent invoke`, with no cart, itinerary or booking:
+
+| Version | Result |
+|---|---|
+| Shopping 10 | <ul><li>`response.completed` in 45 s, through the offers specialist.</li><li>Routing `routed`, and three ranking scores. The reply compared two laptops.</li><li>No guardrail and no turn exception.</li></ul> |
+| Travel 13 | <ul><li>`response.completed` in 39 s, through the budget and offers specialists.</li><li>Routing `routed`. Porto is not in the generated catalogue, and the reply said so rather than inventing figures.</li><li>No guardrail and no turn exception.</li></ul> |
+
+What this does **not** establish:
+- **A live hosted stop on the new versions.** Provoking one would mean replaying the trust
+  test, which the reviewer excluded. The stop path is proven in-process, through the hosted
+  server code.
+- **The busy path on the deployed APIs.** No live contention was generated. The path is
+  proven by local tests.
+- **Hosted Travel wording.** The hosted reply relies on the instruction alone. The
+  deterministic check runs on the API reply only.
+- **The UI.** It was not driven, and every changed UI step stays Unrehearsed.
 
 ## Owned targets and two separate entry paths
 
