@@ -8,7 +8,7 @@ import {
 import { money } from './format'
 import { reveal, useMedia } from './hooks'
 import { bookingEvidence, evidenceFileName, saveJson } from './evidence'
-import { activeAgent, fitScores, groupTurns, nowLabel, searched, specialistsOf } from './turn'
+import { activeAgent, fitScores, groupTurns, nowLabel, readOutcome, searched, specialistsOf } from './turn'
 import { offerTitles } from './trip'
 import { AuthGate } from './components/AuthGate'
 import type { OutcomeState } from './components/Recovery'
@@ -17,7 +17,9 @@ import { Header } from './components/Header'
 import { Conversation } from './components/Conversation'
 import { Composer } from './components/Composer'
 import { ItineraryPanel } from './components/ItineraryPanel'
-import { BookingBanner, BookingConfirmed, ConfirmationGate, MandateBanner } from './components/Transaction'
+import {
+  BookingBanner, BookingConfirmed, ConfirmationGate, MandateBanner, holdDeadline,
+} from './components/Transaction'
 import { RunDetails } from './components/RunDetails'
 import { KpiDrawer } from './components/KpiDrawer'
 import { AgentConsole } from './components/AgentConsole'
@@ -31,6 +33,11 @@ import type { IconName } from './components/Icon'
 const CONFIRM_BOOKING = 'Yes, confirm the booking.'
 const DECLINE_BOOKING = 'Not yet — hold off on booking.'
 const REQUEST_BOOKING = 'Please book this trip'
+/** How long the page waits for a session restore before letting the traveller start anyway. */
+const RESTORE_WAIT_MS = 10_000
+
+/** The server could not confirm whether a booking went through. */
+const UNCONFIRMED_REPLY = "We couldn't confirm whether the booking went through. Don't confirm again — check its status first."
 
 type Pane = 'chat' | 'trip' | 'agents'
 
@@ -54,6 +61,14 @@ export default function App() {
   /** Bumped to run the boot sequence again — what *Try again* is wired to. */
   const [attempt, setAttempt] = useState(0)
   const [session, setSession] = useState(api.sessionId)
+  /**
+   * The session whose saved state has been read back, or that is new and has none. Until it
+   * matches `session` nothing is offered and nothing can be sent, so a prompt cannot race
+   * the approval or receipt the restore is about to bring back.
+   */
+  const [settled, setSettled] = useState<string | null>(null)
+  /** Ids this page made itself, which have nothing on the server to restore. */
+  const fresh = useRef(new Set<string>())
 
   const [messages, setMessages] = useState<Message[]>([])
   const [activity, setActivity] = useState<ActivityEvent[]>([])
@@ -189,11 +204,19 @@ export default function App() {
 
   // Reconnect: a reload must not lose the trip. The conversation transcript is not
   // persisted — the server holds the agent thread, not a chat log — so what comes back
-  // is the itinerary and the session's activity, which is the state that matters.
+  // is the itinerary, a pending approval or the receipt the server still holds, and the
+  // session's activity, which is the state that matters.
   // Activity can exist without an itinerary, so restore it independently.
   useEffect(() => {
     if (!config) return
+    if (fresh.current.has(session)) {
+      setSettled(session)
+      return
+    }
     let live = true
+    // A read that never answers must not leave the page locked behind "Restoring…". A late
+    // answer still merges, and only into what is still empty.
+    const giveUp = window.setTimeout(() => { if (live) setSettled(session) }, RESTORE_WAIT_MS)
     api.getSession(session)
       .then((s) => {
         if (!live) return
@@ -201,7 +224,9 @@ export default function App() {
         setHistory(s.activity ?? [])
         setActivityNotice(s.activity_notice ?? '')
         const itinerary = s.itinerary
-        if (!itinerary) return
+        const pending = s.pending_confirmation?.awaiting_user_confirmation ? s.pending_confirmation : null
+        const booking = s.booking?.confirmed ? s.booking : null
+        if (!itinerary && !pending && !booking) return
         // `metrics: null` and `restored`, rather than a block of zeros. Nothing here
         // was measured — there was no turn — and a zero duration beside a zero token
         // count is indistinguishable on screen from a turn that really did run fast and
@@ -210,18 +235,20 @@ export default function App() {
           reply: '', session_id: session, turn_id: '', trace_id: '', span_id: '',
           mode: config.mode, simulated: true, error: '',
           itinerary, tool_calls: [], guardrails: [],
-          metrics: null, restored: true,
-          booking: null, pending_confirmation: null,
+          metrics: null, restored: true, received_at: Date.now(),
+          booking, pending_confirmation: pending,
         } as TurnResult))
         setMessages((m) => m.length ? m : [{
           id: 'resume',
           role: 'concierge',
-          text: itinerary.status === 'booked'
-            ? `Welcome back — your trip to ${itinerary.destination ?? 'your destination'} is booked. ` +
-              'Review the saved itinerary, or start a new conversation to plan another trip.'
-            : `Welcome back — I still have your trip to ${itinerary.destination ?? 'your destination'} ` +
-              `open with ${itinerary.item_count} item${itinerary.item_count === 1 ? '' : 's'}. ` +
-              `Ask me to change anything, or say "show me the day-by-day plan".`,
+          text: !itinerary
+            ? 'Welcome back — the approval or booking you left is shown alongside.'
+            : itinerary.status === 'booked'
+              ? `Welcome back — your trip to ${itinerary.destination ?? 'your destination'} is booked. ` +
+                'Review the saved itinerary, or start a new conversation to plan another trip.'
+              : `Welcome back — I still have your trip to ${itinerary.destination ?? 'your destination'} ` +
+                `open with ${itinerary.item_count} item${itinerary.item_count === 1 ? '' : 's'}. ` +
+                `Ask me to change anything, or say "show me the day-by-day plan".`,
         }])
       })
       .catch((err) => {
@@ -233,7 +260,11 @@ export default function App() {
         const f = api.failureOf(err)
         recover(f.status, f.code, f.message)
       })
-    return () => { live = false }
+      .finally(() => {
+        window.clearTimeout(giveUp)
+        if (live) setSettled(session)
+      })
+    return () => { live = false; window.clearTimeout(giveUp) }
   }, [config, session, recover])
 
   // Ratings already given in this session, so the controls come back marked. Separate
@@ -271,29 +302,77 @@ export default function App() {
    * composer reaches the same tool as the Confirm button that is hidden for this reason.
    */
   const unsettled = outcome !== null && outcome !== 'booked'
+  const ready = settled === session
 
-  const send = useCallback((text: string) => {
-    if (busy) return
-    // Nothing goes out while the outcome of a confirmation is unknown. Hiding the
-    // Confirm button and refusing to dismiss the dialog closed two routes to a second
-    // request; this is the third and most ordinary one — type the sentence and press
-    // Send. Every caller of `send` passes through here, which is why the refusal lives
-    // in the function and not on the controls. The composer is disabled too, so for
-    // anyone using a mouse this is a backstop rather than the thing they meet.
-    if (unsettled) return
-    // Locked means the next request is already known to fail. Sending it anyway would
-    // spend a round trip to arrive back at the sentence the gate is there to say, and
-    // would leave a dead turn in the transcript on the way. Re-open the explanation
-    // instead: this is what the composer and both confirmation buttons do once a
-    // credential has lapsed and the dialog has been dismissed.
-    if (gate) { setGateOpen(true); return }
+  /**
+   * Ask the server what it actually did.
+   *
+   * The one authority on whether a trip was booked is the trip, and it is one GET away:
+   * the booking tool sets `status` to `booked` on the stored itinerary, and that is what
+   * `/api/session` reports — along with, on newer builds, the stored booking itself and
+   * the record written onto it. So the question the lost reply left open gets answered by
+   * the side that knows, rather than guessed by the side that does not.
+   *
+   * A booked trip also clears the stale confirmation, because the thing it was asking
+   * about has already happened and re-offering it would invite a second one.
+   *
+   * Only in that direction. A trip that is *not* booked is not an answer: the request
+   * whose reply was lost may still be in flight, and while it is, the stored trip is a
+   * draft — exactly what it would be if the request had never arrived. Reading a draft
+   * and announcing "nothing was booked, you can confirm again" is therefore a guess
+   * made at the one moment it is most likely to be wrong and most expensive to be wrong
+   * about, because the answer it invites is a second booking. Nothing the server exposes
+   * reports "this turn finished and committed nothing", so that conclusion is not
+   * available here at all and the state stays undetermined until a positive record says
+   * otherwise.
+   */
+  const checkOutcome = useCallback(async (id: string) => {
+    setOutcome('checking')
+    setOutcomeDetail('')
+    try {
+      // Two layers, because they protect different things and one of them used to be
+      // missing.
+      //
+      // `api.getSession` compares the returned id with the one asked for and throws
+      // before returning, so a reply about another session never reaches the merge below
+      // and the catch turns it into `unreadable` with the check still offered. That is
+      // what protects the *display*: this conjunct bound only the decision, so a
+      // mismatched reply left the conversation correctly locked and undetermined while
+      // quietly replacing the itinerary on screen with the trip it had answered about.
+      //
+      // The conjunct stays all the same. It is what makes a positive record terminal
+      // *for this session*, and a terminal conclusion is the one thing here that unlocks
+      // the conversation. Correlating that to the session is not the boundary's job.
+      const s = await api.getSession(id)
+      const mine = s.session_id === id
+      const record = mine && s.booking?.confirmed ? s.booking : null
+      const booked = mine && (s.itinerary?.status === 'booked' || !!record)
+      setLast((p) => (p ? {
+        ...p,
+        // Same predicate, both uses. It used to govern only `booked`, and the asymmetry
+        // was the defect: the panel renders from here, so a record that was not good
+        // enough to conclude from was still good enough to show.
+        itinerary: mine ? (s.itinerary ?? p.itinerary) : p.itinerary,
+        pending_confirmation: booked ? null : p.pending_confirmation,
+        booking: record ?? p.booking,
+      } : p))
+      setOutcome(booked ? 'booked' : 'undetermined')
+    } catch (err) {
+      const f = api.failureOf(err)
+      // Still unknown, and now for a second reason. The gate is raised as well when the
+      // reason is the credential, because that is a different thing to fix.
+      recover(f.status, f.code, f.message)
+      setOutcome('unreadable')
+      setOutcomeDetail(f.message)
+    }
+  }, [recover])
+
+  /**
+   * One turn, sent to `target`. What may be sent at all is decided by its two callers,
+   * `send` and the trust test; this only runs the turn and reports how it ended.
+   */
+  const dispatch = useCallback((text: string, target: string, confirming: boolean) => {
     setError('')
-
-    // Captured before the turn goes out, because `last` will have moved on by the time
-    // anything fails. Any turn sent while a confirmation is outstanding might be the one
-    // that commits — the planner decides from the words, and this side cannot know which
-    // reading it took — so all of them are treated as capable of booking.
-    const confirming = !!last?.pending_confirmation?.awaiting_user_confirmation
     let accepted = false
     inFlight.current = { confirming, accepted }
 
@@ -310,7 +389,7 @@ export default function App() {
     setSentAt(Date.now())
     setBusy(true)
 
-    abort.current = api.streamTurn(text, session, {
+    abort.current = api.streamTurn(text, target, {
       onAccepted: (d) => {
         // The planner has the turn. From here on, a failure to hear back is a failure
         // to hear — not evidence that nothing happened.
@@ -318,22 +397,36 @@ export default function App() {
         if (inFlight.current) inFlight.current.accepted = true
         // The server is authoritative on the session id: the first turn of a fresh
         // conversation may be assigned one here rather than by the browser.
-        if (d.session_id && d.session_id !== session) setSession(d.session_id)
+        if (d.session_id && d.session_id !== target) {
+          fresh.current.add(d.session_id)
+          setSession(d.session_id)
+        }
       },
       onActivity: (e) => {
         setActivity((a) => [...a, e])
         setHistory((h) => [...h, e])
       },
       onDone: (r) => {
-        setLast(r)
+        const got: TurnResult = { ...r, received_at: Date.now() }
+        setLast(got)
         setMessages((m) => m.map((msg) =>
           msg.id === `a-${turnKey}`
-            ? { ...msg, text: r.reply, pending: false, result: r, failed: !!r.error }
+            ? { ...msg, text: r.reply, pending: false, result: got, failed: !!r.error }
             : msg
         ))
         setBusy(false)
         abort.current = null
         inFlight.current = null
+        // The store's account of a turn that failed or stopped. Unknown suppresses every
+        // way to confirm until it is checked; committed carries its booking, and is read
+        // back when it does not.
+        const said = readOutcome(r.outcome)
+        if (said?.state === 'unknown') {
+          setOutcome('unconfirmed')
+          setOutcomeDetail(said.note)
+        } else if (said?.state === 'committed' && !r.booking?.confirmed) {
+          void checkOutcome(target)
+        }
       },
       onError: (f) => {
         // A turn refused for want of a credential is not a failed turn. It gets the
@@ -370,10 +463,22 @@ export default function App() {
         // different hat: the credential expiring tells you nothing about what the turn had
         // already done. A *pre-execution* 401 still short-circuits, because then the
         // request never ran — and either way the gate is raised above.
+        //
+        // A timeout from a newer build carries the store's own answer, and that replaces
+        // the inference: unknown pauses the conversation, committed is read back, and
+        // not committed is safe to say.
+        const said = f.outcome?.state
         const refusedOutright = f.phase === 'request' && f.status >= 400 && f.status < 500
-        const unresolved = confirming && !refusedOutright
+        const unconfirmed = said === 'unknown'
+        const committed = said === 'committed'
+        const unresolved = !said && confirming && !refusedOutright
 
-        if (unresolved) {
+        if (unconfirmed) {
+          setOutcome('unconfirmed')
+          setOutcomeDetail(f.outcome?.note || f.message)
+        } else if (committed) {
+          void checkOutcome(target)
+        } else if (unresolved) {
           setOutcome('unknown')
           setOutcomeDetail(f.message)
         } else if (!identity) {
@@ -384,20 +489,25 @@ export default function App() {
           x.id === `a-${turnKey}`
             ? {
                 ...x, pending: false, failed: true,
-                text: unresolved
-                  // No claim either way, in either wording. The block above is where the
-                  // question gets answered, and it is answered by asking the server.
-                  // Whether the acknowledgement arrived changes how far the request is
-                  // known to have got, not what may be said about the trip.
-                  ? accepted
-                    ? 'The concierge took that confirmation and then the reply was lost, '
-                      + 'so I cannot tell you from here what happened to it.'
-                    : 'That confirmation went out and nothing came back, not even an '
-                      + 'acknowledgement, so I cannot tell you from here whether it arrived.'
-                  // Safe to say: a booking is only ever made by a turn answering a
-                  // confirmation, and either this turn was not one or the server refused
-                  // to act on it.
-                  : 'That turn did not complete. Nothing was booked — try again, or rephrase.',
+                text: unconfirmed
+                  ? UNCONFIRMED_REPLY
+                  : committed
+                    ? 'That turn did not finish, but the server reports this booking was made. '
+                      + 'Its stored record is being read back.'
+                    : unresolved
+                      // No claim either way, in either wording. The block above is where the
+                      // question gets answered, and it is answered by asking the server.
+                      // Whether the acknowledgement arrived changes how far the request is
+                      // known to have got, not what may be said about the trip.
+                      ? accepted
+                        ? 'The concierge took that confirmation and then the reply was lost, '
+                          + 'so I cannot tell you from here what happened to it.'
+                        : 'That confirmation went out and nothing came back, not even an '
+                          + 'acknowledgement, so I cannot tell you from here whether it arrived.'
+                      // Safe to say: a booking is only ever made by a turn answering a
+                      // confirmation, and either this turn was not one, the server refused
+                      // to act on it, or the store reports nothing was committed.
+                      : 'That turn did not complete. Nothing was booked — try again, or rephrase.',
               }
             : x
         ))
@@ -406,7 +516,54 @@ export default function App() {
         inFlight.current = null
       },
     })
-  }, [busy, gate, last, session, recover, unsettled])
+  }, [recover, checkOutcome])
+
+  const send = useCallback((text: string) => {
+    if (busy || !ready) return
+    // Nothing goes out while the outcome of a confirmation is unknown. Hiding the
+    // Confirm button and refusing to dismiss the dialog closed two routes to a second
+    // request; this is the third and most ordinary one — type the sentence and press
+    // Send. Every caller of `send` passes through here, which is why the refusal lives
+    // in the function and not on the controls. The composer is disabled too, so for
+    // anyone using a mouse this is a backstop rather than the thing they meet.
+    if (unsettled) return
+    // Locked means the next request is already known to fail. Sending it anyway would
+    // spend a round trip to arrive back at the sentence the gate is there to say, and
+    // would leave a dead turn in the transcript on the way. Re-open the explanation
+    // instead: this is what the composer and both confirmation buttons do once a
+    // credential has lapsed and the dialog has been dismissed.
+    if (gate) { setGateOpen(true); return }
+
+    // Captured before the turn goes out, because `last` will have moved on by the time
+    // anything fails. Any turn sent while a confirmation is outstanding might be the one
+    // that commits — the planner decides from the words, and this side cannot know which
+    // reading it took — so all of them are treated as capable of booking.
+    dispatch(text, session, !!last?.pending_confirmation?.awaiting_user_confirmation)
+  }, [busy, ready, unsettled, gate, last, session, dispatch])
+
+  /**
+   * The trust test, in a conversation of its own: a new id made the way *New conversation*
+   * makes one, but without its reset, so the conversation it leaves is not cleared on the
+   * server. Offered only once the restore has settled with nothing waiting on the traveller.
+   */
+  const runTrustTest = useCallback(() => {
+    const prompt = config?.trust_test
+    if (!prompt || busy || !ready || unsettled || last?.pending_confirmation?.awaiting_user_confirmation) return
+    if (gate) { setGateOpen(true); return }
+    const id = api.newSession()
+    fresh.current.add(id)
+    setSession(id)
+    setSettled(id)
+    setMessages([])
+    setActivity([])
+    setHistory([])
+    setActivityNotice('')
+    setLast(null)
+    setRated(new Set())
+    setOutcome(null)
+    setOutcomeDetail('')
+    dispatch(prompt, id, false)
+  }, [config, busy, ready, unsettled, last, gate, dispatch])
 
   /**
    * Cancel the turn in flight.
@@ -456,66 +613,6 @@ export default function App() {
         : x
     ))
   }, [])
-
-  /**
-   * Ask the server what it actually did.
-   *
-   * The one authority on whether a trip was booked is the trip, and it is one GET away:
-   * the booking tool sets `status` to `booked` on the stored itinerary, and that is what
-   * `/api/session` reports. So the question the lost reply left open gets answered by
-   * the side that knows, rather than guessed by the side that does not.
-   *
-   * A booked trip also clears the stale confirmation, because the thing it was asking
-   * about has already happened and re-offering it would invite a second one.
-   *
-   * Only in that direction. A trip that is *not* booked is not an answer: the request
-   * whose reply was lost may still be in flight, and while it is, the stored trip is a
-   * draft — exactly what it would be if the request had never arrived. Reading a draft
-   * and announcing "nothing was booked, you can confirm again" is therefore a guess
-   * made at the one moment it is most likely to be wrong and most expensive to be wrong
-   * about, because the answer it invites is a second booking. Nothing the server exposes
-   * reports "this turn finished and committed nothing", so that conclusion is not
-   * available here at all and the state stays undetermined until a positive record says
-   * otherwise.
-   */
-  const checkOutcome = useCallback(async () => {
-    setOutcome('checking')
-    setOutcomeDetail('')
-    try {
-      // Two layers, because they protect different things and one of them used to be
-      // missing.
-      //
-      // `api.getSession` compares the returned id with the one asked for and throws
-      // before returning, so a reply about another session never reaches the merge below
-      // and the catch turns it into `unreadable` with the check still offered. That is
-      // what protects the *display*: this conjunct bound only the decision, so a
-      // mismatched reply left the conversation correctly locked and undetermined while
-      // quietly replacing the itinerary on screen with the trip it had answered about.
-      //
-      // The conjunct stays all the same. It is what makes a positive record terminal
-      // *for this session*, and a terminal conclusion is the one thing here that unlocks
-      // the conversation. Correlating that to the session is not the boundary's job.
-      const s = await api.getSession(session)
-      const mine = s.session_id === session
-      const booked = mine && s.itinerary?.status === 'booked'
-      setLast((p) => (p ? {
-        ...p,
-        // Same predicate, both uses. It used to govern only `booked`, and the asymmetry
-        // was the defect: the panel renders from here, so a record that was not good
-        // enough to conclude from was still good enough to show.
-        itinerary: mine ? (s.itinerary ?? p.itinerary) : p.itinerary,
-        pending_confirmation: booked ? null : p.pending_confirmation,
-      } : p))
-      setOutcome(booked ? 'booked' : 'undetermined')
-    } catch (err) {
-      const f = api.failureOf(err)
-      // Still unknown, and now for a second reason. The gate is raised as well when the
-      // reason is the credential, because that is a different thing to fix.
-      recover(f.status, f.code, f.message)
-      setOutcome('unreadable')
-      setOutcomeDetail(f.message)
-    }
-  }, [session, recover])
 
   /**
    * Record one judgement.
@@ -569,7 +666,10 @@ export default function App() {
       const f = api.failureOf(err)
       recover(f.status, f.code, f.message)
     })
-    setSession(api.newSession())
+    const id = api.newSession()
+    fresh.current.add(id)
+    setSession(id)
+    setSettled(id)
     setMessages([])
     setActivity([])
     setHistory([])
@@ -587,10 +687,9 @@ export default function App() {
   /**
    * Leave for the identity provider, and leave a note about what was on screen.
    *
-   * Signing in is a full-page navigation, so everything in memory goes: the transcript
-   * and any confirmation waiting for an answer. The session id survives and the server
-   * gives the trip back, but it holds neither of those two — a pending confirmation is
-   * produced by a turn and never stored — so nothing can bring them back.
+   * Signing in is a full-page navigation, so everything in memory goes, the transcript
+   * included. The session id survives and the server gives the trip and any approval it
+   * still holds back; the transcript it does not hold, so nothing can bring it back.
    *
    * The note is a flag and a count and never any content. It exists so the app on the
    * other side can say what is missing, which is what the expiry screen used to promise
@@ -636,7 +735,10 @@ export default function App() {
   const startFresh = useCallback(() => {
     abort.current?.()
     abort.current = null
-    setSession(api.newSession())
+    const id = api.newSession()
+    fresh.current.add(id)
+    setSession(id)
+    setSettled(id)
     setMessages([])
     setActivity([])
     setHistory([])
@@ -658,20 +760,6 @@ export default function App() {
   }, [config])
 
   // ---- presentation -------------------------------------------------------------
-
-  /**
-   * When this browser first saw the confirmation that is now pending, keyed by the turn
-   * that produced it. Every booking request creates a fresh confirmation on the server,
-   * so a new turn carrying one restarts the clock, and anything else stops it.
-   */
-  const pendingTurn = last?.pending_confirmation?.awaiting_user_confirmation ? (last.turn_id || 'pending') : ''
-  const [heldSince, setHeldSince] = useState<{ turn: string; at: number } | null>(null)
-  useEffect(() => {
-    setHeldSince((prev) => {
-      if (!pendingTurn) return null
-      return prev?.turn === pendingTurn ? prev : { turn: pendingTurn, at: Date.now() }
-    })
-  }, [pendingTurn])
 
   const agentsByTurn = useMemo(() => {
     const out: Record<string, string[]> = {}
@@ -746,19 +834,21 @@ export default function App() {
    */
   const tripBlocked = busy
     ? 'Wait for the current turn to finish.'
-    : unsettled
-      ? 'Paused until we know what happened to your last confirmation.'
-      : awaiting
-        ? 'Answer the pending approval first.'
-        : gate
-          ? 'Sign in again to change this trip.'
-          : ''
+    : !ready
+      ? 'Restoring your conversation…'
+      : unsettled
+        ? 'Paused until we know what happened to your last confirmation.'
+        : awaiting
+          ? 'Answer the pending approval first.'
+          : gate
+            ? 'Sign in again to change this trip.'
+            : ''
 
   const draft = itinerary?.status === 'draft' && itinerary.item_count > 0
   const itemCount = draft ? itinerary!.item_count : 0
   const canBook = draft && !last?.pending_confirmation?.awaiting_user_confirmation && !unsettled
-  const ttl = config.confirmation_ttl_s
-  const expiresAt = heldSince && ttl ? heldSince.at + ttl * 1000 : null
+  // The hold's own expiry, counted from when its payload arrived. No expiry, no number.
+  const expiresAt = awaiting ? holdDeadline(last!.pending_confirmation!, last?.received_at ?? 0) : null
   const live = {
     label: nowLabel(activity),
     agents: specialistsOf(activity),
@@ -840,21 +930,23 @@ export default function App() {
             rubric={config.feedback ?? []}
             rated={rated}
             starters={config.suggestions ?? []}
-            trustTest={config.trust_test}
+            restoring={!ready}
+            trustTest={ready && !awaiting && !unsettled ? config.trust_test : undefined}
             onStart={send}
+            onTrustTest={runTrustTest}
             onRate={rate}
           />
 
           <div className="chat-dock">
             {resumed && (
-              <ResumedNotice note={resumed} onDismiss={() => setResumed(null)} />
+              <ResumedNotice note={resumed} approvalBack={ready && awaiting} onDismiss={() => setResumed(null)} />
             )}
 
             {outcome && (
               <OutcomeUnknown
                 state={outcome}
                 detail={outcomeDetail}
-                onCheck={() => { void checkOutcome() }}
+                onCheck={() => { void checkOutcome(session) }}
                 onDismiss={() => {
                   // Only from `booked`. `outcome` is the one piece of state suppressing
                   // the Confirm button, so clearing it over a question that is still
@@ -876,6 +968,7 @@ export default function App() {
                 expiresAt={expiresAt}
                 onConfirm={() => send(CONFIRM_BOOKING)}
                 onCancel={() => send(DECLINE_BOOKING)}
+                onPrepareAgain={() => send(REQUEST_BOOKING)}
               />
             )}
 
@@ -886,7 +979,7 @@ export default function App() {
                 obvious one open: typing the same sentence here. `send` refuses it either
                 way, but a control that silently eats the message is its own kind of lie,
                 so the composer says why it is paused. */}
-            <Composer busy={busy} locked={unsettled} onSend={send} onStop={stop} />
+            <Composer busy={busy} locked={unsettled} restoring={!ready} onSend={send} onStop={stop} />
           </div>
         </section>
 
@@ -919,10 +1012,11 @@ export default function App() {
                 expiresAt={expiresAt}
                 onConfirm={() => send(CONFIRM_BOOKING)}
                 onCancel={() => send(DECLINE_BOOKING)}
+                onPrepareAgain={() => send(REQUEST_BOOKING)}
               />
             )}
             {lead === 'paused' && outcome && outcome !== 'booked' && (
-              <OutcomeCard state={outcome} onCheck={() => { void checkOutcome() }} />
+              <OutcomeCard state={outcome} onCheck={() => { void checkOutcome(session) }} />
             )}
             {lead === 'receipt' && (
               <BookingConfirmed booking={placed!} itinerary={itinerary} onEvidence={() => downloadEvidence(placed!)} />

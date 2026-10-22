@@ -771,6 +771,8 @@ async def request_checkout(cart_id: str | None = None) -> dict[str, Any]:
         order_total_usd=summary["order_total_usd"],
         item_count=summary["item_count"],
         line_count=summary["line_count"],
+        issued_at=record["createdAt"],
+        expires_at=record["expiresAt"],
     )
     telemetry.guardrail_event(
         "confirmation_required",
@@ -896,16 +898,18 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
         if resumed is not None:
             return resumed
 
+    consent = _consent()
+    fingerprint = _shape(_summarise(doc))
     decision = policy.validate_confirmation(
         record,
         cart_id=str(doc["id"]),
         total_usd=current_total,
-        consent=_consent(),
+        consent=consent,
         # Fingerprinted from the cart as it stands now, against the digest taken when
         # the total was quoted. Built the same way at both ends — ``_summarise`` — so a
         # difference means the basket moved and not that the two calls disagreed about
         # how to describe it.
-        content_fingerprint=_shape(_summarise(doc)),
+        content_fingerprint=fingerprint,
     )
     if not decision.allowed:
         telemetry.guardrail_event(
@@ -997,6 +1001,12 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
             + timedelta(days=int(quoted.get("estimated_delivery_days") or 0))
         ).date().isoformat(),
         "confirmationId": token,
+        # What this redemption checked, written in the same insert as the order, so the
+        # receipt shows this order's evidence rather than a description of the policy.
+        "consentRecord": policy.consent_record(
+            record, consent, authorised_usd=decision.extra.get("authorised_usd", current_total),
+            content_fingerprint=fingerprint, confirmation_id=token,
+        ),
         "simulated": True,
     }
     # Insert-if-absent, not upsert. Two redemptions that both got past the token check —

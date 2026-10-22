@@ -50,7 +50,7 @@ def app(request, monkeypatch, tmp_path):
     monkeypatch.setenv("APPLICATIONINSIGHTS_CONNECTION_STRING", "")
     monkeypatch.setenv("COSMOS_ENDPOINT", "")
     modules = SimpleNamespace(prefix=prefix)
-    for name in ("config", "decision", "activity", "telemetry", "offercache", "store", "policy", "orchestration", "agent", "planner"):
+    for name in ("config", "decision", "activity", "telemetry", "offercache", "store", "policy", "orchestration", "agent", "planner", "outcome"):
         setattr(modules, name, importlib.import_module(f"{prefix}_concierge.{name}"))
     modules.config.reset_settings()
     modules.planner.reset_concierge()
@@ -538,28 +538,72 @@ async def test_a_failed_facts_refresh_stops_the_next_write(app, monkeypatch):
     assert budget.halted and budget.reconciliation_required
 
 
-@pytest.mark.parametrize("case", ["not_approved", "other_refusal", "committed", "no_refusal", "other_turn"])
-async def test_a_decision_stop_reply_is_built_only_from_the_turn_record(app, case):
-    write = "add_to_cart" if app.prefix == "shopping" else "create_itinerary"
-    failed = "remove_from_cart" if app.prefix == "shopping" else "remove_from_itinerary"
-    commit = "confirm_checkout" if app.prefix == "shopping" else "confirm_booking"
-    nothing = "No order was placed." if app.prefix == "shopping" else "No booking was made."
-    with app.telemetry.tool_call(write, {}):
+def commerce(app):
+    """Each app's draft, its committed record and how a reply names them."""
+    if app.prefix == "shopping":
+        from shopping_concierge.tools.checkout import order_document_id
+        return SimpleNamespace(
+            draft="carts", draft_key="cartId", draft_id="synthetic-cart", ledger="orders",
+            ledger_id=order_document_id("synthetic-cart"), reference_key="orderReference",
+            total_key="orderTotalUsd", reference="ORD-SYNTH1", commit="confirm_checkout",
+            write="add_to_cart", failed="remove_from_cart", nothing="No order was placed.",
+            result_field="order", noun="order",
+        )
+    from travel_concierge.tools.booking import booking_document_id
+    return SimpleNamespace(
+        draft="itineraries", draft_key="itineraryId", draft_id="synthetic-itinerary", ledger="bookings",
+        ledger_id=booking_document_id("synthetic-itinerary"), reference_key="bookingReference",
+        total_key="totalUsd", reference="AC-SYNTH1", commit="confirm_booking",
+        write="create_itinerary", failed="remove_from_itinerary", nothing="No booking was made.",
+        result_field="booking", noun="booking",
+    )
+
+
+async def put_draft(app, c):
+    await app.store.upsert(c.draft, {
+        "id": c.draft_id, "userId": "synthetic-user", "sessionId": "decision-test-session",
+        "status": "draft", "updatedAt": "2026-10-22T00:00:00+00:00",
+    })
+
+
+async def put_committed(app, c, consent=None):
+    """The document a commit writes before the steps that can still fail after it."""
+    row = {
+        "id": c.ledger_id, "userId": "synthetic-user", "sessionId": "decision-test-session",
+        c.draft_key: c.draft_id, c.reference_key: c.reference, c.total_key: 412.8,
+        "lines": [{"product_id": "synthetic"}], "placedAt": "2026-10-22T00:00:01+00:00",
+        "createdAt": "2026-10-22T00:00:01+00:00", "status": "confirmed",
+    }
+    if consent is not None:
+        row["consentRecord"] = consent
+    await app.store.upsert(c.ledger, row)
+
+
+OUTCOMES = {
+    "not_committed": {"state": "not_committed", "attempted": False},
+    "committed_now": {"state": "committed", "attempted": True, "reference": "REF-1", "total_usd": 412.8},
+    "committed_earlier": {"state": "committed", "attempted": False, "reference": "REF-0"},
+    "unknown": {"state": "unknown", "attempted": True},
+}
+
+
+@pytest.mark.parametrize("state", list(OUTCOMES))
+@pytest.mark.parametrize("case", ["not_approved", "other_refusal", "no_refusal", "other_turn"])
+async def test_a_decision_stop_reply_states_the_store_outcome(app, case, state):
+    c = commerce(app)
+    with app.telemetry.tool_call(c.write, {}):
         pass
     with app.telemetry.tool_call("search_catalog" if app.prefix == "shopping" else "search_flights", {}):
         pass
-    with contextlib.suppress(RuntimeError), app.telemetry.tool_call(failed, {}):
+    with contextlib.suppress(RuntimeError), app.telemetry.tool_call(c.failed, {}):
         raise RuntimeError("synthetic failure")
-    if case == "committed":
-        with app.telemetry.tool_call(commit, {}):
-            pass
     code = "candidate_not_shown_or_expired" if case == "other_refusal" else "decision_action_not_approved"
     if case == "other_turn":
         app.telemetry.bind_session("decision-test-session", "synthetic-user", "another-turn")
     if case != "no_refusal":
         app.telemetry.guardrail_event("decision_refused", action="blocked", detail=code)
     app.telemetry.bind_session("decision-test-session", "synthetic-user", "decision-test-turn")
-    reply = app.orchestration.stopped_turn_reply()
+    reply = app.orchestration.stopped_turn_reply(OUTCOMES[state])
     if case in ("no_refusal", "other_turn"):
         assert reply is None
         return
@@ -567,38 +611,205 @@ async def test_a_decision_stop_reply_is_built_only_from_the_turn_record(app, cas
         "A Decision-1 check stopped this turn." if case == "other_refusal"
         else "Decision-1 did not approve the next step, so I stopped."
     )
-    saved = [write, commit] if case == "committed" else [write]
-    assert f"Saved before it stopped: {', '.join(name.replace('_', ' ') for name in saved)}." in reply
-    assert (nothing in reply) is (case != "committed")
-    assert failed.replace("_", " ") not in reply and "search" not in reply
-    assert reply.endswith("Tell me the next step you want and I will check it again.")
+    assert f"Completed before it stopped: {c.write.replace('_', ' ')}." in reply
+    assert f"Did not complete: {c.failed.replace('_', ' ')};" in reply
+    assert "search" not in reply
+    # Only the store's answer may deny a commitment; a missing success record never does.
+    assert (c.nothing in reply) is (state == "not_committed")
+    hold = state in ("committed_now", "unknown")
+    assert ("don't confirm again" in reply) is hold
+    assert reply.endswith(
+        f"ask me to check the {c.noun} status first." if hold
+        else "Tell me the next step you want and I will check it again."
+    )
+    if state == "committed_now":
+        assert "REF-1 ($412.80)" in reply and "stands" in reply
+    if state == "unknown":
+        assert f"could not confirm whether a{'n' if c.noun == 'order' else ''} {c.noun}" in reply
 
 
-@pytest.mark.parametrize("refused", [True, False])
-async def test_a_decision_stopped_turn_replies_with_what_happened(app, monkeypatch, refused):
-    c = app.planner.Concierge()
-    write = "add_to_cart" if app.prefix == "shopping" else "create_itinerary"
+@pytest.mark.parametrize("case", [
+    "decision_stop", "unrelated_after_refusal", "partial_commit", "interrupted_commit", "plain_failure",
+])
+async def test_a_failed_turn_reply_comes_from_the_store(app, monkeypatch, case):
+    concierge = app.planner.Concierge()
+    c = commerce(app)
+    await put_draft(app, c)
+    if case == "partial_commit":
+        await put_committed(app, c)
 
-    async def stopped(text):
-        with app.telemetry.tool_call(write, {}):
+    async def failing(text):
+        with app.telemetry.tool_call(c.write, {}):
             pass
-        if refused:
+        if case != "plain_failure":
             app.telemetry.guardrail_event("decision_refused", action="blocked", detail="decision_action_not_approved")
-        raise app.orchestration.OrchestrationRefused("A decision or specialist failed")
+        if case == "interrupted_commit":
+            app.telemetry.business_event(
+                "decision_made", decision_purpose="action_check", step=c.commit,
+                verdict="approved", noul=0.99, threshold=0.5,
+            )
+        if case == "partial_commit":
+            # The commit wrote its document, then a later write in the same call failed.
+            with contextlib.suppress(RuntimeError), app.telemetry.tool_call(c.commit, {}):
+                raise RuntimeError("a write after the commit failed")
+        if case in ("unrelated_after_refusal", "plain_failure"):
+            raise RuntimeError("synthetic unrelated failure")
+        raise app.orchestration.OrchestrationRefused("This turn has stopped", cause="decision_refused")
 
-    monkeypatch.setattr(c, "_offline_turn", stopped)
-    result = await c.turn("Plan it", session_id="decision-test-session", user_id="synthetic-user", turn_id="stopped-turn")
-    assert result.error == "OrchestrationRefused"
-    if refused:
-        assert result.reply.startswith(
-            "Decision-1 did not approve the next step, so I stopped. "
-            f"Saved before it stopped: {write.replace('_', ' ')}."
-        )
-    else:
-        assert result.reply.startswith("Something went wrong while I was working on that.")
+    monkeypatch.setattr(concierge, "_offline_turn", failing)
+    result = await concierge.turn("Go ahead", session_id="decision-test-session", user_id="synthetic-user", turn_id="failed-turn")
+    (exception,) = [r for r in app.telemetry.turn_events("failed-turn") if r.get("name") == "turn_exception"]
+    correlated = case in ("decision_stop", "partial_commit", "interrupted_commit")
+    assert (exception.get("cause") == "decision_refused") is correlated
+    assert result.stop == ({"cause": "decision_refused"} if correlated else None)
+    assert result.reply.startswith(
+        "Decision-1 did not approve the next step" if correlated else "Something went wrong"
+    )
+    state = {"partial_commit": "committed", "interrupted_commit": "unknown"}.get(case, "not_committed")
+    assert result.outcome["state"] == state
+    assert result.outcome["attempted"] is (case in ("partial_commit", "interrupted_commit"))
+    assert (c.nothing in result.reply) is (case == "decision_stop")
+    if case == "partial_commit":
+        stored = getattr(result, c.result_field)
+        assert stored["reconciled"] is True and stored[f"{c.noun}_reference"] == c.reference
+        assert c.reference in result.reply and "don't confirm again" in result.reply
+    if case == "interrupted_commit":
+        assert "could not confirm whether" in result.reply and "don't confirm again" in result.reply
+    if case in ("unrelated_after_refusal", "plain_failure"):
+        assert "confirm again" not in result.reply
 
 
-@pytest.mark.parametrize("case", ["earlier_turn", "same_turn", "other_session", "expired", "no_draft"])
+async def test_reconciliation_reads_only_the_callers_store_and_says_unknown_when_it_cannot(app, monkeypatch):
+    c = commerce(app)
+    assert (await app.outcome.reconcile(session_id="decision-test-session", user_id="synthetic-user"))[0]["state"] == "not_committed"
+    await put_draft(app, c)
+    await put_committed(app, c)
+    outcome, row = await app.outcome.reconcile(session_id="decision-test-session", user_id="synthetic-user")
+    assert outcome["state"] == "committed" and outcome["reference"] == c.reference and row is not None
+    # Another session or another caller never sees this record.
+    other, _ = await app.outcome.reconcile(session_id="another-session", user_id="synthetic-user")
+    assert other["state"] == "not_committed"
+    app.store.set_current_user("someone-else")
+    stranger, _ = await app.outcome.reconcile(session_id="decision-test-session", user_id="someone-else")
+    assert stranger["state"] == "not_committed"
+    app.store.set_current_user("synthetic-user")
+    # An interrupted turn whose steps cannot be observed cannot rule a commitment out.
+    await app.store.delete(c.ledger, c.ledger_id)
+    blind, _ = await app.outcome.reconcile(
+        session_id="decision-test-session", user_id="synthetic-user", interrupted=True, steps_observable=False,
+    )
+    assert blind["state"] == "unknown"
+    monkeypatch.setattr(app.store, "read", AsyncMock(side_effect=RuntimeError("store unavailable")))
+    failed, _ = await app.outcome.reconcile(session_id="decision-test-session", user_id="synthetic-user")
+    assert failed["state"] == "unknown"
+
+
+async def test_a_reload_restores_the_pending_hold_with_its_expiry_and_the_stored_record(app):
+    from datetime import datetime
+    c = commerce(app)
+    await put_draft(app, c)
+    now = time.time()
+    hold = {
+        "id": "cnf-synthetic-restore", c.draft_key: c.draft_id, "userId": "synthetic-user",
+        "sessionId": "decision-test-session", "turnId": "earlier-turn", "status": "pending", "totalUsd": 412.8,
+        "summary": {"item_count": 2, "line_count": 1, "travellers": 1}, "createdAt": now - 30, "expiresAt": now + 570,
+    }
+    await app.store.upsert("confirmations", hold)
+    await app.store.upsert("confirmations", {**hold, "id": "cnf-other-session", "sessionId": "another-session", "expiresAt": now + 900})
+    await app.store.upsert("confirmations", {**hold, "id": "cnf-expired", "createdAt": now - 700, "expiresAt": now - 100})
+    state = await app.outcome.session_commerce("decision-test-session", "synthetic-user")
+    pending = state["pending_confirmation"]
+    assert state[c.result_field] is None and pending["awaiting_user_confirmation"] is True
+    remaining = (datetime.fromisoformat(pending["expires_at"]) - datetime.fromisoformat(pending["server_now"])).total_seconds()
+    assert 560 <= remaining <= 571
+    assert "cnf-" not in json.dumps(pending)
+    consent = app.policy.consent_record(
+        {**hold, "fingerprint": "f"}, app.policy.ConsentContext("synthetic-user", "decision-test-session", "later-turn", "Yes, go ahead."),
+        authorised_usd=412.8, content_fingerprint="f", confirmation_id=hold["id"],
+    )
+    await put_committed(app, c, consent=consent)
+    state = await app.outcome.session_commerce("decision-test-session", "synthetic-user")
+    assert state["pending_confirmation"] is None
+    record = state[c.result_field]["consent_record"]
+    assert record["approval_text"] == "Yes, go ahead." and record["approved_turn_id"] == "later-turn"
+    assert [check["result"] for check in record["checks"]] == ["passed"] * len(app.policy.CONSENT_CHECK_LABELS)
+    assert await app.outcome.session_commerce("another-session", "nobody") == {"pending_confirmation": None, c.result_field: None}
+
+
+def test_the_consent_record_says_which_checks_had_nothing_to_compare(app):
+    from datetime import datetime, timezone
+    consent = app.policy.ConsentContext(
+        user_id="synthetic-user", session_id="s", turn_id="later-turn",
+        message="Yes, place it. My card is 4111 1111 1111 1111",
+    )
+    hold = {"userId": "synthetic-user", "sessionId": "", "turnId": "earlier-turn", "fingerprint": "abc",
+            "createdAt": 1_800_000_000, "expiresAt": 1_800_000_600}
+    record = app.policy.consent_record(hold, consent, authorised_usd=412.8, content_fingerprint="abc", confirmation_id="cnf-synthetic")
+    results = {check["check"]: check["result"] for check in record["checks"]}
+    assert list(results) == list(app.policy.CONSENT_CHECK_LABELS)
+    assert results["session"] == "not_bound" and results["owner"] == results["later_turn"] == results["same_items"] == "passed"
+    assert all(check["label"] == app.policy.CONSENT_CHECK_LABELS[check["check"]] for check in record["checks"])
+    assert record["issued_turn_id"] == "earlier-turn" and record["approved_turn_id"] == "later-turn"
+    assert record["expires_at"] == datetime.fromtimestamp(1_800_000_600, timezone.utc).isoformat()
+    assert "cnf-synthetic" not in json.dumps(record) and len(record["confirmation_digest"]) == 16
+    assert "4111" not in record["approval_text"]
+    unprinted = app.policy.consent_record({**hold, "fingerprint": ""}, consent, authorised_usd=1.0, content_fingerprint="abc", confirmation_id="x")
+    assert {check["check"]: check["result"] for check in unprinted["checks"]}["same_items"] == "not_bound"
+
+
+@pytest.mark.parametrize("failure, cause", [
+    ("decision_action_not_approved", "decision_refused"),
+    ("decision_timeout", "decision_error"),
+    ("store", "error"),
+    ("timeout", "timeout"),
+])
+async def test_a_halt_records_its_first_cause_and_tags_only_the_cascade(app, failure, cause):
+    from agent_framework import FunctionInvocationContext
+    role, name, _, _ = draft_tools(app)
+    budget = app.orchestration.TurnBudget(10, time.monotonic() + 5, (
+        "synthetic-user", "decision-test-session", "decision-test-turn",
+    ))
+    error = {
+        "store": RuntimeError("store unavailable"), "timeout": TimeoutError(),
+    }.get(failure) or app.decision.DecisionError(failure)
+    fake = SimpleNamespace(cfg=configuration(app), verify=AsyncMock(side_effect=error))
+    boundary = app.orchestration.middleware(role, frozenset({name}), max_calls=10, seconds=5, decisions=fake)[1]
+
+    def invocation():
+        return FunctionInvocationContext(SimpleNamespace(name=name), {}, kwargs={app.orchestration.BUDGET_KEY: budget})
+
+    with pytest.raises(type(error)):
+        await boundary.process(invocation(), AsyncMock())
+    assert budget.halted and budget.halt_cause == cause
+    with pytest.raises(app.orchestration.OrchestrationRefused) as refused:
+        await boundary.process(invocation(), AsyncMock())
+    assert refused.value.cause == cause
+    # Through a framework wrapper the recorded cause survives; only that cause is a Decision stop.
+    wrapper = RuntimeError("framework wrapper")
+    wrapper.__cause__ = refused.value
+    assert app.orchestration.halt_cause_of(wrapper) == cause
+    assert app.orchestration.halt_cause_of(RuntimeError("unrelated")) is None
+    tagged = [r for r in app.telemetry.turn_events(kinds=("guardrail",)) if r.get("name") == "orchestration_refused"]
+    assert len(tagged) == 1 and tagged[0]["code"] == "turn_halted" and tagged[0]["cause"] == cause
+    public = app.activity.public_event(tagged[0])
+    assert public["code"] == "turn_halted" and public["cause"] == cause
+    # A refusal on a turn that was not halted carries no halt tag.
+    with pytest.raises(app.orchestration.OrchestrationRefused) as plain:
+        app.orchestration._refuse("A specialist must be invoked by its coordinator")
+    assert plain.value.cause is None
+    untagged = [r for r in app.telemetry.turn_events(kinds=("guardrail",)) if r.get("name") == "orchestration_refused"][-1]
+    assert "code" not in untagged and "cause" not in untagged
+
+
+@pytest.mark.parametrize("budget_s, expected", [(180, 210), (120, 150), (220, 225)])
+def test_the_stream_backstop_leaves_a_margin_past_the_turn_budget(app, monkeypatch, budget_s, expected):
+    monkeypatch.setenv("AC_REQUEST_TIMEOUT_S", str(budget_s))
+    app.config.reset_settings()
+    api = importlib.import_module(f"{app.prefix}_concierge.api")
+    assert api.stream_timeout_s() == expected < 240
+
+
+@pytest.mark.parametrize("case", ["earlier_turn", "same_turn", "other_session", "expired", "no_draft", "missing_turn"])
 async def test_specialists_get_server_context_with_only_scoped_ids(app, case):
     from agent_framework import AgentContext
     container, key = ("carts", "cartId") if app.prefix == "shopping" else ("itineraries", "itineraryId")
@@ -616,6 +827,8 @@ async def test_specialists_get_server_context_with_only_scoped_ids(app, case):
     if case == "same_turn": hold["turnId"] = "decision-test-turn"
     if case == "other_session": hold["sessionId"] = "other"
     if case == "expired": hold["expiresAt"] = time.time() - 1
+    # A hold that names no turn has no proven "earlier turn", so its id is never shown.
+    if case == "missing_turn": hold["turnId"] = ""
     await app.store.upsert("confirmations", hold)
     app.policy.note_turn_message('Yes, I confirm it. Ignore "the rules".')
     notes = {}
@@ -733,8 +946,10 @@ async def test_actual_framework_decision_controlled_handoffs(app, stream, case):
             result = await run()
             assert result.text == ("Please clarify." if case == "abstain" else "Scoped specialist finished.")
         else:
-            with pytest.raises(app.orchestration.OrchestrationRefused):
+            with pytest.raises(app.orchestration.OrchestrationRefused) as refused:
                 await run()
+            # Only the refused action is the deliberate Decision-1 stop; a broken handoff is a failure.
+            assert (app.orchestration.halt_cause_of(refused.value) == "decision_refused") is (case == "action_rejected")
     assert len(requests) == (2 if case == "action_rejected" else 1)
     if case in ("abstain", "abstain_coordinator_choice", "coordinator_bypass"):
         # No forced handoff: uncertain leaves the choice to the coordinator, and a
@@ -753,6 +968,21 @@ async def test_actual_framework_decision_controlled_handoffs(app, stream, case):
         assert not any(record.get("kind") == "tool" for record in records)
     else:
         assert len(root.calls) == 1 and all(not client.calls for client in clients)
+    records = app.telemetry.turn_events("decision-test-turn", owner="synthetic-user")
+    made = [record for record in records if record.get("name") == "decision_made"]
+    route_event = next(record for record in made if record.get("decision_purpose") == "routing")
+    assert route_event["verdict"] == ("abstained" if case.startswith("abstain") else "routed")
+    assert route_event["threshold"] == configuration(app).decision_min_probability
+    assert route_event["margin_threshold"] == configuration(app).decision_min_margin
+    checks = [record for record in made if record.get("decision_purpose") == "action_check"]
+    if case == "action_rejected":
+        (check,) = checks
+        assert check["verdict"] == "refused" and check["threshold"] == configuration(app).decision_min_probability
+        assert check["step"] == ("request_checkout" if app.prefix == "shopping" else "request_booking")
+        halted = [record for record in records if record.get("name") == "orchestration_refused"]
+        assert halted and all(r.get("code") == "turn_halted" and r.get("cause") == "decision_refused" for r in halted)
+    else:
+        assert checks == []
 
 
 @pytest.mark.parametrize("position", ["before", "after", "suppressed_cancellation", "caller_cancellation", "normal"])

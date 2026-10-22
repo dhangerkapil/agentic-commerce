@@ -78,7 +78,7 @@ export function KpiDrawer({ onClose, onRecover }: Props) {
         ref={panel}
       >
         <div className="drawer-head">
-          <h2 id="kpi-title">Business KPIs &amp; ROI</h2>
+          <h2 id="kpi-title">Business KPIs &amp; model-only economics</h2>
           <div style={{ flex: 1 }} />
           <span className="chip chip-sim">Simulated business metrics</span>
           <button className="btn btn-quiet" onClick={onClose}>Close</button>
@@ -346,23 +346,26 @@ export function KpiDrawer({ onClose, onRecover }: Props) {
 
               {roi && (
                 <section className="kpi-section">
-                  <h3>ROI <span style={{ textTransform: 'none', letterSpacing: 0, color: 'var(--warn)' }}>(simulated)</span></h3>
+                  <h3>Model-only economics <span style={{ textTransform: 'none', letterSpacing: 0, color: 'var(--warn)' }}>(simulated hypothesis — not a net ROI)</span></h3>
                   <table className="kpi-table">
                     <tbody>
                       <Row k="Commission" v={money(roi.commission_usd)} />
                       <Row k="Handling time avoided" v={`${roi.handling_time_avoided_hours} h`} />
                       <Row k="Handling cost avoided" v={money(roi.handling_cost_avoided_usd)} />
                       <Row k="Total benefit" v={money(roi.total_benefit_usd)} />
-                      <Row k="Agent cost" v={money(roi.agent_cost_usd, true)} />
-                      <Row k="Net benefit" v={money(roi.net_benefit_usd)} />
+                      <Row k="Estimated model cost" v={money(roi.agent_cost_usd, true)} />
+                      <Row k="Benefit less estimated model cost" v={money(roi.net_benefit_usd)} />
                       <Row
-                        k="Return multiple"
+                        k="Multiple on estimated model cost"
                         v={roi.return_multiple === null ? '—' : `${roi.return_multiple}×`}
                       />
                     </tbody>
                   </table>
-                  <p style={{ fontSize: 11.5, color: 'var(--ink-3)', margin: '-8px 0 18px' }}>
+                  <p style={{ fontSize: 11.5, color: 'var(--ink-3)', margin: '-8px 0 6px' }}>
                     {roi.return_multiple === null ? roi.return_multiple_note : roi.note}
+                  </p>
+                  <p style={{ fontSize: 11.5, color: 'var(--ink-3)', margin: '0 0 18px' }}>
+                    Excluded, not zero: infrastructure, operations, integration and payment costs.
                   </p>
                 </section>
               )}

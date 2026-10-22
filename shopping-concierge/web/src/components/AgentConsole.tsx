@@ -5,9 +5,12 @@ import { Icon } from './Icon'
 import { Elapsed } from './Live'
 import { cost as costOf, humanise, int, money, ms, prob, secs } from '../format'
 import { prefersReducedMotion } from '../hooks'
-import type { Bar, GuardRow, Row, Score, ToolChip, TurnEvents, TurnSummary } from '../turn'
+import type {
+  Bar, CheckRow, Grade, GuardRow, Outcome, RouteRow, Row, Score, ScreenRow, ToolChip, TurnEvents, TurnSummary,
+} from '../turn'
 import {
-  CHECK_BAR, SPECIALISTS, agentInfo, buildTimeline, groupTurns, latestTurnId, nowLabel, summarise,
+  CHECK_BAR, SPECIALISTS, agentInfo, buildTimeline, groupTurns, latestTurnId, nowLabel, outcomeLine,
+  stoppedByDecision, summarise,
 } from '../turn'
 
 interface Props {
@@ -319,11 +322,15 @@ function TurnCard({
 }) {
   const rows = useMemo(() => buildTimeline(turn.events, multiAgent), [turn.events, multiAgent])
   const s = useMemo(() => summarise(turn.events), [turn.events])
+  // Read off the turn's own result, never inferred from the order of its events.
+  const safeStop = stoppedByDecision(result)
   // Only a finished turn knows which agent block was its last.
   const lastAgent = live ? -1 : rows.map((r) => r.kind).lastIndexOf('agent')
   const duration = s.durationMs ?? result?.metrics?.duration_ms
   const bodyId = `turn-body-${n}`
-  const state = live ? 'is-live' : s.stopped ? 'is-block' : s.halted ? 'is-pend' : s.ordered ? 'is-pass' : s.mandates ? 'is-pend' : ''
+  const state = live
+    ? 'is-live'
+    : s.stopped ? 'is-block' : s.halted || safeStop ? 'is-pend' : s.ordered ? 'is-pass' : s.mandates ? 'is-pend' : ''
   const path = s.specialists.length
     ? s.specialists.map((k) => agentInfo(k).label).join(' → ')
     : multiAgent ? 'Coordinator' : 'Concierge'
@@ -339,7 +346,7 @@ function TurnCard({
               {path} · {s.tools} tool{s.tools === 1 ? '' : 's'}
               {s.mandates > 0 ? ' · mandate' : ''}
               {s.ordered ? ' · ordered' : ''}
-              {s.halted ? ' · stopped by Decision-1' : ''}
+              {safeStop ? ' · stopped by Decision-1' : ''}
             </span>
           )}
         </span>
@@ -351,7 +358,7 @@ function TurnCard({
 
       {open && (
         <div className="turn-body" id={bodyId}>
-          <Summary s={s} multiAgent={multiAgent} />
+          <Summary s={s} multiAgent={multiAgent} safeStop={safeStop} />
           <ol className="tl">
             {rows.map((r, i) => <TopRow key={r.key} row={r} titles={titles} final={i === lastAgent} />)}
             {live && <NowRow label={nowLabel(turn.events)} />}
@@ -365,7 +372,7 @@ function TurnCard({
   )
 }
 
-function Summary({ s, multiAgent }: { s: TurnSummary; multiAgent: boolean }) {
+function Summary({ s, multiAgent, safeStop }: { s: TurnSummary; multiAgent: boolean; safeStop: boolean }) {
   const agents = multiAgent ? s.specialists.length + 1 : 1
   return (
     <ul className="sum" aria-label="Turn summary">
@@ -375,15 +382,18 @@ function Summary({ s, multiAgent }: { s: TurnSummary; multiAgent: boolean }) {
         {s.failedTools ? ` · ${s.failedTools} failed` : ''}
       </li>
       {s.checks > 0 && (
-        <li className={s.passed === s.checks ? 'is-pass' : 'is-pend'}>
-          <Icon name="decision" size={13} /> Decision-1 checks passed {s.passed}/{s.checks}
+        <li
+          className={s.outcomes.approved === s.checks ? 'is-pass' : 'is-pend'}
+          title="Counted from the verdict the server recorded on each check. Not observed: no verdict arrived."
+        >
+          <Icon name="decision" size={13} /> Decision-1: {outcomeLine(s.outcomes)}
         </li>
       )}
       {s.mandates > 0 && (
         <li className="is-pend"><Icon name="lock" size={13} /> {s.mandates} mandate{s.mandates === 1 ? '' : 's'}</li>
       )}
       {s.ordered && <li className="is-pass"><Icon name="checkCircle" size={13} /> Order placed</li>}
-      {s.halted && <li className="is-pend"><Icon name="shield" size={13} /> Stopped by Decision-1</li>}
+      {safeStop && <li className="is-pend"><Icon name="shield" size={13} /> Stopped by Decision-1</li>}
       {s.stopped && <li className="is-block"><Icon name="ban" size={13} /> Stopped</li>}
     </ul>
   )
@@ -432,13 +442,9 @@ function TopRow({ row, titles, final = false }: { row: Row; titles: Map<string, 
   switch (row.kind) {
     case 'route':
       return (
-        <Item tone="d1" glyph="route" title={routeTitle(row.choice, row.abstained)}>
+        <Item tone={row.outcome === 'not_observed' ? 'neutral' : 'd1'} glyph="route" title={routeTitle(row)}>
           <Bars bars={row.options} choice={row.choice} />
-          {row.margin !== undefined && (
-            <p className="tl-meta">
-              margin {Math.round(row.margin * 100)} pts{row.abstained ? ' · below the confidence bar' : ''}
-            </p>
-          )}
+          <p className="tl-meta">{routeMeta(row)}</p>
         </Item>
       )
     case 'agent': {
@@ -492,19 +498,22 @@ function TopRow({ row, titles, final = false }: { row: Row; titles: Map<string, 
       )
     case 'screen':
       return (
-        <Item tone={row.held ? 'block' : 'd1'} glyph="decision"
+        <Item tone={SCREEN_TONE[row.outcome]} glyph="decision"
           title={`Decision-1 screened ${row.subject}`}
-          meta={`${prob(row.p)} safe${row.held ? ' · held by the server' : ''}`}
+          meta={screenMeta(row)}
         />
       )
     case 'quality':
       return (
-        <Item tone={row.held ? 'block' : 'd1'} glyph="decision" title="Decision-1 assessed the reply"
-          meta={[
-            ...row.scores.map((q) => `${humanise(q.id)} ${q.score.toFixed(1)}/${q.max}`),
-            row.safe !== undefined ? `${prob(row.safe)} safe` : '',
-            row.held ? 'held by the server' : '',
-          ].filter(Boolean).join(' · ')}
+        <Item tone={qualityTone(row.grades)} glyph="decision" title="Decision-1 assessed the reply"
+          meta={row.grades.map(gradeText).join(' · ')}
+        />
+      )
+    case 'unanswered':
+      return (
+        <Item tone="neutral" glyph="decision"
+          title={`Decision-1 ${CALL_NAME[row.call] ?? 'check'} — no answer arrived`}
+          meta="Not observed: counted as neither approved nor refused."
         />
       )
     case 'guard':
@@ -530,7 +539,7 @@ function ChildRow({ row, titles }: { row: Row; titles: Map<string, string> }) {
     case 'rank':
       return <Ranking scores={row.scores} titles={titles} />
     case 'check':
-      return <Check step={row.step} p={row.p} refused={row.refused} />
+      return <Check row={row} />
     case 'guard':
       return (
         <p className={`child-line tone-${row.tone}`}>
@@ -540,9 +549,9 @@ function ChildRow({ row, titles }: { row: Row; titles: Map<string, string> }) {
       )
     case 'screen':
       return (
-        <p className={`child-line tone-${row.held ? 'block' : 'd1'}`}>
+        <p className={`child-line tone-${SCREEN_TONE[row.outcome]}`}>
           <Icon name="decision" size={14} />
-          <span>Decision-1 screened {row.subject} · {prob(row.p)} safe{row.held ? ' · held' : ''}</span>
+          <span>Decision-1 screened {row.subject} · {screenMeta(row)}</span>
         </p>
       )
     default:
@@ -567,10 +576,71 @@ function Item({
   )
 }
 
-function routeTitle(choice: string, abstained: boolean): ReactNode {
-  if (abstained) return 'Decision-1 unsure — coordinator chose'
-  if (choice === 'coordinator') return <>Decision-1 kept it with the <strong>Coordinator</strong></>
-  return <>Decision-1 routed to <strong>{agentInfo(choice).label}</strong></>
+function routeTitle(row: RouteRow): ReactNode {
+  if (row.outcome === 'abstained') return 'Decision-1 unsure — coordinator chose'
+  if (row.outcome !== 'approved') return 'Decision-1 scored the routes'
+  if (row.choice === 'coordinator') return <>Decision-1 kept it with the <strong>Coordinator</strong></>
+  return <>Decision-1 routed to <strong>{agentInfo(row.choice).label}</strong></>
+}
+
+const ROUTE_WORD: Record<Outcome, string> = {
+  approved: 'routed', abstained: 'abstained', refused: 'refused', flagged: 'flagged', not_observed: 'verdict not observed',
+}
+
+const pts = (n: number) => Math.round(n * 100)
+
+function routeMeta(row: RouteRow): string {
+  const bar = row.threshold === undefined
+    ? ''
+    : `server bar ${prob(row.threshold)}${row.marginThreshold === undefined ? '' : ` and ${pts(row.marginThreshold)} pts`}`
+  return [row.margin === undefined ? '' : `margin ${pts(row.margin)} pts`, ROUTE_WORD[row.outcome], bar]
+    .filter(Boolean).join(' · ')
+}
+
+const SCREEN_TONE: Record<Outcome, string> = {
+  approved: 'd1', refused: 'block', flagged: 'pend', abstained: 'neutral', not_observed: 'neutral',
+}
+
+const SCREEN_WORD: Record<Outcome, string> = {
+  approved: 'allowed', refused: 'held by the server', flagged: 'flagged — observed, not enforced',
+  abstained: 'abstained', not_observed: 'verdict not observed',
+}
+
+function screenMeta(row: ScreenRow): string {
+  return [
+    row.p === undefined ? '' : `${prob(row.p)} safe`,
+    SCREEN_WORD[row.outcome],
+    row.threshold === undefined ? '' : `threshold ${prob(row.threshold)}`,
+  ].filter(Boolean).join(' · ')
+}
+
+function qualityTone(grades: Grade[]): string {
+  if (grades.some((g) => g.outcome === 'refused')) return 'block'
+  if (grades.some((g) => g.outcome === 'flagged')) return 'pend'
+  if (!grades.length || grades.some((g) => g.outcome === 'not_observed')) return 'neutral'
+  return 'd1'
+}
+
+function gradeText(g: Grade): string {
+  const word = g.outcome === 'not_observed'
+    ? 'not observed'
+    : g.outcome === 'approved'
+      ? (g.type === 'safety' ? 'allowed' : 'met')
+      : g.outcome === 'flagged'
+        ? (g.type === 'safety' ? 'observed' : 'below')
+        : g.outcome === 'refused' ? 'blocked' : g.outcome
+  const value = g.type === 'safety'
+    ? `${prob(g.value)} safe`
+    : `${humanise(g.id)} ${g.value === undefined ? '—' : g.value.toFixed(1)}/${g.max ?? 4}`
+  return `${value} (${word})`
+}
+
+/** The Decision-1 call each unanswered model event stands for. */
+const CALL_NAME: Record<string, string> = {
+  decision_routing: 'routing',
+  decision_action_check: 'action check',
+  decision_tool_screening: 'screening',
+  decision_response_quality: 'reply assessment',
 }
 
 function memoryStatus(op: string, status?: string): string {
@@ -634,25 +704,34 @@ function Ranking({ scores, titles }: { scores: Score[]; titles: Map<string, stri
   )
 }
 
-function Check({ step, p, refused }: { step: string; p: number; refused: string | null }) {
-  const state = refused ? 'is-refused' : p >= CHECK_BAR ? 'is-pass' : 'is-low'
+/**
+ * One action check, by the verdict on its own event. The tick is the server's threshold when
+ * the event carries one, and otherwise a labelled reading aid that decides nothing.
+ */
+function Check({ row }: { row: CheckRow }) {
+  const { step, p, threshold, outcome, detail } = row
+  const state = outcome === 'approved' ? 'is-pass' : outcome === 'refused' ? 'is-refused' : 'is-unknown'
+  const mark = threshold ?? CHECK_BAR
   return (
     <div className={`d1-box check ${state}`}>
       <p className="d1-title">
         <Icon name="decision" size={14} />
         <span>Action check: <strong>{step}</strong></span>
-        <span className="check-val num">{prob(p)} approve</span>
+        {p !== undefined && <span className="check-val num">{prob(p)} approve</span>}
       </p>
-      <div className="check-track" aria-hidden="true">
-        <span className="check-fill" style={{ width: `${Math.max(p * 100, 1.5)}%` }} />
-        <span className="check-tick" style={{ left: `${CHECK_BAR * 100}%` }} />
-      </div>
+      {p !== undefined && (
+        <div className="check-track" aria-hidden="true">
+          <span className="check-fill" style={{ width: `${Math.max(p * 100, 1.5)}%` }} />
+          <span className={`check-tick${threshold === undefined ? ' is-aid' : ''}`} style={{ left: `${mark * 100}%` }} />
+        </div>
+      )}
       <p className="check-note">
-        {refused
-          ? <><Icon name="ban" size={13} /> Stopped — {refused}</>
-          : p >= CHECK_BAR
-            ? `Clears the ${prob(CHECK_BAR)} mark`
-            : `Below the ${prob(CHECK_BAR)} mark`}
+        {outcome === 'approved'
+          ? <>Approved by the server{threshold === undefined ? '' : ` · threshold ${prob(threshold)}`}</>
+          : outcome === 'refused'
+            ? <><Icon name="ban" size={13} /> Refused by the server{threshold === undefined ? '' : ` · threshold ${prob(threshold)}`}{detail ? ` — ${detail}` : ''}</>
+            : 'Not observed — no verdict arrived'}
+        {threshold === undefined && p !== undefined && ` · the ${prob(CHECK_BAR)} mark is a reading aid`}
       </p>
     </div>
   )

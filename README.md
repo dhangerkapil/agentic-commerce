@@ -198,13 +198,27 @@ see did. Both web UIs now show:
 
 - a live agent console with Decision-1's routing, ranking and action-check numbers;
 - a consent mandate card stating what an approval is bound to, with its expiry;
-- a receipt listing the checks the server enforced, with a download of the evidence;
+- a receipt and a download of the evidence;
 - a "Try to trick the agent" scenario.
 
-Stopped turns read as a safety stop, not a crash. Replies are shorter, and a question
-that spans two specialists is answered by both. Icon-first diagrams are in
-[architectures/drawio/showcase](architectures/drawio/showcase/); details are in the
+Replies are shorter, and a question that spans two specialists is answered by both.
+Icon-first diagrams are in [architectures/drawio/showcase](architectures/drawio/showcase/)
+(with their [provenance](architectures/drawio/showcase/PROVENANCE.md)); details are in the
 [showcase record](docs/12-decision1-rollout-and-evaluation.md#customer-showcase-round-2026-10-21).
+
+**Acceptance corrections (2026-10-22).** A review found that the receipt presented a static
+policy list as evidence for each order, that a failed turn could deny an order already
+written, and that the console counted missing verdicts as passed checks. Fixed:
+
+- Orders and bookings now carry a consent record the server writes in the same insert.
+- Failed turns report what the store holds, or "unknown".
+- The console counts only explicit server verdicts, and a reload restores a pending approval
+  with its server expiry.
+
+The [corrections record](docs/12-decision1-rollout-and-evaluation.md#phase-1-acceptance-corrections-2026-10-22)
+lists each finding, change and test. The presenter path is the
+[demo runbook](docs/DEMO-RUNBOOK.md). Everything is simulated: no payment, card, payment-network or
+processor operation exists in this PoC.
 The rest of this section describes the first estate.
 
 Both solutions implement the supplied Decision-model reference pattern: a real
@@ -271,6 +285,8 @@ carries the command that produces it, and
 
 ## Reading order
 
+- **Presenter demonstrating the deployed UIs:** [`docs/DEMO-RUNBOOK.md`](docs/DEMO-RUNBOOK.md),
+  the click-by-click path for both apps with expected results and safe recovery.
 - **Stakeholder, ten minutes:** the executive overview above, then
   [`architectures/00-executive-overview.md`](architectures/00-executive-overview.md).
 - **Engineer who wants to run it:** the quick start above, then one solution README

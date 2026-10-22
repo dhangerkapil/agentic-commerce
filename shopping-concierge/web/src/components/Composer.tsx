@@ -13,11 +13,13 @@ interface Props {
    * the half that says so, rather than swallowing the message and looking broken.
    */
   locked: boolean
+  /** The saved session is still being read back, so nothing may be sent yet. */
+  restoring: boolean
   onSend: (text: string) => void
   onStop: () => void
 }
 
-export function Composer({ busy, awaitingConfirmation, locked, onSend, onStop }: Props) {
+export function Composer({ busy, awaitingConfirmation, locked, restoring, onSend, onStop }: Props) {
   const [text, setText] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
 
@@ -34,12 +36,12 @@ export function Composer({ busy, awaitingConfirmation, locked, onSend, onStop }:
   // above, and pulling focus down here would steer the shopper to the box that is
   // refusing them.
   useEffect(() => {
-    if (!busy && !locked) box.current?.focus()
-  }, [busy, locked])
+    if (!busy && !locked && !restoring) box.current?.focus()
+  }, [busy, locked, restoring])
 
   function send() {
     const t = text.trim()
-    if (!t || busy || locked) return
+    if (!t || busy || locked || restoring) return
     onSend(t)
     setText('')
   }
@@ -59,16 +61,18 @@ export function Composer({ busy, awaitingConfirmation, locked, onSend, onStop }:
           ref={box}
           value={text}
           rows={1}
-          disabled={busy || locked}
+          disabled={busy || locked || restoring}
           placeholder={
             // `locked` first. It and `awaitingConfirmation` can both be true — the
             // pending confirmation is still in `last` after the reply is lost — and in
             // that case inviting a "yes" is exactly the wrong thing to say.
             locked
               ? 'Paused until we know what happened to your last confirmation…'
-              : awaitingConfirmation
-                ? 'Reply "yes" to place the order, or tell me what to change…'
-                : 'What are you shopping for? Add a budget, a brand or what you need it to do…'
+              : restoring
+                ? 'Restoring your conversation…'
+                : awaitingConfirmation
+                  ? 'Reply "yes" to place the order, or tell me what to change…'
+                  : 'What are you shopping for? Add a budget, a brand or what you need it to do…'
           }
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -96,8 +100,8 @@ export function Composer({ busy, awaitingConfirmation, locked, onSend, onStop }:
             type="button"
             className="btn btn-primary composer-btn"
             onClick={send}
-            disabled={locked || !text.trim()}
-            title={locked ? 'Paused until the outstanding confirmation is settled.' : undefined}
+            disabled={locked || restoring || !text.trim()}
+            title={locked ? 'Paused until the outstanding confirmation is settled.' : restoring ? 'Restoring your conversation…' : undefined}
           >
             <Icon name="send" size={16} /> Send
           </button>

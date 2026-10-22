@@ -704,6 +704,16 @@ def test_explicit_agreement_on_a_later_turn_orders_exactly_once(client):
     assert len(ledger) == 1
     assert ledger[0]["orderReference"] == result["order_reference"]
 
+    # The receipt's evidence is recorded with the order, from what this redemption compared.
+    record = ledger[0]["consentRecord"]
+    assert record["recorded_by"] == "server"
+    assert record["approved_turn_id"] == "turn-yes" and record["issued_turn_id"] not in ("", "turn-yes")
+    assert record["approval_text"] == "yes, place the order"
+    assert record["authorised_total_usd"] == ledger[0]["orderTotalUsd"]
+    assert [check["check"] for check in record["checks"]] == list(policy.CONSENT_CHECK_LABELS)
+    assert all(check["result"] == "passed" for check in record["checks"])
+    assert confirmation_id not in json.dumps(record)
+
 
 @pytest.mark.parametrize("said", [
     "yes", "Yes.", "yep", "ok", "sure", "go ahead", "confirm", "do it",

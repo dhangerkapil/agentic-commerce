@@ -52,6 +52,7 @@ from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import activity, feedback, identity, kpi, offercache, planner, store, telemetry, turns
+from . import outcome as outcomes
 from .activity import PUBLIC_EVENT_FIELDS as PUBLIC_EVENT_FIELDS, public_event as _public_event
 from .agent import (
     CLIENT_SESSION_HEADER,
@@ -68,10 +69,18 @@ logger = logging.getLogger(__name__)
 #: spend more time polling than working.
 STREAM_POLL_S = 0.05
 
-#: Hard ceiling on a streamed turn. The concierge's own timeout is
-#: ``AC_REQUEST_TIMEOUT_S``; this is the backstop for the case where the turn never
-#: returns at all, so the browser gets an error instead of an open socket.
-STREAM_TIMEOUT_S = 180.0
+#: Backstop on a streamed turn, past the concierge's own budget (``AC_REQUEST_TIMEOUT_S``).
+#: The margin is what lets a turn that used its whole budget still stop, reconcile and
+#: send its final frame; a backstop equal to the budget cut that frame off.
+STREAM_GRACE_S = 30.0
+#: Below the 240-second request limit of the Azure Container Apps ingress.
+STREAM_CEILING_S = 225.0
+#: How long a cancelled turn gets to unwind before its outcome is read from the store.
+STREAM_CANCEL_WAIT_S = 5.0
+
+
+def stream_timeout_s() -> float:
+    return min(settings().request_timeout_s + STREAM_GRACE_S, STREAM_CEILING_S)
 
 # --------------------------------------------------------------------------------
 # Request / response models
@@ -613,12 +622,19 @@ def create_app() -> FastAPI:
                     )
                 )
                 seen = 0
-                deadline = time.monotonic() + STREAM_TIMEOUT_S
+                deadline = time.monotonic() + stream_timeout_s()
 
                 while not task.done():
                     if time.monotonic() > deadline:
                         task.cancel()
-                        yield _sse("error", {"error": "timeout", "turn_id": turn_id})
+                        await asyncio.wait({task}, timeout=STREAM_CANCEL_WAIT_S)
+                        # A timeout says nothing about what was committed: read the store.
+                        store.set_current_user(user_id)
+                        outcome, _ = await outcomes.reconcile(
+                            session_id=session_id, user_id=user_id, turn_id=turn_id, interrupted=True,
+                            steps_observable=concierge.mode == "live" and settings().decision_enabled,
+                        )
+                        yield _sse("error", {"error": "timeout", "turn_id": turn_id, "outcome": outcome})
                         return
                     records = telemetry.turn_events(turn_id, owner=user_id)
                     for record in records[seen:]:
@@ -687,11 +703,15 @@ def create_app() -> FastAPI:
             from .tools.cart import _summarise
 
             cart = _summarise(doc)
+        # What a reload needs to redraw a pending approval (with the hold's own expiry) or
+        # a receipt (with the record stored on the order). Read-only.
+        commerce = await outcomes.session_commerce(session_id, user_id)
 
         return {
             "session_id": session_id,
             "cart": cart,
             "products": await offercache.shown(session_id),
+            **commerce,
             "activity": history["events"],
             "activity_notice": history["notice"],
             "activity_retention": history["retention"],

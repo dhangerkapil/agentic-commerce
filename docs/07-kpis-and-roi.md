@@ -105,10 +105,9 @@ accept.
 
 ---
 
-## The ROI statement
+## The ROI hypothesis
 
-Two benefit lines, because agentic commerce pays twice and quoting only one understates
-it in a way that invites a fair objection:
+Two benefit lines, each a hypothesis for a pilot to test, not a demonstrated return:
 
 * **Commission** on transactions actually completed — revenue the funnel produced.
 * **Handling time avoided** on itineraries assembled without a consultant — cost the
@@ -117,12 +116,14 @@ it in a way that invites a fair objection:
 
 Against one cost line: estimated model spend.
 
-**Infrastructure is deliberately not modelled.** The Container App, Cosmos database and
-Search index here are shared and near-free at this volume, and inventing an allocation
-for them would add a number with no evidence behind it to a statement whose whole value
-is that every other number has some.
+**Every other cost is excluded, not assumed small.** Infrastructure, operations,
+integration (including the payment rail and merchant fulfilment, neither of which is
+built) and payment processing are not modelled, because this PoC has no measurement of
+them. So the "benefit less model cost" line and the multiple are **model-only
+economics, not a net ROI**, and the report and the KPI drawer label them that way. A
+pilot that wants an ROI needs a comparable baseline and those costs measured.
 
-The return multiple is suppressed entirely when model spend is zero:
+The multiple on estimated model cost is suppressed entirely when model spend is zero:
 
 > No model spend in this window — the run was offline, so a ratio would divide by zero
 > and a large multiple would be an artefact of the mode.

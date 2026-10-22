@@ -8,7 +8,9 @@
 
 import type {
   Config, ActivityEvent, TurnResult, Itinerary, FeedbackMetric, FeedbackReceipt,
+  Booking, DurableOutcome, PendingConfirmation,
 } from './types'
+import { readOutcome } from './turn'
 
 /** Header the API reads to decide which traveller a request belongs to. */
 const USER_HEADER = 'x-client-user-id'
@@ -194,6 +196,10 @@ export interface SessionState {
   itinerary: Itinerary | null
   activity: ActivityEvent[]
   activity_notice?: string
+  /** A hold still waiting for the traveller, with the server's own expiry. Absent on older builds. */
+  pending_confirmation?: PendingConfirmation | null
+  /** The stored booking for this trip, with the record written onto it. Absent on older builds. */
+  booking?: Booking | null
   simulated: boolean
 }
 
@@ -347,6 +353,8 @@ export interface StreamFailure {
   status: number
   code: string
   phase: FailurePhase
+  /** What the store says the turn committed, sent on a timeout by newer builds. */
+  outcome?: DurableOutcome | null
 }
 
 export interface StreamHandlers {
@@ -483,11 +491,12 @@ export function streamTurn(
               // frame that says 401 / `unauthenticated` is an expired sign-in and gets
               // the gate; collapsing it to 0 / `turn_failed` turned that into an error
               // bar reading as though the planner had broken.
-              const p = payload as { error?: string; status?: number; code?: string }
+              const p = payload as { error?: string; status?: number; code?: string; outcome?: unknown }
               fail({
                 message: p.error ?? 'stream error',
                 status: typeof p.status === 'number' ? p.status : 0,
                 code: p.code || 'stream_error',
+                outcome: readOutcome(p.outcome),
               })
             }
           }

@@ -729,10 +729,9 @@ def _group(events: Sequence[dict[str, Any]], key: str) -> dict[str, list[dict[st
 
 
 def roi(kpis: dict[str, Any], cfg: Any | None = None) -> dict[str, Any]:
-    """A simulated ROI statement, with its assumptions printed beside it.
+    """A simulated ROI hypothesis, with its assumptions printed beside it.
 
-    Two benefit lines, because agentic commerce pays twice and quoting only one
-    understates it in a way that invites a fair objection:
+    Two benefit lines, each a hypothesis for a pilot to test rather than a result:
 
     * **Commission** on trips that were actually completed. Revenue the funnel
       produced.
@@ -741,11 +740,10 @@ def roi(kpis: dict[str, Any], cfg: Any | None = None) -> dict[str, Any]:
       itinerary, including the ones that did not convert, because the consultant
       would have spent the time either way.
 
-    Against one cost line: estimated model spend. Infrastructure is deliberately not
-    modelled — the Container App, Cosmos database and Search index here are shared
-    and near-free at this volume, and inventing an allocation for them would add a
-    number with no evidence behind it to a statement whose whole value is that every
-    other number has some.
+    Against one cost line: estimated model spend. Infrastructure, operations,
+    integration and payment costs are not modelled: this PoC has no measurement of them,
+    so they are excluded rather than assumed small, and the result is model-only
+    economics — not a net ROI.
     """
     cfg = cfg or settings()
     take_rate = float(cfg.kpi_take_rate_pct) / 100.0
@@ -762,9 +760,11 @@ def roi(kpis: dict[str, Any], cfg: Any | None = None) -> dict[str, Any]:
     return {
         "simulated": True,
         "note": (
-            "Illustrative. Booked value comes from a generated catalogue and the "
-            "assumptions below are configuration, not measurements. The arithmetic "
-            "is reproducible; the inputs are a position, and AC_KPI_* changes them."
+            "Illustrative hypothesis, not a result. Booked value comes from a generated "
+            "catalogue and the assumptions below are configuration, not measurements. "
+            "Only estimated model spend is deducted: infrastructure, operations, "
+            "integration and payment costs are excluded, so this is not a net ROI. The "
+            "arithmetic is reproducible; the inputs are a position, and AC_KPI_* changes them."
         ),
         "assumptions": {
             "take_rate_pct": cfg.kpi_take_rate_pct,
@@ -772,7 +772,7 @@ def roi(kpis: dict[str, Any], cfg: Any | None = None) -> dict[str, Any]:
             "human_hourly_usd": hourly,
             "cost_per_1k_input_usd": cfg.cost_per_1k_input,
             "cost_per_1k_output_usd": cfg.cost_per_1k_output,
-            "infrastructure_cost": "not modelled — shared and near-zero at this volume",
+            "infrastructure_cost": "not modelled — no measurement in this PoC; excluded, not zero",
         },
         "completed_itineraries": itineraries,
         "bookings": kpis["bookings"],
@@ -1323,8 +1323,8 @@ def render_markdown(data: dict[str, Any]) -> str:
         f"| Handling cost avoided | {_money(ledger['handling_cost_avoided_usd'])} |",
         f"| **Total benefit** | **{_money(ledger['total_benefit_usd'])}** |",
         f"| Estimated agent cost | {_rate(ledger['agent_cost_usd'])} |",
-        f"| **Net** | **{_money(ledger['net_benefit_usd'])}** |",
-        f"| Return multiple | {multiple} |",
+        f"| **Benefit less estimated model cost** | **{_money(ledger['net_benefit_usd'])}** |",
+        f"| Multiple on estimated model cost | {multiple} |",
         "",
     ]
     if ledger["return_multiple_note"]:

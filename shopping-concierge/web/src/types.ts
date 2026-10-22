@@ -220,9 +220,36 @@ export interface Metrics {
 
 export interface PendingConfirmation {
   awaiting_user_confirmation: boolean
-  order_total_usd: number
-  item_count: number
-  line_count: number
+  order_total_usd: number | null
+  item_count: number | null
+  line_count: number | null
+  /** The server's hold, as ISO times. Absent on older builds. */
+  issued_at?: string | null
+  expires_at?: string | null
+  /** The server's clock when it built this payload, so the countdown never reads this browser's. */
+  server_now?: string | null
+}
+
+/** One check a redemption ran, as the server recorded it on the order. */
+export interface ConsentCheck {
+  check: string
+  label: string
+  /** `not_bound`: the hold did not bind that value, so there was nothing to compare. */
+  result: 'passed' | 'not_bound' | string
+}
+
+/** What the server wrote onto an order when the shopper's approval redeemed its hold. */
+export interface ConsentRecord {
+  recorded_by: 'server' | string
+  confirmation_digest: string
+  issued_turn_id: string
+  issued_at: string | null
+  expires_at: string | null
+  approved_turn_id: string
+  approved_at: string | null
+  approval_text: string
+  authorised_total_usd: number | null
+  checks: ConsentCheck[]
 }
 
 export interface Order {
@@ -230,6 +257,26 @@ export interface Order {
   order_reference?: string
   order_total_usd?: number
   line_count?: number
+  placed_at?: string | number | null
+  /** Read back from the stored order after a later step in the turn stopped. */
+  reconciled?: boolean
+  /** Null or absent for an order placed by an earlier build. */
+  consent_record?: ConsentRecord | null
+}
+
+/** Set only when Decision-1 deliberately stopped the turn. */
+export interface TurnStop {
+  cause: string
+}
+
+/** What the store says a failed or stopped turn committed. */
+export interface DurableOutcome {
+  state: 'committed' | 'not_committed' | 'unknown'
+  attempted: boolean
+  reference: string | null
+  total_usd: number | null
+  checked_at: string
+  note: string
 }
 
 export interface TurnResult {
@@ -264,12 +311,18 @@ export interface TurnResult {
   metrics: Metrics | null
   guardrails: Guardrail[]
   error: string
+  /** Absent on older builds. */
+  stop?: TurnStop | null
+  /** Present when the turn ended in an error or a stop; absent on older builds. */
+  outcome?: DurableOutcome | null
   simulated: boolean
   /**
    * Set by the browser, never by the server: this result was reconstructed from a saved
    * session rather than returned by a turn. Read by the UI to say so out loud.
    */
   restored?: true
+  /** Set by the browser: when this payload reached the page, which a hold's countdown starts from. */
+  received_at?: number
 }
 
 /**
@@ -344,6 +397,14 @@ export interface ActivityEvent {
   margin?: number
   noul?: number
   usage_measured?: boolean
+  /** The server's own verdict on a Decision-1 answer, and the threshold it applied. */
+  verdict?: string
+  threshold?: number
+  margin_threshold?: number
+  /** The tool an action check was asked about. */
+  step?: string
+  /** Why a later guardrail fired, when the server correlated it to a halt. */
+  cause?: string
 
   /** Added by `_public_event`: redacted arguments, and guardrail text for a person. */
   arguments?: Record<string, unknown>

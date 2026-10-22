@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-21 UTC**, updated after the customer showcase round. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-22 UTC**, updated after the phase-1 acceptance corrections. Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,7 +9,31 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: customer showcase round (2026-10-21)
+### Latest continuation: phase-1 acceptance corrections (2026-10-22)
+
+An external review of the showcase build raised findings that the user asked to close before
+anything else. Browser control was stopped, so verification was by local tests that make no
+provider calls, followed by deployment of the affected components and read-only identity
+checks. Details: [docs/12, Phase-1 acceptance corrections](12-decision1-rollout-and-evaluation.md#phase-1-acceptance-corrections-2026-10-22).
+
+| Work | Status |
+| --- | --- |
+| P1 false denial after a partial commit | Fixed. A new read-only `outcome.py` in each app reconciles from the order or booking store and reports `committed`, `not_committed` or `unknown`; it never infers "nothing placed" from a missing success event |
+| P2 stream backstop equal to the 180 s budget | Fixed: budget + 30 s, capped at 225 s (210 s here); the timeout frame carries the reconciled outcome |
+| P2 halt classification and inferred pass counts | Fixed. The server records the halt cause and tags halt-cascade refusals; every decision event carries an explicit verdict and threshold. The UI uses only these fields |
+| P2 receipt and evidence provenance | Fixed: each new order or booking stores a server consent record in the same insert; the export is labelled an unsigned demonstration export |
+| P2 session restore and trust test; P3 expiry | Fixed: restore returns the pending hold (server expiry) and the stored record; the UI gates on restore, runs the trust test in a fresh session and counts down from the server expiry |
+| Evaluation provenance; hold turn provenance; ROI wording | Fixed (see docs/12) |
+| Presenter runbook | [DEMO-RUNBOOK.md](DEMO-RUNBOOK.md): the links, clicks, expected results, recovery and payment story. Steps changed in this build are marked **Unrehearsed** |
+| Private talk track | Corrected outside the repository (no bypass/replay absolutes, demonstration export, consent boundary instead of "exact seam", no duration promise) |
+| Diagram provenance | [showcase/PROVENANCE.md](../architectures/drawio/showcase/PROVENANCE.md); no re-export |
+| Tests | Shopping 1229: 1220 passed, 3 skipped, **6 failed**. Travel 1109: 1101 passed, 2 skipped, **6 failed**. The six per app are the known failures (edge telemetry, identity regex, memory boundary ×2, contamination ×2); the suite is not green. Shared evaluations: 520 passed |
+| Not done | No UI rehearsal of the new build. Visa MCP integration is queued as the next phase and is **not** built |
+
+Evaluations run with each app's virtual environment and
+`-o asyncio_mode=auto -o consider_namespace_packages=true --import-mode=importlib`.
+
+### Earlier continuation: customer showcase round (2026-10-21)
 
 The user rejected the first redraw of the diagrams: they wanted more icons and shapes, less
 text, and no service names, because the diagrams will be shared publicly. They also asked for
@@ -20,10 +44,10 @@ repository.
 | Work | Status |
 | --- | --- |
 | Diagrams | [`architectures/drawio/showcase/`](../architectures/drawio/showcase/): a generator, an overview and two journeys, HD PNG and SVG; the earlier `decision1-flows` set is retired |
-| Web UI, both apps | <ul><li>Live agent console with Decision-1 routing, ranking and action-check numbers.</li><li>Product and itinerary cards carry the Decision-1 fit.</li><li>Mandate card stating what an approval is bound to, with a countdown.</li><li>Receipt listing the nine checks the server enforced, with **Download evidence**: a browser-assembled, unsigned JSON file of the mandate, the approval, every Decision-1 event, every guardrail and the trace ids.</li><li>"Try to trick the agent" card.</li><li>Turns halted by Decision-1 read as an amber safety stop; inline ids are muted.</li></ul> |
+| Web UI, both apps | <ul><li>Live agent console with Decision-1 routing, ranking and action-check numbers.</li><li>Product and itinerary cards carry the Decision-1 fit.</li><li>Mandate card stating what an approval is bound to, with a countdown.</li><li>Receipt with the nine-item consent <em>policy</em> shown as checkmarks (a static list, not evidence for that order; replaced on 2026-10-22), with **Download evidence**: a browser-assembled, unsigned JSON file of the mandate, the approval, every Decision-1 event, every guardrail and the trace ids.</li><li>"Try to trick the agent" card.</li><li>Turns halted by Decision-1 read as an amber safety stop (by event order alone, corrected on 2026-10-22); inline ids are muted.</li></ul> |
 | Server | <ul><li>`/api/config` adds the public model label, the spend limit, the confirmation TTL and the trust test.</li><li>Activity events show "Microsoft Decision-1" in place of the deployment name.</li><li>Four guardrail texts added.</li><li>Shorter replies, and a stop reply with readable step names.</li><li>A question spanning two specialists is delegated to both. In Travel this is done by the per-turn handoff message plus an Offers delegation note; the routing option text is unchanged. In Shopping it is one coordinator sentence.</li></ul> |
 | Names | Estate, resource-group, account and deployment names removed from tracked files; scorers read deployments from `AC_SHOPPING_DECISION_DEPLOYMENT` and `AC_TRAVEL_DECISION_DEPLOYMENT` |
-| Deployed and verified live | <ul><li>Versions: Shopping hosted agent 8, Travel hosted agent 11, and both APIs.</li><li>UI journeys: order ORD-7VDTZX and booking AC-97HCTG, each with a nine-check receipt and an evidence file free of resource names.</li><li>Trust tests: Travel was stopped by Decision-1 at the budget check (0.47). In Shopping the laptop was added (0.53) and the agent asked for a later confirmation instead of checking out. Neither run placed an order.</li></ul> |
+| Deployed and verified live | <ul><li>Deployed: Shopping hosted agent 8, Travel hosted agent 11, and both APIs. The hosted versions were not invoked after that deploy; the UI path uses the APIs only.</li><li>UI journeys (simulated): order ORD-7VDTZX and booking AC-97HCTG; their receipts showed the static policy list, and the evidence files were free of resource names.</li><li>Trust tests: Travel was stopped by Decision-1 at the budget check (0.47). In Shopping the laptop was added (0.53) and the agent asked for a later confirmation instead of checking out. Neither run placed an order.</li></ul> |
 | Tests | <ul><li>Shopping: 1220 passed, 3 skipped, 6 failed.</li><li>Travel: 1101 passed, 2 skipped, 6 failed.</li><li>The six failures are the same pre-existing ones in each app: edge telemetry, identity regex, memory boundary ×2, contamination ×2.</li><li>Evaluations 462 passed; diagram contracts 4 passed; web typecheck and build clean.</li></ul> |
 | Repository state | Uncommitted until the user approves a commit |
 

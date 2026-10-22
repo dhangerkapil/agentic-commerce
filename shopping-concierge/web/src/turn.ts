@@ -6,19 +6,23 @@
  * before its explanation — an action check, streamed before the tool it approved — be
  * redrawn correctly once the explanation lands.
  *
+ * What a Decision-1 check decided is read from the verdict the server recorded on its own
+ * event, never from a probability against a mark or from what happened next; a check with
+ * no verdict is not observed. A guardrail is read as part of a Decision-1 halt only when
+ * the event itself says so.
+ *
  * Built against captured streams rather than from memory of the server. In particular a
  * Decision-1 event's `model` field is never read: it is a label for the browser now, but
  * older builds put a deployment name there.
  */
 
-import type { ActivityEvent } from './types'
+import type { ActivityEvent, DurableOutcome, TurnStop } from './types'
 import type { IconName } from './components/Icon'
 import { humanise } from './format'
 
 /**
- * The reference mark drawn on action-check bars. It is a reading aid only: the server
- * applies its own configured threshold, and its refusal — not this number — is what turns
- * a row red.
+ * The reference mark drawn on a Decision-1 bar whose event carries no threshold of its own.
+ * A labelled reading aid only: what a check decided is its verdict.
  */
 export const CHECK_BAR = 0.5
 
@@ -45,6 +49,7 @@ export function agentInfo(name: string): AgentInfo {
 
 const isDecision = (e: ActivityEvent) => e.kind === 'business' && e.name === 'decision_made'
 const isGuard = (e: ActivityEvent, name: string) => e.kind === 'guardrail' && e.name === name
+const guardAt = (events: ActivityEvent[], k: number, name: string) => k < events.length && isGuard(events[k], name)
 
 // ---- grouping -------------------------------------------------------------------
 
@@ -129,6 +134,132 @@ export function fitScores(events: ActivityEvent[]): Record<string, Fit> {
   return out
 }
 
+// ---- verdicts ---------------------------------------------------------------------------
+
+/** What one Decision-1 check came to, by the verdict the server recorded on it. */
+export type Outcome = 'approved' | 'refused' | 'abstained' | 'flagged' | 'not_observed'
+export type Outcomes = Record<Outcome, number>
+
+const VERDICTS = new Map<string, Outcome>([
+  ['approved', 'approved'], ['routed', 'approved'], ['allowed', 'approved'], ['met', 'approved'],
+  ['refused', 'refused'], ['blocked', 'refused'],
+  ['abstained', 'abstained'],
+  ['observed', 'flagged'], ['below', 'flagged'],
+])
+
+/** No verdict, or one this page does not know, is not observed — never approved by default. */
+export function outcomeOf(e: ActivityEvent): Outcome {
+  return (typeof e.verdict === 'string' && VERDICTS.get(e.verdict)) || 'not_observed'
+}
+
+export function noOutcomes(): Outcomes {
+  return { approved: 0, refused: 0, abstained: 0, flagged: 0, not_observed: 0 }
+}
+
+const OUTCOME_WORDS: Array<[Outcome, string]> = [
+  ['approved', 'approved'], ['refused', 'refused'], ['abstained', 'abstained'],
+  ['flagged', 'flagged'], ['not_observed', 'not observed'],
+]
+
+/** "5 approved · 1 refused · 1 not observed", leaving out every empty bucket but approved. */
+export function outcomeLine(o: Outcomes): string {
+  return OUTCOME_WORDS
+    .filter(([k]) => k === 'approved' || o[k] > 0)
+    .map(([k, word]) => `${o[k]} ${word}`)
+    .join(' · ')
+}
+
+/** Decision-1 answers the server gives a verdict on. Ranking is fit scores, not a check. */
+const CHECKED = new Set(['routing', 'action_check', 'input_screening', 'tool_screening', 'response_quality'])
+
+export function isCheckDecision(e: ActivityEvent): boolean {
+  return isDecision(e) && CHECKED.has(e.decision_purpose ?? '')
+}
+
+/** Each Decision-1 call, by the name of its model event, and the decision that answers it. */
+const ANSWERED_BY = new Map<string, (e: ActivityEvent) => boolean>([
+  ['decision_routing', (e) => e.decision_purpose === 'routing'],
+  ['decision_action_check', (e) => e.decision_purpose === 'action_check'],
+  ['decision_tool_screening', (e) => e.decision_purpose === 'tool_screening'],
+  ['decision_response_quality', (e) => e.decision_purpose === 'response_quality' && e.decision_type === 'noul'],
+])
+
+/**
+ * Decision-1 calls whose decision never arrived, as on a stream cut between the two. A
+ * decision that lands before its call's event answers that call when it comes.
+ */
+function unanswered(events: ActivityEvent[]): Set<number> {
+  const open = new Map<string, number[]>()
+  const early = new Map<string, number>()
+  events.forEach((e, i) => {
+    if (e.kind === 'model' && ANSWERED_BY.has(e.name)) {
+      const credit = early.get(e.name) ?? 0
+      if (credit > 0) early.set(e.name, credit - 1)
+      else open.set(e.name, [...(open.get(e.name) ?? []), i])
+      return
+    }
+    if (!isDecision(e)) return
+    for (const [call, answers] of ANSWERED_BY) {
+      if (!answers(e)) continue
+      const waiting = open.get(call) ?? []
+      if (waiting.length) open.set(call, waiting.slice(1))
+      else early.set(call, (early.get(call) ?? 0) + 1)
+    }
+  })
+  return new Set([...open.values()].flat())
+}
+
+/** Decision-1 failed to answer a check: unavailable, unless the call was a ranking. */
+function failedCheck(events: ActivityEvent[], at: number): boolean {
+  if (!isGuard(events[at], 'decision_unavailable')) return false
+  for (let k = at - 1; k >= 0; k--) {
+    const x = events[k]
+    if (x.kind === 'stage' && x.name === 'tool_selection') return x.capability !== 'ranking'
+    if (x.kind === 'tool' || isDecision(x)) break
+  }
+  return true
+}
+
+// ---- how a turn ended -------------------------------------------------------------------
+
+/** The one halt cause that is Decision-1 working as intended. */
+const SAFE_STOP = 'decision_refused'
+
+/** A step turned away only because Decision-1 had already halted the turn, as the event says. */
+export function isHaltFold(e: ActivityEvent): boolean {
+  return isGuard(e, 'orchestration_refused') && e.code === 'turn_halted' && e.cause === SAFE_STOP
+}
+
+/** The turn ending because Decision-1 halted it, as the server correlated it. */
+export function isSafeStop(e: ActivityEvent): boolean {
+  return isGuard(e, 'turn_exception') && e.cause === SAFE_STOP
+}
+
+/** Whether a finished turn's own result says Decision-1 stopped it. */
+export function stoppedByDecision(result: { stop?: TurnStop | null } | null | undefined): boolean {
+  return result?.stop?.cause === SAFE_STOP
+}
+
+const OUTCOME_STATES = new Set(['committed', 'not_committed', 'unknown'])
+
+/**
+ * The store's account of a failed or stopped turn, when one arrived. A state this page
+ * does not recognise reads as unknown, the one reading that cannot invite a second order.
+ */
+export function readOutcome(raw: unknown): DurableOutcome | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const o = raw as Record<string, unknown>
+  const state = typeof o.state === 'string' && OUTCOME_STATES.has(o.state) ? o.state : 'unknown'
+  return {
+    state: state as DurableOutcome['state'],
+    attempted: o.attempted === true,
+    reference: typeof o.reference === 'string' ? o.reference : null,
+    total_usd: typeof o.total_usd === 'number' ? o.total_usd : null,
+    checked_at: typeof o.checked_at === 'string' ? o.checked_at : '',
+    note: typeof o.note === 'string' ? o.note : '',
+  }
+}
+
 // ---- what is happening now --------------------------------------------------------
 
 const NOW_CAPABILITY: Record<string, string> = {
@@ -170,15 +301,21 @@ export function nowLabel(events: ActivityEvent[]): string {
     if (e.kind === 'memory') return e.name === 'lookup' ? 'Planning the turn' : 'Saving to memory'
     if (e.kind === 'guardrail') {
       if (e.name === 'confirmation_required') return 'Preparing your approval'
-      const after = AFTER_REFUSAL[e.name]
-      if (after && events.slice(0, i).some((x) => isGuard(x, 'decision_refused'))) return after.title
-      return GUARD_TITLE[e.name] ?? humanise(e.name)
+      return relabel(e)?.title ?? GUARD_TITLE[e.name] ?? humanise(e.name)
     }
     if (e.name === 'agent_delegated' && e.specialist) return `${agentInfo(e.specialist).label} agent is working`
     if (e.name === 'decision_made') {
-      if (e.decision_purpose === 'routing' && e.choice) return `Decision-1 routed to ${agentInfo(e.choice).label}`
+      if (e.decision_purpose === 'routing') {
+        if (e.verdict === 'abstained') return 'Decision-1 unsure — the coordinator is choosing'
+        if (e.verdict === 'routed' && e.choice) return `Decision-1 routed to ${agentInfo(e.choice).label}`
+        return 'Decision-1 scored the routes'
+      }
       if (e.decision_purpose === 'ranking') return 'Decision-1 ranked the candidates'
-      if (e.decision_purpose === 'action_check') return 'Decision-1 checked the next step'
+      if (e.decision_purpose === 'action_check') {
+        if (e.verdict === 'approved') return 'Decision-1 approved the next step'
+        if (e.verdict === 'refused') return 'Decision-1 refused the next step'
+        return 'Decision-1 checked the next step'
+      }
       continue
     }
     if (e.name === 'turn_started') return 'Reading your request'
@@ -202,7 +339,7 @@ export const GUARD_TITLE: Record<string, string> = {
   decision_abstained: 'Decision-1 unsure — coordinator chose',
   decision_content_screened: 'Decision-1 screened the content',
   decision_response_assessed: 'Decision-1 assessed the reply',
-  decision_reconciliation_required: 'Earlier change kept — nothing retried or rolled back',
+  decision_reconciliation_required: 'An earlier step may have changed your cart — check it before continuing',
   checkout_refused: 'Checkout refused',
   checkout_no_longer_eligible: 'Order could not go through as quoted',
   orchestration_refused: 'Boundary held',
@@ -246,15 +383,26 @@ const PASS = new Set([
 /** Facts about the turn that are neither a warning nor a success. */
 const NEUTRAL = new Set(['decision_reconciliation_required'])
 
+interface Relabel {
+  title: string
+  tone: Tone
+  glyph: IconName
+}
+
+const HALTED: Relabel = { title: 'Halted — no further steps ran', tone: 'neutral', glyph: 'stop' }
+const STOPPED_SAFELY: Relabel = { title: 'Stopped safely — nothing further ran', tone: 'pend', glyph: 'shield' }
+
 /**
- * How the rest of a turn reads once Decision-1 has refused a step in it. The refusal halts
- * the turn on purpose: every later step is turned away at the specialist boundary and the
- * turn ends as a contained exception. That is the control working, so it reads as a halt
- * rather than as a crash; the raw events in *Details* keep the server's own words.
+ * How a guardrail reads when the server tied it to a Decision-1 halt. The refusal stops the
+ * turn on purpose: later steps are turned away and the turn ends as a contained exception,
+ * which is the control working rather than a crash. Only events that carry that cause are
+ * relabelled; any other refusal or failure keeps its own title and detail, whatever came
+ * before it. The raw events in *Details* keep the server's own words.
  */
-const AFTER_REFUSAL: Record<string, { title: string; tone: Tone; glyph: IconName }> = {
-  orchestration_refused: { title: 'Halted — no further steps ran', tone: 'neutral', glyph: 'stop' },
-  turn_exception: { title: 'Stopped safely — nothing further ran', tone: 'pend', glyph: 'shield' },
+function relabel(e: ActivityEvent): Relabel | undefined {
+  if (isHaltFold(e)) return HALTED
+  if (isSafeStop(e)) return STOPPED_SAFELY
+  return undefined
 }
 
 function guardTone(e: ActivityEvent): Tone {
@@ -319,21 +467,67 @@ export interface GuardRow {
   count?: number
 }
 
+/** An action check, read from its own event. */
+export interface CheckRow {
+  kind: 'check'
+  key: string
+  step: string
+  /** Decision-1's probability that the step is appropriate, when the event carried one. */
+  p?: number
+  /** The server's threshold. Absent on older builds, when the bar shows a reading aid instead. */
+  threshold?: number
+  outcome: Outcome
+  /** The refusal's own words, when the server's refusal directly followed the check. */
+  detail: string
+}
+
+export interface RouteRow {
+  kind: 'route'
+  key: string
+  choice: string
+  options: Bar[]
+  margin?: number
+  threshold?: number
+  marginThreshold?: number
+  outcome: Outcome
+}
+
+export interface ScreenRow {
+  kind: 'screen'
+  key: string
+  subject: string
+  p?: number
+  threshold?: number
+  outcome: Outcome
+}
+
+/** One answer in a reply assessment: the safety probability, or a score out of `max`. */
+export interface Grade {
+  id: string
+  type: 'safety' | 'score'
+  value?: number
+  max?: number
+  threshold?: number
+  outcome: Outcome
+}
+
 export type Row =
   | AgentRow
   | GuardRow
-  | { kind: 'route'; key: string; choice: string; options: Bar[]; margin?: number; abstained: boolean }
-  | { kind: 'screen'; key: string; subject: string; p: number; held: boolean }
-  | { kind: 'quality'; key: string; scores: Score[]; safe?: number; held: boolean }
+  | CheckRow
+  | RouteRow
+  | ScreenRow
+  | { kind: 'quality'; key: string; grades: Grade[] }
   | { kind: 'tools'; key: string; tools: ToolChip[] }
   | { kind: 'rank'; key: string; scores: Score[] }
-  | { kind: 'check'; key: string; step: string; p: number; refused: string | null }
+  /** A Decision-1 call whose decision never arrived, named by its model event. */
+  | { kind: 'unanswered'; key: string; call: string }
   | { kind: 'mandate'; key: string; detail: string; total?: number; items?: number }
   | { kind: 'order'; key: string; reference?: string; total?: number }
   | { kind: 'memory'; key: string; op: string; status?: string; ms?: number }
   | { kind: 'feedback'; key: string; label?: string; score?: number; scale?: string }
 
-/** What an action check was asked about, when the tool itself has not been named yet. */
+/** What an action check was asked about, when the event does not name the step. */
 const STEP: Record<string, string> = {
   cart: 'a cart change',
   transaction: 'a checkout step',
@@ -343,35 +537,28 @@ const STEP: Record<string, string> = {
   memory: 'a memory change',
 }
 
-/**
- * The step an action check was about, and the refusal that answered it if there was one.
- *
- * The check is streamed *before* the tool it approves, so the tool's name comes from
- * looking ahead; until that event lands, the capability chosen just before the check
- * describes it instead.
- */
-function checkedStep(events: ActivityEvent[], at: number): { step: string; refusedAt: number } {
-  let capability = ''
+/** The capability chosen just before a check, which describes it when its event names no step. */
+function chosenStep(events: ActivityEvent[], at: number): string {
   for (let k = at - 1; k >= 0; k--) {
     const x = events[k]
-    if (x.kind === 'stage' && x.name === 'tool_selection') {
-      capability = x.capability ?? ''
-      break
-    }
+    if (x.kind === 'stage' && x.name === 'tool_selection') return STEP[x.capability ?? ''] ?? 'the next step'
     if (x.kind === 'tool' || isDecision(x)) break
   }
-  const fallback = STEP[capability] ?? 'the next step'
-  for (let k = at + 1; k < events.length; k++) {
-    const x = events[k]
-    if (isGuard(x, 'decision_refused')) return { step: fallback, refusedAt: k }
-    if (x.kind === 'tool') return { step: humanise(x.name), refusedAt: -1 }
-    if (isDecision(x) || x.name === 'agent_delegated') break
-  }
-  return { step: fallback, refusedAt: -1 }
+  return 'the next step'
 }
 
 function nextIndex(events: ActivityEvent[], from: number, test: (e: ActivityEvent) => boolean): number {
   for (let k = from + 1; k < events.length; k++) if (test(events[k])) return k
+  return -1
+}
+
+/** The first event after `from` that passes `test`, before the turn moves to a tool or a handoff. */
+function within(events: ActivityEvent[], from: number, test: (e: ActivityEvent) => boolean): number {
+  for (let k = from + 1; k < events.length; k++) {
+    const x = events[k]
+    if (test(x)) return k
+    if (x.kind === 'tool' || x.name === 'agent_delegated') break
+  }
   return -1
 }
 
@@ -456,13 +643,20 @@ class Timeline {
 export function buildTimeline(events: ActivityEvent[], multiAgent: boolean): Row[] {
   const t = new Timeline()
   const used = new Set<number>()
+  const missing = unanswered(events)
   const solo = multiAgent ? 'coordinator' : 'concierge'
-  const refusal = events.findIndex((x) => isGuard(x, 'decision_refused'))
   let halt: GuardRow | null = null
 
   for (let i = 0; i < events.length; i++) {
     if (used.has(i)) continue
     const e = events[i]
+
+    if (missing.has(i)) {
+      const row: Row = { kind: 'unanswered', key: `u${i}`, call: e.name }
+      if (e.name === 'decision_action_check' || e.name === 'decision_tool_screening') t.place(row)
+      else t.top(row)
+      continue
+    }
 
     if (isDecision(e)) {
       const purpose = e.decision_purpose ?? ''
@@ -471,11 +665,15 @@ export function buildTimeline(events: ActivityEvent[], multiAgent: boolean): Row
           .map(([name, p]) => ({ name, p }))
           .sort((a, b) => b.p - a.p)
           .slice(0, 3)
-        const abstain = nextIndex(events, -1, (x) => isGuard(x, 'decision_abstained'))
-        if (abstain >= 0) used.add(abstain)
+        const outcome = outcomeOf(e)
+        // The guardrail restates the verdict, so it folds in only when the verdict says it.
+        if (outcome === 'abstained') {
+          const g = within(events, i, (x) => isGuard(x, 'decision_abstained'))
+          if (g >= 0) used.add(g)
+        }
         t.top({
-          kind: 'route', key: `d${i}`, choice: e.choice ?? options[0]?.name ?? '',
-          options, margin: e.margin, abstained: abstain >= 0,
+          kind: 'route', key: `d${i}`, choice: e.choice ?? options[0]?.name ?? '', options,
+          margin: e.margin, threshold: e.threshold, marginThreshold: e.margin_threshold, outcome,
         })
       } else if (purpose === 'ranking') {
         const scores: Score[] = []
@@ -489,36 +687,38 @@ export function buildTimeline(events: ActivityEvent[], multiAgent: boolean): Row
         scores.sort((a, b) => b.score - a.score)
         t.place({ kind: 'rank', key: `r${i}`, scores })
       } else if (purpose === 'action_check') {
-        const { step, refusedAt } = checkedStep(events, i)
-        if (refusedAt >= 0) used.add(refusedAt)
+        const outcome = outcomeOf(e)
+        const refusal = outcome === 'refused' && guardAt(events, i + 1, 'decision_refused')
+        if (refusal) used.add(i + 1)
         t.place({
-          kind: 'check', key: `c${i}`, step, p: e.noul ?? 0,
-          refused: refusedAt >= 0 ? events[refusedAt].detail || 'Stopped before it ran.' : null,
+          kind: 'check', key: `c${i}`, step: e.step ? humanise(e.step) : chosenStep(events, i),
+          p: e.noul, threshold: e.threshold, outcome, detail: refusal ? events[i + 1].detail ?? '' : '',
         })
       } else if (purpose === 'input_screening' || purpose === 'tool_screening') {
-        const g = nextIndex(events, i, (x) => isGuard(x, 'decision_content_screened'))
-        if (g >= 0) used.add(g)
+        const outcome = outcomeOf(e)
+        if (outcome !== 'not_observed' && guardAt(events, i + 1, 'decision_content_screened')) used.add(i + 1)
         const row: Row = {
           kind: 'screen', key: `s${i}`,
           subject: purpose === 'input_screening' ? 'your message' : 'a tool result',
-          p: e.noul ?? 0, held: g >= 0 && events[g].action !== 'allowed',
+          p: e.noul, threshold: e.threshold, outcome,
         }
         if (purpose === 'input_screening') t.top(row)
         else t.place(row)
       } else if (purpose === 'response_quality') {
-        const scores: Score[] = []
-        let safe: number | undefined
-        for (let j = i; j < events.length && isDecision(events[j]) && events[j].decision_purpose === 'response_quality'; j++) {
+        const grades: Grade[] = []
+        let j = i
+        for (; j < events.length && isDecision(events[j]) && events[j].decision_purpose === 'response_quality'; j++) {
           used.add(j)
           const q = events[j]
-          if (q.decision_type === 'noul') safe = q.noul
-          else if (typeof q.score === 'number') {
-            scores.push({ id: q.decision_question ?? 'quality', score: q.score, max: q.score_max ?? 4 })
-          }
+          grades.push(q.decision_type === 'noul'
+            ? { id: q.decision_question ?? 'safety', type: 'safety', value: q.noul, threshold: q.threshold, outcome: outcomeOf(q) }
+            : {
+                id: q.decision_question ?? 'quality', type: 'score', value: q.score, max: q.score_max ?? 4,
+                threshold: q.threshold, outcome: outcomeOf(q),
+              })
         }
-        const g = nextIndex(events, i, (x) => isGuard(x, 'decision_response_assessed'))
-        if (g >= 0) used.add(g)
-        t.top({ kind: 'quality', key: `q${i}`, scores, safe, held: g >= 0 && events[g].action !== 'allowed' })
+        if (grades.every((g) => g.outcome !== 'not_observed') && guardAt(events, j, 'decision_response_assessed')) used.add(j)
+        t.top({ kind: 'quality', key: `q${i}`, grades })
       }
       continue
     }
@@ -546,21 +746,22 @@ export function buildTimeline(events: ActivityEvent[], multiAgent: boolean): Row
         })
         continue
       }
-      const after = refusal >= 0 && i > refusal ? AFTER_REFUSAL[e.name] : undefined
+      const fold = isHaltFold(e)
       // Each step the halt turns away is recorded separately; they are one fact here.
-      if (after && e.name === 'orchestration_refused' && halt) {
+      if (fold && halt) {
         halt.count = (halt.count ?? 1) + 1
         continue
       }
+      const as = relabel(e)
       const row: GuardRow = {
         kind: 'guard', key: `g${i}`, name: e.name,
-        tone: after?.tone ?? guardTone(e),
-        glyph: after?.glyph,
-        title: after?.title ?? GUARD_TITLE[e.name] ?? humanise(e.name),
+        tone: as?.tone ?? guardTone(e),
+        glyph: as?.glyph,
+        title: as?.title ?? GUARD_TITLE[e.name] ?? humanise(e.name),
         // A relabelled row says its whole fact in the title.
-        detail: after || NEUTRAL.has(e.name) ? '' : e.detail || (e.action ? humanise(e.action) : ''),
+        detail: as || NEUTRAL.has(e.name) ? '' : e.detail || (e.action ? humanise(e.action) : ''),
       }
-      if (after && e.name === 'orchestration_refused') halt = row
+      if (fold) halt = row
       if (TURN_LEVEL.has(e.name)) t.top(row)
       else t.place(row)
       continue
@@ -596,14 +797,16 @@ export interface TurnSummary {
   specialists: string[]
   tools: number
   failedTools: number
+  /** Decision-1 checks, including any the server started and never answered. */
   checks: number
-  passed: number
+  /** Those checks by the verdict the server recorded; not observed where none arrived. */
+  outcomes: Outcomes
   decisionCalls: number
   mandates: number
   ordered: boolean
-  /** Decision-1 refused a step and the turn halted there: the control working. */
+  /** The server tied the turn's end to a Decision-1 refusal: the control working. */
   halted: boolean
-  /** The turn ended in a failure of its own, not in a Decision-1 halt. */
+  /** The turn ended in a failure of its own, whatever came before it. */
   stopped: boolean
   completed: boolean
   durationMs?: number
@@ -612,43 +815,32 @@ export interface TurnSummary {
 
 export function summarise(events: ActivityEvent[]): TurnSummary {
   const s: TurnSummary = {
-    specialists: specialistsOf(events), tools: 0, failedTools: 0, checks: 0, passed: 0,
+    specialists: specialistsOf(events), tools: 0, failedTools: 0, checks: 0, outcomes: noOutcomes(),
     decisionCalls: 0, mandates: 0, ordered: false, halted: false, stopped: false, completed: false,
   }
-  const abstained = events.some((e) => isGuard(e, 'decision_abstained'))
+  const missing = unanswered(events)
+  const count = (o: Outcome) => {
+    s.checks += 1
+    s.outcomes[o] += 1
+  }
 
   events.forEach((e, i) => {
+    if (missing.has(i) || failedCheck(events, i)) count('not_observed')
     if (e.kind === 'tool') {
       s.tools += 1
       if (e.status !== 'ok' || e.error_code) s.failedTools += 1
     } else if (e.kind === 'model' && e.name.startsWith('decision_')) {
       s.decisionCalls += 1
-    } else if (isDecision(e)) {
-      const purpose = e.decision_purpose
-      if (purpose === 'routing') {
-        s.checks += 1
-        if (!abstained) s.passed += 1
-      } else if (purpose === 'action_check') {
-        s.checks += 1
-        if ((e.noul ?? 0) >= CHECK_BAR && checkedStep(events, i).refusedAt < 0) s.passed += 1
-      } else if (e.decision_type === 'noul') {
-        // Screening and reply safety. The server's verdict, when it sent one, outranks
-        // the reference bar.
-        const verdict = nextIndex(events, i, (x) => isGuard(x, 'decision_content_screened')
-          || isGuard(x, 'decision_response_assessed'))
-        s.checks += 1
-        const ok = verdict >= 0 ? events[verdict].action === 'allowed' : (e.noul ?? 0) >= CHECK_BAR
-        if (ok) s.passed += 1
-      }
+    } else if (isCheckDecision(e)) {
+      count(outcomeOf(e))
     } else if (isGuard(e, 'confirmation_required')) {
       s.mandates += 1
     } else if (e.name === 'order_placed') {
       s.ordered = true
-    } else if (isGuard(e, 'decision_refused')) {
+    } else if (isHaltFold(e) || isSafeStop(e)) {
       s.halted = true
     } else if (isGuard(e, 'turn_exception')) {
-      // After a refusal this is the halt ending the turn, which `halted` already says.
-      if (!s.halted) s.stopped = true
+      s.stopped = true
     } else if (e.name === 'turn_completed') {
       s.completed = true
       s.durationMs = e.duration_ms

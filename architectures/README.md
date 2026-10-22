@@ -50,6 +50,11 @@ The journeys draw approval after a divider marked "next message": the consent ga
 accepts a confirmation only in a later turn, in the user's own words, which the
 overview shows as the dashed amber edge from the web app straight to the gate.
 
+How they were made is in [drawio/showcase/PROVENANCE.md](drawio/showcase/PROVENANCE.md):
+the FAF skill inputs and their hashes, the export settings, the anti-pattern gate result
+and the hashes of every delivered file. The FAF Architect agent wrote the layout for the
+earlier, retired round only; this set was built directly from the FAF skill.
+
 The earlier text-heavy flow redesign was retired; it remains in git history.
 
 ### How to read the updated flows

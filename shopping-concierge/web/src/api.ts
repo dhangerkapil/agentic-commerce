@@ -8,7 +8,9 @@
 
 import type {
   Config, ActivityEvent, TurnResult, Cart, Product, FeedbackMetric, FeedbackReceipt,
+  DurableOutcome, Order, PendingConfirmation,
 } from './types'
+import { readOutcome } from './turn'
 
 /** Header the API reads to decide which shopper a request belongs to. */
 const USER_HEADER = 'x-client-user-id'
@@ -201,6 +203,10 @@ export interface SessionState {
   products: Product[]
   activity: ActivityEvent[]
   activity_notice?: string
+  /** A hold still waiting for the shopper, with the server's own expiry. Absent on older builds. */
+  pending_confirmation?: PendingConfirmation | null
+  /** The stored order for this cart, with the record written onto it. Absent on older builds. */
+  order?: Order | null
   simulated: boolean
 }
 
@@ -352,6 +358,8 @@ export interface StreamFailure {
   status: number
   code: string
   phase: FailurePhase
+  /** What the store says the turn committed, sent on a timeout by newer builds. */
+  outcome?: DurableOutcome | null
 }
 
 export interface StreamHandlers {
@@ -484,11 +492,12 @@ export function streamTurn(
             else if (event === 'activity') handlers.onActivity?.(payload as ActivityEvent)
             else if (event === 'done') succeed(payload as TurnResult)
             else if (event === 'error') {
-              const p = payload as { error?: string; status?: number; code?: string }
+              const p = payload as { error?: string; status?: number; code?: string; outcome?: unknown }
               fail({
                 message: p.error ?? 'stream error',
                 status: typeof p.status === 'number' ? p.status : 0,
                 code: p.code || 'stream_error',
+                outcome: readOutcome(p.outcome),
               })
             }
           }

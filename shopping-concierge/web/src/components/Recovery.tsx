@@ -69,8 +69,18 @@ export function LockedBar({ kind, onExplain }: { kind: AuthFailure; onExplain: (
  *     request that was still in flight.
  * `unreadable`
  *     The check failed too. Still unknown, and now known to be unknown twice.
+ * `unconfirmed`
+ *     The server itself reported that it could not confirm whether the order went
+ *     through: a turn ended with a durable outcome of `unknown`. The same read answers it.
  */
-export type OutcomeState = 'unknown' | 'checking' | 'ordered' | 'undetermined' | 'unreadable'
+export type OutcomeState = 'unknown' | 'checking' | 'ordered' | 'undetermined' | 'unreadable' | 'unconfirmed'
+
+/** The server's own words for an outcome it could not confirm. */
+const UNCONFIRMED = "We couldn't confirm whether the order went through. Don't confirm again — check its status first."
+
+function checkLabel(state: OutcomeState): string {
+  return state === 'unknown' ? 'Check what happened' : state === 'unconfirmed' ? 'Check status' : 'Check again'
+}
 
 /**
  * A confirmation that lost its reply.
@@ -139,6 +149,11 @@ export function OutcomeUnknown({
             back, so it cannot order anything by being run twice.
           </p>
         </>
+      ) : state === 'unconfirmed' ? (
+        <>
+          <h3><span aria-hidden="true">⛨</span> Order status unknown</h3>
+          <p>{UNCONFIRMED}</p>
+        </>
       ) : (
         <>
           <h3><span aria-hidden="true">⛨</span> The reply to your confirmation was lost</h3>
@@ -161,7 +176,7 @@ export function OutcomeUnknown({
       <div className="gate-actions">
         {state !== 'checking' && (
           <button className="btn" onClick={onCheck}>
-            {state === 'unknown' ? 'Check what happened' : 'Check again'}
+            {checkLabel(state)}
           </button>
         )}
       </div>
@@ -202,18 +217,22 @@ export function OutcomeCard({
       ? 'Checkout still not settled'
       : state === 'unreadable'
         ? 'Still cannot tell'
-        : 'Checkout paused — outcome unknown'
+        : state === 'unconfirmed'
+          ? 'Order status unknown'
+          : 'Checkout paused — outcome unknown'
   return (
     <section className="gate gate-card" aria-labelledby="outcome-card-title" ref={self}>
       <h3 id="outcome-card-title"><span aria-hidden="true">⛨</span> {title}</h3>
       <p>
-        The reply to your confirmation never arrived, so this order may or may not have been
-        placed. Nothing more can be sent until the cart is read back.
+        {state === 'unconfirmed'
+          ? UNCONFIRMED
+          : 'The reply to your confirmation never arrived, so this order may or may not have been '
+            + 'placed. Nothing more can be sent until the cart is read back.'}
       </p>
       {state !== 'checking' && (
         <div className="gate-actions">
           <button className="btn" onClick={onCheck}>
-            {state === 'unknown' ? 'Check what happened' : 'Check again'}
+            {checkLabel(state)}
           </button>
         </div>
       )}
@@ -227,17 +246,16 @@ export function OutcomeCard({
  * The expiry screen used to say the cart would return "exactly as you left it". The
  * session id does return — it is in `sessionStorage` — and so do the cart and the
  * products, because the server holds them. The conversation does not, because the
- * server holds an agent thread rather than a chat log, and a confirmation waiting for
- * an answer does not, because it is produced by a turn and never stored.
- *
- * None of that is recoverable from the browser, so this says it instead of promising
- * otherwise. It never re-offers the confirmation: consent that is replayed by a page
- * load is not consent.
+ * server holds an agent thread rather than a chat log. A confirmation waiting for an
+ * answer comes back only when the server still holds it, with the server's own expiry,
+ * and then only to be answered afresh: a page load never answers it.
  */
 export function ResumedNotice({
-  note, onDismiss,
+  note, approvalBack, onDismiss,
 }: {
   note: Interrupted
+  /** The server handed the pending approval back with the session. */
+  approvalBack: boolean
   onDismiss: () => void
 }) {
   return (
@@ -247,13 +265,18 @@ export function ResumedNotice({
         Your cart came back from your account. The conversation did not: the concierge
         keeps the cart, not a chat log, so the panel starts empty.
       </p>
-      {note.awaitingConfirmation && (
+      {note.awaitingConfirmation && (approvalBack ? (
+        <p>
+          The approval that was waiting came back from the concierge with the time it has
+          left. Nothing is ordered until you approve it.
+        </p>
+      ) : (
         <p>
           A confirmation was waiting for an answer when you left. You had not answered
           it, so nothing was sent to check out — ask the concierge to total the cart
           again when you are ready, and it will ask you afresh.
         </p>
-      )}
+      ))}
       <div className="gate-actions">
         <button className="btn btn-quiet" onClick={onDismiss}>Got it</button>
       </div>
