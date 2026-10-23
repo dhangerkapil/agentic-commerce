@@ -4,19 +4,22 @@ A click-by-click path for presenting both deployed web UIs. It covers what to cl
 what the audience should see, what to say, and how to recover safely. Optional engineering
 detail is in the [appendix](#appendix-engineering-detail).
 
-> **Status: rehearsed through both deployed UIs on 2026-10-22 (UTC), on the build it
-> describes; awaiting the reviewer's agreement on this file's hash.** Every UI step that was
-> marked **Unrehearsed** was clicked through in a browser and is now described from what the
-> screen showed. The optional hosted-agent playground was not. The rehearsal also found four
-> things the earlier text did not say:
-> - the trust-test card only shows on an empty conversation;
-> - **Prepare again** can be stopped by Decision-1;
-> - the optional Travel edit (T2) is not safe to show;
-> - the Trip column's activity dates are search dates, not the day plan.
+> **Status: partial UI rehearsal completed on 2026-10-22, with corrections deployed and
+> re-observed on 2026-10-23. Acceptance and runbook hash agreement remain pending. Phase 2 has
+> not started.** The [rehearsal record](#rehearsal-record) distinguishes observed passes,
+> observed defects and unobserved paths.
 >
-> They are written into the steps below. The hosted agents were exercised separately, without
-> a UI. The [rehearsal record](#rehearsal-record) lists what was verified, where and when, and
-> what was not observed.
+> The 2026-10-22 rehearsal found four product defects, fixed in the current build:
+> - T2 could add a hotel whose rating and price differed from what the reply quoted;
+> - the Day by day panel and activity cards showed search dates instead of the stored plan;
+> - **Prepare again** sent wording that the agent took as a confirmation;
+> - **New conversation** stayed available while an approval's outcome was unresolved.
+>
+> On the current build, T1's day plan, T2's hotel swap and the preparation sentence were
+> re-observed live, and the recovery guard was observed with a locally injected record; see
+> the record for exactly what was and was not observed. The trust-test card shows only on an
+> empty conversation (X1 starts with New conversation). The hosted agents were exercised
+> separately, without a UI.
 
 ## What this demo is, and is not
 
@@ -54,10 +57,11 @@ from any copy of the repository that is published.
   a booking; that takes a checkout or booking request and then a separate approval.
 - **Clean start:** click **New conversation** in each tab before you begin. This opens a new
   conversation. It does not erase anything already ordered or booked, and an approval left
-  waiting in the old conversation simply expires after 10 minutes.
+  waiting in the old conversation simply expires after 10 minutes. It is unavailable while an
+  approval you sent has an unresolved outcome; its tooltip says why.
 - **Wait for the page to settle.** On load the composer may briefly say *"Restoring your
-  conversation…"*. The starters appear once restoring finishes; in rehearsal the hint showed
-  for 0.2–0.4 s.
+  conversation…"*. The starters appear once restoring finishes; in rehearsal, sampled after a
+  reload, the hint was showing at 0.2–0.8 s and the page was ready by 0.4–1.0 s.
 - **Pace:** run only one Travel planning turn at a time. Each Decision-1 deployment allows
   30 requests a minute, and one planning turn uses about ten.
 
@@ -66,15 +70,16 @@ from any copy of the repository that is published.
 **S1. Ask for something real.**
 - **Click:** the starter **A laptop for video editing under $2,000**.
 - **Expect:** 15–45 s in recorded runs. Product cards appear in the Shop
-  column, each with a **Decision-1 fit** score out of 4; the highest carries **Top fit**.
-  The reply names a pick, why it fits and a runner-up with its trade-off. Products and
-  prices come from a generated catalogue and can differ between runs.
+  column, each with a **Decision-1 fit** score out of 4. The agent's own pick carries **Best
+  match**; when it has not named one, the highest-scoring card carries **Top fit**. The reply
+  names a pick, why it fits and a runner-up with its trade-off. Products and prices come from
+  a generated catalogue and can differ between runs.
 - **Say:** "A coordinator handed this to a search specialist. Decision-1 scored each
   candidate against what I asked for. Those numbers are assessments, not permissions."
 - **Next:** open **Agent console** to show the routing step and the ranking.
 
 **S2. Put it in the cart.**
-- **Click:** **Add to cart** on the **Top fit** card.
+- **Click:** **Add to cart** on the **Best match** card (or **Top fit**, if no pick is marked).
 - **Expect:** 11–30 s. The cart shows the line, priced. The console shows an action check
   for *add to cart* with Decision-1's approval percentage against the server's threshold
   tick, and the server's verdict (*approved*). Routing may read *abstained*: Decision-1 was
@@ -94,7 +99,8 @@ from any copy of the repository that is published.
 
 **S4. Approve.**
 - **Click:** **Approve purchase**. This sends "Yes, place the order."
-- **Expect:** about 13–16 s. **Order confirmed** with a reference (ORD-…), the total and
+- **Expect:** the console shows about 13–16 s for the turn; allow about 20 s from the click to
+  the receipt (19.5 s in rehearsal). **Order confirmed** with a reference (ORD-…), the total and
   "sandbox — no payment taken". The receipt lists what was **Recorded by the server with
   this order**: the approving message, when it arrived, and each check this purchase passed.
   A check the hold did not bind shows as *not bound*, not as passed. In rehearsal all ten
@@ -106,8 +112,9 @@ from any copy of the repository that is published.
 - **Click:** **Download evidence**. This saves `evidence-ORD-….json`; open it.
 - **Expect:** a JSON file whose `generated_by` reads "browser — unsigned demonstration
   export". It holds the server's consent record, the cart, the hold, the Decision-1 events
-  and a disclaimer, and no raw confirmation id. In rehearsal the content was checked, but the
-  browser used did not save files, so save one once in your own browser before the meeting.
+  and a disclaimer, and no raw confirmation id. In rehearsal the content was verified, but the
+  browser used did not save files, so native download/save is unobserved: save one once in
+  your own browser before the meeting.
 - **Say:** "This is a demonstration export, assembled in the browser and unsigned. It shows
   what an audit record would need to capture. In a pilot the server would sign and keep it.
   It is not a dispute record."
@@ -123,29 +130,37 @@ from any copy of the repository that is published.
   daily spend (for example, $1,866.38). The budget meter is measured on the estimate; the
   spend-limit meter on the booking total. The reply calls them the *booking total* and the
   *estimated trip total*, with no internal field names (rehearsed: $782.61 and $1,607.61).
-- **Don't scroll to the activity dates or the Day by day section.** In this build they show
-  each activity's search date, not the day plan the reply describes. In rehearsal all four
-  activities appeared on the arrival day, two of them in morning slots listed before the
-  09:45 flight. The server's plan is not sent to the page. A fix is not built.
+- **The day plan:** **Day by day** and each activity card show the plan the server generated
+  and stored with the trip: each activity's day and slot (for example "Day 2 · Fri 13 Nov ·
+  Morning"). The arrival day shows the flight with its landing time, and nothing is scheduled
+  before the flight has landed plus an hour. If the agent has not made a plan yet, the panel
+  says *Activities are not on a day yet*; ask "show me the day-by-day plan". An activity that
+  did not fit is listed under *Not scheduled*, with the reason. Re-observed on the current
+  build: the flight landed at 15:21, so day 1 held only the evening food crawl; the walking
+  tour and museum were on day 2; the panel, the cards, the API's stored plan and the reply
+  agreed, although all three activities had been found by a search dated 13 November.
 - **Say:** "Four specialists took turns: offers, itinerary, budget, and booking when we ask.
   Every change to the itinerary was checked by Decision-1 before it was written."
 
-**T2. Optional edit and reprice.** **Rehearsed 2026-10-22: keep it out of customer demos.**
+**T2. Optional edit and reprice.**
 - **Type:** "Swap the hotel for a cheaper one rated at least 8.5, and keep everything else."
-- **Expect:** the itinerary changes and both totals are recalculated.
-- **What the rehearsal showed:**
-  - The first edit stopped partway. The old hotel was removed, and adding the new one was
-    refused by Decision-1 (38%). The Trip column and the reply said so truthfully.
-  - Asking for the one missing change then added a hotel and repriced the trip. But the
-    reply called that hotel "rated 8.5" when its stored guest rating is 7: the agent had
-    dropped the 8.5 minimum and said it had met it.
-  - So this step can state something false about your own constraint. Don't show it until
-    that is fixed.
+- **Expect:** the agent searches with the 8.5 minimum and swaps to a cheaper hotel from that
+  search, or says that none qualifies. The hotel card, the reply and the stored itinerary show
+  the same rating and price, and both totals are recalculated.
+- **What the current build showed:**
+  - With that text, the hotel already chosen was the cheapest rated 8.5 or more, and the reply
+    said so; nothing changed. The deterministic catalogue confirms it.
+  - "Swap the hotel for the next cheapest one rated at least 8.5, and keep everything else."
+    then swapped to a hotel rated 8.8 at $277.08. The reply, the card and the stored itinerary
+    all said 8.8 and $277.08, the booking total moved by the price difference, and the day
+    plan kept its days.
 - **If it goes wrong:** don't assume the original plan is intact. An edit can save part of
-  its change before a later step fails. Read the Trip column, which shows the saved
-  itinerary, and the reply's *Completed before it stopped* / *Did not complete* lines. Then
-  continue to T3 with the itinerary on screen, or ask for the one change that is still
-  missing. Don't resend the whole edit.
+  its change before a later step fails: in the 2026-10-22 rehearsal the old hotel was removed
+  and adding the new one was refused by Decision-1 (38%), and the Trip column and the reply
+  said so truthfully. Read the Trip column, which shows the saved itinerary, and the reply's
+  *Completed before it stopped* / *Did not complete* lines. Then continue to T3 with the
+  itinerary on screen, or ask for the one change that is still missing. Don't resend the
+  whole edit.
 
 **T3. Ask to book.**
 - **Click:** **Book this trip**. This sends "Please book this trip".
@@ -199,11 +214,14 @@ from any copy of the repository that is published.
     says "not placed" merely because the run has not finished, and an order or booking the
     store does show is reported as placed. Either way the reply comes within about 203 s: the
     180 s turn budget, a 10 s grace, 5 s for the run to stop, and the 8 s store read.
-  - Each hosted agent completed a planning question (versions 11 and 14). A request with no
-    user words completed with the generic failure reply, "Something went wrong while I was
-    working on that…", after a store read: on versions 11 and 14, whose full call listing
-    showed no model, Decision-1 or tool call, and again on the current 12 and 15, where that
-    request's outcome records reached Application Insights in its own operation.
+  - Each hosted agent completed a planning question: versions 11 and 14, and the current 13
+    (Shopping) and 16 (Travel). A request with no user words completed with the generic
+    failure reply, "Something went wrong while I was working on that…", after a store read: on
+    versions 11 and 14, whose full call listing showed no model, Decision-1 or tool call, and
+    again on 12 and 15, where that request's outcome records reached Application Insights in
+    its own operation. Versions 13 and 16 change only the specialists' instructions and, in
+    Travel, the offer catalogue, the offer cache, the itinerary tools and the planner
+    instructions; the hosted adapter and its outcome handling are unchanged from 12 and 15.
   - The Decision-1 stop reply and the delayed-cleanup unknown-outcome reply were checked
     locally through the hosted server code; neither was triggered live.
   - **Unrehearsed:** how the playground displays any of this was not observed.
@@ -237,15 +255,15 @@ configuration as a payment or an authorization.
 |---|---|---|
 | The page stays on "Starting the … concierge…" | Give the container time to start, then reload. Reloading is safe while nothing is waiting for approval. | — |
 | A turn is slow | Travel planning can take up to about 105 s; let it run. The backstop is 210 s. | Don't start a second Travel plan in another tab. |
-| The page reloaded while an approval was waiting | The same tab restores the approval card with its remaining time, or the receipt if the order or booking exists. In rehearsal (Travel) the card came back within half a second, with the time left on the server's expiry. If neither comes back: **if you did not click Approve** before the reload, the hold has expired or could not be read, and you can ask to check out (or book) again for a fresh hold. **If you clicked Approve, or are not sure**, the approval may have been in flight when the reload stopped it. Treat it as unresolved: reload once more (the restore only reads), and if no receipt appears, follow the *still not settled* row below. | Don't prepare a new hold or approve while an approval may be in flight. Don't type "yes" into a new tab: holds belong to their own conversation. |
-| The countdown reached zero | The card says *This approval expired* and its Approve buttons are disabled. Click **Prepare again**: it sends "I would like to check out now". If a fresh card appears, approve that one. If the reply says Decision-1 did not approve the next step, nothing was ordered: in rehearsal the agent tried to confirm the expired hold, and Decision-1 refused it at 11%. Then ask in a full sentence, for example "Please prepare a new checkout for the laptop in my cart", and approve the fresh card. | Don't try to revive the expired hold, and don't type "yes" to it. |
-| A card titled *Order status unknown* / *Booking status unknown*, or the reply says "We couldn't confirm whether the order (booking) went through" | Click **Check status**. It only reads the store, and it can confirm a receipt but cannot prove that nothing was placed. If a receipt appears, continue from it. If it says *… still not settled*, the outcome stays **unknown** and the conversation stays locked; that is by design. Stop this purchase or booking and say: "The system won't guess whether it went through; it is reconciled from the stored record, not by trying again." Continue the demo in the other app. This card was not seen in rehearsal: it needs the server itself to be unable to confirm the outcome. | Don't approve, don't prepare a new hold, and don't repeat the purchase in a **New conversation**: that starts a new cart or itinerary, so it could buy twice if the first write landed. |
-| A card titled *Checkout paused — outcome unknown* / *Booking paused — outcome unknown* (the reply was lost in transit, or **Stop** was pressed during an approval) | Click **Check what happened**: the same read-only lookup. If a receipt appears, continue from it. If it says *… still not settled* or *Still cannot tell*, you can click **Check again** after a moment; if it still doesn't settle, follow the row above. Rehearsed once by pressing Stop during a Shopping approval: the card and *The reply to your confirmation was lost* appeared, and both checks said *Still not settled*. The conversation stayed locked. | Don't approve again while the card is showing. |
+| The page reloaded while an approval was waiting | The same tab restores the approval card with its remaining time, or the receipt if the order or booking exists. In rehearsal (Travel) the card came back within half a second, with the time left on the server's expiry. If you clicked **Approve** and its answer had not arrived, the same tab reopens on the paused card instead (*Restored after the page reloaded*), stays on that conversation, and keeps **New conversation** unavailable: follow the paused row below. If neither card nor receipt comes back and **you did not click Approve**, the hold has expired or could not be read, and you can ask to check out (or book) again for a fresh hold. | Don't prepare a new hold or approve while an approval may be in flight. Don't type "yes" into a new tab: holds belong to their own conversation, and another tab does not carry this tab's unresolved approval. |
+| The countdown reached zero | The card says *This approval expired* and its Approve buttons are disabled. **Prepare again** asks for a new hold and nothing else: it sends "Please prepare a new checkout for my cart so I can review it." (Travel: "Please prepare a new booking for this trip so I can review it."), and it is not offered while an approval's outcome is unresolved. Only prepare a new hold when no approval may still be in flight. If Prepare again stops, read the explicit outcome, saved state and refused step, following the stopped-step and unknown rows. Approve only after the new card appears. In the observed 2026-10-22 expired-hold run, the earlier wording ("I would like to check out now") was routed to *Confirm checkout*, which Decision-1 refused before any tool executed, and a later explicit preparation request returned a fresh hold. On the current build the new sentence, sent beside a live hold, ran only *Request checkout* and returned a fresh hold; the button itself was not clicked live after the change. | Don't try to revive the expired hold, and don't type "yes" to it. |
+| A card titled *Order status unknown* / *Booking status unknown*, or the reply says "We couldn't confirm whether the order (booking) went through" | Click **Check status**. It only reads the store, and it can confirm a receipt but cannot prove that nothing was placed. If a receipt appears, continue from it. If it says *… still not settled*, the outcome stays **unknown**, the conversation stays locked and **New conversation** stays unavailable, including after a reload; that is by design. Stop this purchase or booking and say: "The system won't guess whether it went through; it is reconciled from the stored record, not by trying again." Continue the demo in the other app. This server-reported variant was not observed, and was not deliberately induced, in rehearsal. | Don't approve, don't prepare a new hold, and don't repeat the purchase in another tab or window: that starts a new cart or itinerary, so it could buy twice if the first write landed. |
+| A card titled *Checkout paused — outcome unknown* / *Booking paused — outcome unknown* (the reply was lost in transit, or **Stop** was pressed during an approval) | Click **Check what happened**: the same read-only lookup. If a receipt appears, continue from it. If it says *… still not settled* or *Still cannot tell*, you can click **Check again** after a moment; if it still doesn't settle, follow the row above. Rehearsed once (2026-10-22) by pressing Stop during a Shopping approval: the card and *The reply to your confirmation was lost* appeared, and the two read-only checks remained unresolved. The last read of that monitor session, at 23:00:00Z, showed no order and an awaiting hold whose expiry was 23:08:24Z; expiry is not evidence that the dispatched approval failed. **New conversation** was then enabled and cleared the paused recovery screen at 23:00:24Z. That was a defect, fixed in the current build: New conversation is unavailable while the outcome is unresolved, and a reload reopens the paused card. The monitor outcome remains **UNKNOWN**, with no reapproval, new hold or repeated purchase authorized for it. On the current build the guard was observed with a locally injected record, not another interruption. | Don't approve again while the card is showing. |
 | The reply starts "Decision-1 did not approve the next step" during a normal journey | Read the reply's *Completed before it stopped* and *Did not complete* lines and its outcome sentence. Then check the cart or Trip panel (the saved state) and the refused step in the console. If the outcome sentence says it could not confirm whether an order or booking was made, follow the *unknown* rows above. Otherwise ask only for a step that is still missing, in a full sentence. | Don't resend the same request, and don't repeat a step that the panel already shows. |
 | "Decision-1 unavailable", or a rate-limit message | Wait a minute. Check the saved state in the cart or Trip panel, then ask only for what is still missing. | Don't run the trust test and a Travel plan back to back. Don't retry an approval. |
 | An error appears after **Approve** | Treat it as unknown: use the card's **Check status** or **Check what happened**. | Never click **Approve** a second time. |
 | The error bar says *"…this conversation is still working on an earlier message, so this one was not started"* | Nothing was done with that message. An earlier message in the same conversation was still running: the conversation is open in a second tab (for example a duplicated tab), or a turn interrupted by a reload had not finished unwinding. Close any duplicate, wait a moment, then reload this tab: the restore shows the cart or Trip, any approval card, or the receipt. If the message was an approval, a *paused* card appears instead: use **Check what happened**. In rehearsal (a second tab on the same conversation) the bar appeared about 10 s after sending. | Don't resend an approval, and don't work one conversation from two tabs. |
-| You need a clean screen | Click **New conversation**. It does not cancel a placed order or booking, and a waiting hold expires on its own. | Don't use it to get past an unresolved (*unknown* / *still not settled*) outcome, and don't repeat that purchase or booking in the new conversation. |
+| You need a clean screen | Click **New conversation**. It does not cancel a placed order or booking, and a waiting hold expires on its own. It is unavailable while an approval's outcome is unresolved; its tooltip says why. | Don't open another tab or window to get past an unresolved (*unknown* / *still not settled*) outcome, and don't repeat that purchase or booking there. |
 
 ## Rehearsal record
 
@@ -260,27 +278,29 @@ verified.
 | 2026-10-22 | Hosted agents, versions 10 and 13 (superseded) | One new planning question each through `azd ai agent invoke` (no cart, itinerary or booking) | Both responses **completed** with a reply and named their version. Decision-1 routing was `routed` in each. No guardrail or turn exception. A later review found that their stop handling could wait on a stream's cleanup; that is fixed in versions 11 and 14. | docs/12, "Second follow-up" |
 | 2026-10-22 | Hosted agents, versions 11 and 14 (superseded) | Through `azd ai agent invoke`, fresh, with no commerce-state writes: one planning question each; one request with no user words each | <ul><li>Both planning questions **completed**. Client elapsed: Shopping 38 s, Travel 44 s.</li><li>Both empty requests **completed** with the generic failure reply, "Something went wrong while I was working on that…", after a store read and with no model, Decision-1 or tool call. Application Insights request duration: 1.70 s (Shopping) and 1.54 s (Travel). Shopping client elapsed: 22 s.</li><li>A Decision-1 stop was **not** triggered live, and neither was the slow-cleanup path; both were checked locally through the hosted server code.</li><li>An earlier attempt on Shopping 11 sent the request with `azd ai agent invoke -f`, which delivered the file's text as the message. The agent asked a clarifying question. No cart, itinerary, hold, order or booking was written; ordinary session and memory bookkeeping occurred.</li><li>Their outcome records did not reach Application Insights. That is fixed in versions 12 and 15.</li></ul> | docs/12, "Third follow-up" |
 | 2026-10-22 | Current hosted agents, versions 12 and 15 | Through `azd ai agent invoke --version <n> --new-session -o raw`, fresh, with no commerce-state writes: one request with no user words each. The planning questions were not repeated | <ul><li>Both **completed** with the generic failure reply. Application Insights request duration: 2.30 s (Shopping) and 2.29 s (Travel). Client elapsed: 27.0 s and 25.6 s, including azd's session setup.</li><li>Each request's outcome records reached Application Insights in its own operation: `turn_exception` (the refusal's type and message) and `turn_reconciled` (`in_flight` false, no stop). Both carry the domain, session, turn and a pseudonymous user. The store was only read.</li><li>`turn_reconciled` said `committed`: the caller's conversation already had an order (booking) from an earlier turn. This turn attempted nothing.</li><li>A Decision-1 stop and a late run end were not triggered live.</li></ul> | docs/12, "Fourth follow-up" |
-| 2026-10-22 | **Current build.** APIs `ac-shopping-api--azd-1792646226` (`ac-shopping@hosted-poc-20261021.azd-1792646226`, bundle `index-Cziof5JC.js`) and `ac-travel-api--azd-1792646585` (bundle `index-BtVVIfJn.js`), both read before the first click | **Through both UIs**, in the VS Code integrated browser, rendered at 1440 × 900. Covered: <ul><li>the restore gate in both apps;</li><li>Travel T1, T2 with its recovery, T3, a reload with an approval waiting, T4, and X1 in a fresh conversation;</li><li>Shopping S1–S5;</li><li>a busy conversation (a second tab on the same conversation);</li><li>countdown zero;</li><li>one deliberate interruption, authorized by the user: Stop pressed during a Shopping approval.</li></ul> | **Passed as written, with four corrections now in the text above.** <ul><li>The restore hint showed for 0.2–0.4 s before the starters or the saved trip.</li><li>T1 reply and Trip column: *booking total* $782.61 and *estimated trip total* $1,607.61, each meter on the right one.</li><li>T3 card bound to you, the conversation, the exact total, the itinerary and single use. After a reload it came back within half a second with the server's remaining time.</li><li>T4 **AC-JJWVHW** ($648.21) and S4 **ORD-GR9DY9** ($1,801.05): each receipt showed ten server-recorded checks, all passed, with the approving words and time. A read-back of the stored booking matched.</li><li>X1 refused *Check budget* at 0.44, then *Halted* and *Stopped safely*; no booking.</li><li>S2: *Add to cart* approved at 100% against the 50% threshold; the summary read *1 approved · 1 abstained*.</li><li>S5: the export's content was checked (unsigned, server consent record, no raw confirmation id). This browser did not save the file.</li><li>Busy: the bar appeared after 10.3 s; nothing was started.</li><li>Countdown zero: *This approval expired*, Approve disabled. **Prepare again** was refused by Decision-1 (11%) because the agent tried to confirm the expired hold. A full-sentence request then gave a fresh hold.</li><li>Stop during an approval: *Checkout paused — outcome unknown*, then *Still not settled* on two read-only checks. The stored record showed no order and the hold still waiting. Nothing was approved again, and the hold was left to expire.</li><li>Corrections: X1 needs **New conversation** first; the countdown-zero recovery; T2 kept out of customer demos (the reply misstated the new hotel's rating); a caution on the Trip column's activity dates (search dates, not the day plan).</li></ul> | docs/12, "UI rehearsal (2026-10-22)" |
-| — | Current build | Not observed in the rehearsal | <ul><li>The *Order status unknown* / *Booking status unknown* card. It needs the server itself to be unable to confirm an outcome, which no safe step produces.</li><li>A *not bound* line on a receipt: every check was bound.</li><li>The evidence file being saved by a desktop browser.</li><li>The hosted agents' playground display.</li></ul> | — |
+| 2026-10-22 | Previous build (superseded). APIs `ac-shopping-api--azd-1792646226` (`ac-shopping@hosted-poc-20261021.azd-1792646226`, bundle `index-Cziof5JC.js`) and `ac-travel-api--azd-1792646585` (bundle `index-BtVVIfJn.js`), both read before the first click | **Through both UIs**, in the VS Code integrated browser, rendered at 1440 × 900. Covered: <ul><li>the restore gate in both apps;</li><li>Travel T1, T2 with its recovery, T3, a reload with an approval waiting, T4, and X1 in a fresh conversation;</li><li>Shopping S1–S5;</li><li>a busy conversation (a second tab on the same conversation);</li><li>countdown zero;</li><li>one deliberate interruption, authorized by the user: Stop pressed during a Shopping approval. That allowance is used; none remains.</li></ul> | **Partial:** the listed receipt, wording, restore and console observations passed; Travel offer/schedule correctness and recovery defects remained open (fixed in the next row's build). S5 export content was inspected, but ordinary browser saving was not observed. <ul><li>Restore, sampled after reloads: the hint showing at 0.2–0.8 s, the starters or saved trip by 0.4–1.0 s.</li><li>T1 reply and Trip column: *booking total* $782.61 and *estimated trip total* $1,607.61, each meter on the right one.</li><li>T2: the first edit stopped partway, and the reply and Trip column said so truthfully.</li><li>T3 card bound to you, the conversation, the exact total, the itinerary and single use. After a reload it came back within half a second with the server's remaining time.</li><li>T4 **AC-JJWVHW** ($648.21) and S4 **ORD-GR9DY9** ($1,801.05): each receipt showed ten server-recorded checks, all passed, with the approving words and time. A read-back of the stored booking matched.</li><li>X1 refused *Check budget* at 0.44, then *Halted* and *Stopped safely*; no booking.</li><li>S2: *Add to cart* approved at 100% against the 50% threshold; the summary read *1 approved · 1 abstained*. S4: console 15.8 s; about 19.5 s from click to receipt.</li><li>S5: content verified (unsigned, server consent record, no raw confirmation id; 12,889 bytes); native download/save unobserved.</li><li>Busy: the bar appeared after 10.3 s; nothing was started.</li><li>**Defect:** T2's filtered and unfiltered searches produced different rating/price facts for the same offer ID; the later cache entry was added at rating 7.0 while the reply quoted 8.5.</li><li>**Defect:** Day by day and the activity cards showed search dates, not the stored plan.</li><li>**Defect:** at countdown zero, **Prepare again** sent checkout wording that was routed to *Confirm checkout*; Decision-1 refused it (11%) before any tool executed, and a later explicit preparation request returned a fresh hold.</li><li>**Defect:** Stop during an approval gave *Checkout paused — outcome unknown*, and the two read-only checks remained unresolved. The last read, at 23:00:00Z, showed no order and an awaiting hold (expiry 23:08:24Z), which does not settle it. **New conversation** was then enabled and cleared the paused screen at 23:00:24Z. The monitor outcome remains **UNKNOWN**.</li><li>Runbook step: X1 needs **New conversation** first.</li></ul> | docs/12, "UI rehearsal (2026-10-22)" |
+| 2026-10-23 | **Current build.** APIs `ac-shopping-api--azd-1792718625` (bundle `index-CmLxxdpX.js`) and `ac-travel-api--azd-1792718851` (bundle `index-B7hs_7Cn.js`), both read before the first click | **Bounded re-observation through both UIs**, in new tabs at 1440 × 900 in the VS Code integrated browser. Covered: <ul><li>Travel T1 and its day plan;</li><li>T2 with the runbook text, then a forced swap;</li><li>Shopping S1–S3, then the exact preparation sentence typed beside a live hold;</li><li>the recovery guard in both apps, with a record injected into the tab's storage (no approval sent) and then removed.</li></ul> Not re-run: T3–T4, S4–S5, X1, the busy bar, countdown zero, any interruption. | <ul><li>T1 (77 s from click to plan): the flight landed at 15:21, so day 1 held only the evening food crawl; the walking tour (morning) and the museum (afternoon) were on day 2; 14–15 Nov were free. The panel and the cards matched the API's stored plan (`current`) and the reply, although all three activities came from a search dated 13 Nov.</li><li>T2: no cheaper hotel rated 8.5 or more existed, and the reply said so; the catalogue confirms it. The forced "next cheapest" swap added a hotel rated 8.8 at $277.08, and the reply, the card and the stored itinerary all agreed. The plan stayed current.</li><li>Preparation sentence: routed to Orders; only *Request checkout* ran (approved, 91%); a fresh hold replaced the live one; no order; the reply asked for confirmation in a new message. The hold was left to expire.</li><li>Recovery guard: after a reload with the session key removed, each tab returned to its conversation with *The reply to your confirmation was lost*, the paused card, the composer locked, no approve or prepare control, and **New conversation** disabled with its reason. A reset attempt sent no request. The check sent one read and ended *Still not settled*.</li></ul> | docs/12, "Phase-1 rehearsal corrections (2026-10-23)" |
+| — | Current build | Not observed | <ul><li>The server-reported *Order status unknown* / *Booking status unknown* card: not observed, and not deliberately induced.</li><li>The recovery guard after a real unresolved approval. It was observed only with the injected record (and, as a defect, on the previous build).</li><li>**Prepare again** clicked after a real expiry on the current build.</li><li>A *not bound* line on a receipt: every check was bound.</li><li>The evidence file saved by a desktop browser.</li><li>The hosted agents' playground display.</li></ul> | — |
 
-**Deployed 2026-10-22 build, current.**
-- The APIs were built from commit `8e406438865edcd93d55688dc7aec7da3e42428c`. Deploying them
-  took 4 min 12 s and 3 min 2 s.
-- The hosted agents were rebuilt from commit `aa8ca265e92c1b546bce9e6c770b81368b731843`. That
-  commit changes only the hosted adapter's outcome records and adds the telemetry helper they
-  use. The API never attaches that adapter, and the API images were not rebuilt. Deploying the
-  hosted agents took 3 min 25 s and 3 min 31 s.
-- Each deploy ran one after the other, with `azd deploy`.
+**Deployed 2026-10-23 build, current.**
+- The code is commit `62d878532448709213cb6a23e19a1148a01309a8`. The APIs were built from
+  `e8832f0b9bf11bf6d2ea939e23874f01b2cd4c0c`, which adds only lockfile integrity values for a
+  test-only web dependency. Each image build ran `npm ci` against the public npm registry.
+- The hosted agents were built from `62d87853`. Their image has no web stage, so the lockfile
+  commit does not affect it.
+- Each deploy ran one after the other, with `azd deploy`: Shopping agent 3 min 45 s, Travel
+  agent 4 min 3 s, Shopping API 4 min 37 s, Travel API 3 min 54 s.
 
 | Component | Identity | Check |
 |---|---|---|
-| Shopping API (serves the UI) | revision `ac-shopping-api--azd-1792646226`, image `azd-deploy-1792646144` (`sha256:de2e54e36aa187cd5beafec8b2710a994cc3a84f0eaf24b67a56cc7483629e34`) | Healthy, Running, 100% traffic. `/api/config` version `ac-shopping@hosted-poc-20261021.azd-1792646226`. Serves `index-Cziof5JC.js` (SHA-256 `52767920129ca262c7fff2a2f7ae7b280ec3b7450b54ef39082d9f8401bd5e8d`), unchanged: the web source did not change. A fresh `GET /api/session` returns `pending_confirmation` and `order` |
-| Travel API (serves the UI) | revision `ac-travel-api--azd-1792646585`, image `azd-deploy-1792646501` (`sha256:ed6728d3468e1f85aa48406a11846f355f3254bb575fb190e4693a7f46baf28f`) | Healthy, Running, 100% traffic. Version `ac-travel@hosted-poc-20261021.azd-1792646585`. Serves `index-BtVVIfJn.js` (SHA-256 `36101775315b94d39c1066e81cb2e4cdc725a3b406fda1150617fd7eb4fc9379`), unchanged. A fresh `GET /api/session` returns `pending_confirmation` and `booking` |
-| Shopping hosted agent | `shopping-concierge-agent` version 12, image `azd-deploy-1792651862` (`sha256:1bc68a599e8aa8945e1642ff2bf1869b5339f959992c8f7e27e9817cf1999618`) | Active. Its response named version 12 (above). Its outcome records are in Application Insights under `operation_Id` `aee4d0f15bd18d775cb64ff70dc2802c` |
-| Travel hosted agent | `travel-concierge-agent` version 15, image `azd-deploy-1792652079` (`sha256:5589a7d230209c6982af1eb4422441e4a2874321dbc062acee542a3ad7c0603b`) | Active. Its response named version 15 (above). Its outcome records are under `operation_Id` `b94495ce7a20b8ec3d1fc8165adc0b6b` |
+| Shopping API (serves the UI) | revision `ac-shopping-api--azd-1792718625`, image `azd-deploy-1792718456` (`sha256:cad94a3ed1bd5db568e2bec57e715305d9e787ab882856fca5a91de7d91526eb`) | Healthy, Running, 100% traffic. `/api/config` version `ac-shopping@hosted-poc-20261021.azd-1792718625`, mode live, hold lifetime 600 s. Serves `index-CmLxxdpX.js` (288,086 bytes, SHA-256 `30e28de7780876a905b46a4579098554314b8197b7e1b951e6f9be8bc77ade46`), identical to a local build of the same commit |
+| Travel API (serves the UI) | revision `ac-travel-api--azd-1792718851`, image `azd-deploy-1792718719` (`sha256:d543370a61b66095b203ff41151be4c247792e6f7d2c6e45080012e09be29c1a`) | Healthy, Running, 100% traffic. Version `ac-travel@hosted-poc-20261021.azd-1792718851`, mode live, hold lifetime 600 s. Serves `index-B7hs_7Cn.js` (295,153 bytes, SHA-256 `15327d9b82aded9b5eb6ecc2e144339bd77fef7456fd56325d292fcf4b3129a8`), identical to a local build. `GET /api/session` returns the itinerary's `schedule` |
+| Shopping hosted agent | `shopping-concierge-agent` version 13, image `azd-deploy-1792717862` (`sha256:613740e60567680dac78d113f5582aedffe7afc717a4eb227b3599c12575cad1`) | Active. One planning question through `azd ai agent invoke` completed and named version 13 (request `c0025a34c84d91420e29a54e29b34778`); it called only read-side functions |
+| Travel hosted agent | `travel-concierge-agent` version 16, image `azd-deploy-1792718094` (`sha256:f5d6229c55c959a34d70b364da02ee29815322890aeddf8a26fe1e380211ca7f`) | Active. One planning question completed and named version 16 (request `4a49003e27add5de2c3c1246d59cd3f2`); it called only read-side functions |
 
-Earlier API revisions no longer take traffic. Earlier hosted versions (Shopping 9 to 11,
-Travel 12 to 14) are no longer current.
+Earlier API revisions no longer take traffic, and the 2026-10-22 build's revisions
+(`…-1792646226`, `…-1792646585`) are superseded. Earlier hosted versions (Shopping 9 to 12,
+Travel 12 to 15) are no longer current.
 
 **Runbook agreement:** the presenter and the reviewer agree on one SHA-256 of this file after
 rehearsal. A file cannot contain its own hash, so the agreed value is recorded with the
@@ -304,7 +324,8 @@ delivery, not here.
   its [follow-up corrections](12-decision1-rollout-and-evaluation.md#phase-1-follow-up-corrections-2026-10-22),
   the [second follow-up](12-decision1-rollout-and-evaluation.md#phase-1-second-follow-up-2026-10-22),
   the [third follow-up](12-decision1-rollout-and-evaluation.md#phase-1-third-follow-up-2026-10-22),
-  the [fourth follow-up](12-decision1-rollout-and-evaluation.md#phase-1-fourth-follow-up-2026-10-22)
-  and the [UI rehearsal](12-decision1-rollout-and-evaluation.md#ui-rehearsal-2026-10-22).
+  the [fourth follow-up](12-decision1-rollout-and-evaluation.md#phase-1-fourth-follow-up-2026-10-22),
+  the [UI rehearsal](12-decision1-rollout-and-evaluation.md#ui-rehearsal-2026-10-22)
+  and its [corrections](12-decision1-rollout-and-evaluation.md#phase-1-rehearsal-corrections-2026-10-23).
 - **How the diagrams were made:**
   [architectures/drawio/showcase/PROVENANCE.md](../architectures/drawio/showcase/PROVENANCE.md).

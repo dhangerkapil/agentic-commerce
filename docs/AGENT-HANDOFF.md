@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-22 UTC**, updated after the phase-1 UI rehearsal. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-23 UTC**, updated after the phase-1 rehearsal corrections. Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,20 +9,41 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: phase-1 UI rehearsal (2026-10-22)
+### Latest continuation: phase-1 rehearsal corrections (2026-10-23)
+
+The external review of the rehearsal (2026-10-22 23:22Z) did not agree runbook candidate
+`9863c5d1…` and asked for four product corrections. All four are implemented in `62d87853`,
+tested, deployed and re-observed through both UIs within the limits below. Details:
+[docs/12, rehearsal corrections](12-decision1-rollout-and-evaluation.md#phase-1-rehearsal-corrections-2026-10-23).
+
+| Work | Status |
+| --- | --- |
+| Travel offer facts | Fixed. Facts are drawn before filtering, ids carry a digest of their terms, and a same-turn add refuses a hotel outside the searched limits. The saved reproduction no longer re-rolls. Live: a constrained swap showed the same 8.8 / $277.08 in the reply, the card and the stored itinerary |
+| Canonical Travel schedule | Fixed. The API returns the stored plan as `schedule` beside the numeric `days`; edits lay it out again; nothing is scheduled on the arrival day before landing plus an hour. The day panel and the activity cards render only from it. Live: T1's panel and cards matched the API's plan and the reply, not the search dates |
+| Unresolved approvals | Fixed in both apps. The approval is recorded in the tab when sent and restored before the first render; **New conversation** and the trust test are refused while it is unresolved; only a correlated order or booking releases it. Live only with an injected record (no approval sent): pinned after reload, reset refused with no request, read-only check *Still not settled* |
+| Prepare again | Fixed. Both controls send an explicit preparation sentence, and the specialists are told it is never a confirmation. Live: the sentence beside a live hold ran only *Request checkout* and returned a fresh hold; the button was not clicked after a real expiry |
+| Tests | Web: Shopping 85 + 22, Travel 107 + 22 (the App checks fail 16 of 22 on the previous `App`). Python: Travel full suite 1,131 passed, 6 failed (5 known baseline; the lockfile test, fixed); Shopping affected 288; shared evaluations 273 + 273. Not green: the 5 known failures per app remain |
+| Deployed | APIs from `e8832f0b` (lockfile-only on top of `62d87853`): `ac-shopping-api--azd-1792718625` (bundle `index-CmLxxdpX.js`) and `ac-travel-api--azd-1792718851` (bundle `index-B7hs_7Cn.js`), healthy at 100%. Hosted agents from `62d87853`: Shopping 13 and Travel 16, active; one planning question each completed |
+| Azure sign-in | The machine's Azure CLI default had moved to another tenant. Deployment used an isolated `AZURE_CONFIG_DIR`: a temporary copy of the Azure CLI profile whose default is the Caldova subscription (signed in as the Caldova admin), removed after use. The shared default was not changed. To deploy again without changing it, recreate such a copy and set `AZURE_CONFIG_DIR` only for the deploying process |
+| Deliberate interruption | One authorized, **one used** (2026-10-22). None remains. The monitor approval in `s-g4p2wqj6uu` remains **UNKNOWN**; no reapproval, new hold or replay is authorized for it |
+| Not done | <ul><li>Runbook hash agreement: a new candidate is proposed with the delivery, not agreed.</li><li>Not observed: the guard after a real unresolved approval, Prepare again after a real expiry on this build, the server-reported unknown card, a *not bound* line, native download/save, the hosted playground.</li><li>The Visa MCP integration: queued and **not** built; phase 2 waits for phase-1 acceptance.</li></ul> |
+
+### Earlier continuation: phase-1 UI rehearsal (2026-10-22)
 
 The external review accepted `aa8ca265` and `93330278`, and the user authorized browser use. Both
 deployed UIs were then rehearsed through `docs/DEMO-RUNBOOK.md`, on the API revisions and
-bundles it names. No code was changed and nothing was deployed. Details:
+bundles it names. No code was changed and nothing was deployed. It was a **partial** rehearsal:
+observed passes, observed defects and unobserved paths are separated below. Details:
 [docs/12, UI rehearsal](12-decision1-rollout-and-evaluation.md#ui-rehearsal-2026-10-22).
 
 | Work | Status |
 | --- | --- |
-| Rehearsed | <ul><li>The restore gate.</li><li>Travel T1–T4 with a reload while an approval was waiting, and X1.</li><li>Shopping S1–S5 with the console verdict counts.</li><li>A busy conversation and countdown zero.</li><li>One user-authorized interruption: Stop pressed during an approval.</li></ul> Simulated booking AC-JJWVHW and order ORD-GR9DY9; no payment |
-| Runbook corrections from the rehearsal | <ul><li>X1 needs **New conversation** first.</li><li>**Prepare again** after an expiry can be refused by Decision-1: the agent tried to confirm the expired hold, refused at 11%.</li><li>T2 is kept out of customer demos: its recovery reply said a 7/10 hotel met the 8.5 minimum.</li><li>Don't scroll to the Trip column's activity dates or Day by day: they show search dates.</li></ul> |
-| Open product defects (need a decision) | <ul><li>T2's reply can misstate a constraint the agent relaxed.</li><li>The API sends `days` as a count, so the UI cannot show the generated day plan.</li></ul> |
-| Not observed | The server-reported *Order/Booking status unknown* card; a *not bound* receipt line; a desktop browser saving the evidence file; the hosted playground |
-| Not done | <ul><li>Runbook hash agreement with the reviewer.</li><li>The Visa MCP integration: queued and **not** built.</li></ul> |
+| Observed passes | <ul><li>The restore gate.</li><li>Travel T1's reply and totals, T2's truthful partial-stop accounting, T3 with a reload while an approval was waiting, T4's server-recorded receipt, and X1 in a fresh conversation.</li><li>Shopping S1–S4 with the console verdict counts; S5's export content (native download/save unobserved).</li><li>A busy conversation and countdown zero.</li></ul> Simulated booking AC-JJWVHW and order ORD-GR9DY9; no payment |
+| Observed defects (fixed on 2026-10-23, see above) | <ul><li>T2: filtered and unfiltered searches produced different rating/price facts for the same offer ID, and the add resolved the later facts (7/10) while the reply quoted 8.5.</li><li>The day panel and activity cards showed search dates, not the stored day plan.</li><li>**Prepare again** sent checkout wording that was routed to *Confirm checkout* (refused by Decision-1 at 11%).</li><li>**New conversation** stayed enabled while an approval was unresolved, and cleared the paused screen when clicked.</li></ul> |
+| Runbook step | X1 needs **New conversation** first: the trust-test card shows only on an empty conversation |
+| Deliberate interruption | One authorized, **one used** (Stop during a Shopping approval); no remaining deliberate interruption is authorized. Its monitor approval in `s-g4p2wqj6uu` (user `demo-ktz0dr7l`, sku-MOBL02, $428.52; Approve 22:58:53.520Z, Stop 22:58:54.671Z) remains **UNKNOWN**. The 23:00:00Z read showed no order and an awaiting hold, which does not settle it. New conversation at 23:00:24.163Z is not cancellation or reconciliation, and ORD-GR9DY9 is a different laptop order. No reapproval, new hold or replay is authorized for it |
+| Not observed | The server-reported *Order/Booking status unknown* card (not deliberately induced); a *not bound* receipt line; a desktop browser saving the evidence file; the hosted playground |
+| Not done then | <ul><li>Runbook hash agreement with the reviewer: candidate `9863c5d1…` was not agreed.</li><li>The Visa MCP integration: queued and **not** built.</li></ul> |
 
 ### Earlier continuation: phase-1 fourth follow-up (2026-10-22)
 
@@ -39,7 +60,7 @@ The export is fixed in `aa8ca265`, and only the hosted agents were redeployed. D
 | --- | --- |
 | P2: hosted outcome records not exported | Fixed. `turn_exception`, `turn_reconciled` and a late `turn_producer_ended` now go out on short spans of their own (`telemetry.exported_span`) in the turn's trace. Each span carries the domain, session and turn, and the user as a pseudonym; the exception detail is redacted. Exporter-level tests cover an absent, a non-recording and a finished request span. Hosted tests cover a pre-stream failure, a secret-bearing provider error and a late run end; all three fail on the previous adapter |
 | Query helper | The private `aiq.ps1` now: <ul><li>keeps a redacted error and exits non-zero on failure;</li><li>separates zero rows from failure, and states its time window;</li><li>joins multi-line queries, which `az.cmd` otherwise cuts at the first line.</li></ul> |
-| Deployed | Hosted agents Shopping 12 and Travel 15, from `aa8ca265`, active. APIs unchanged on their `8e406438` revisions |
+| Deployed | Hosted agents Shopping 12 and Travel 15, from `aa8ca265`, active (superseded on 2026-10-23 by 13 and 16). APIs unchanged on their `8e406438` revisions |
 | Live checks | One request with no user words per domain: `response.completed` with the generic failure reply. Its `ac.turn_exception` and `ac.turn_reconciled` records were read back from Application Insights in the request's operation, with the turn's identity and a pseudonymous user. A Decision-1 stop and a late run end were not triggered live |
 | Docs | Runbook corrections: <ul><li>names the generic failure reply;</li><li>keeps the committed-receipt exception;</li><li>separates request duration from client elapsed;</li><li>discloses the bookkeeping in the earlier `-f` attempt;</li><li>lists the UI steps still to rehearse.</li></ul> |
 | Tests | Shared evaluations 273 + 273 passed. Affected app test files 141 + 121 passed. Full suites not re-run: their last result is 5 known failures per app, so they are not green |
