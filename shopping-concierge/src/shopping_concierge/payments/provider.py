@@ -16,21 +16,34 @@ Cybersource sandbox. Its purchase flow, for one consented cart or itinerary:
 1. **Instruction** (before consent is redeemed, once the consumer has authenticated with
    Visa): ``initiate-purchase-instruction`` with the consumer id, the enrolled card, the
    consumer's genuine assurance and limits equal to the held amount, currency, expiry and
-   merchant. Recorded as ``instr-<hold>``.
+   merchant. Recorded as ``instr-<hold>``. Reached only from the assurance intake, which
+   refuses until Visa's ceremony can be verified.
 2. **Credential** (after redemption): ``get-transaction-credentials`` for this exact
    merchant, amount and currency, on that instruction. One attempt.
 3. **Authorization** at Cybersource with the network token and cryptogram, capture off.
-   One attempt, under the purchase's merchant reference.
+   One attempt, under this attempt's own reference (``<business ref>-a<attempt>``), which
+   is also the ``transactionReferenceId`` Visa sees, so a processor record can be tied to
+   exactly one attempt.
 4. **Report** the processor's outcome — approval or decline, with the processor's own
    codes — through ``confirmations``. One attempt.
 
 Every step is written to the ledger before it is sent, and an unknown result at any step
 leaves the purchase ``unknown``: it is reconciled by read-only lookups, never repeated.
+Only an answer the contract proves was not executed releases that protection.
+
+Money and reporting are separate facts. The processor's answer is recorded before the
+report is attempted, and nothing after it — reporting, auditing, cleanup, or a write that
+fails — changes it: a granted authorization stays ``authorized``/``HELD`` with its
+processor reference, and the order or booking is written, whatever happens next. What
+happened to the report is kept in its own field. Only an authoritative reversal
+(:meth:`VisaSandboxProvider.reverse`) moves an authorized purchase on and lets it be
+attempted again; an exact reconciliation can only settle an unknown one as authorized.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 import uuid
@@ -38,7 +51,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any
+from typing import Any, TypeVar
 
 from .. import store, telemetry
 from . import assurance, contract, ledger, processor
@@ -47,7 +60,7 @@ from .contract import ContractError
 from .jose import Signer
 from .jwks import JwksError, encryption_key
 from .keyvault import FolderSecretSource, KeyVaultClient, KeyVaultSigner, SecretSource, VaultError
-from .mcp import McpError, McpSession, SessionOwner
+from .mcp import CloseResult, McpError, McpSession, SessionOwner
 from .principal import PaymentPrincipal, consumer_id, current, same_owner
 from .settings import INVALID, SIMULATED, VISA_SANDBOX, PaymentSettings, payment_settings
 from .token import DISCOVERY, VIC, TokenError, VisaCredentialBundle, load_bundle, mint
@@ -144,6 +157,15 @@ def _unpinned_parser(payload: Any) -> processor.NetworkCredential:
     )
 
 
+async def _close_client(client: processor.SandboxClient) -> None:
+    """Close a processor client. Logged, never raised: closing must not replace the
+    processor's answer that came before it."""
+    try:
+        await client.aclose()
+    except Exception:  # noqa: BLE001 - see the docstring
+        logger.exception("payments: could not close the processor client")
+
+
 class SimulatedProvider:
     name = SIMULATED
     simulated = True
@@ -213,9 +235,9 @@ class VisaSandboxProvider:
         self._vault: KeyVaultClient | None = None
         self._bundle: VisaCredentialBundle | None = None
         self._bundle_at = 0.0
-        #: Sessions opened and not yet closed. Normally empty between calls; shutdown
-        #: DELETEs whatever an interrupted call left behind.
-        self._sessions: set[McpSession] = set()
+        #: Sessions opened and not yet closed, with whom each was opened for. Normally empty
+        #: between calls; shutdown DELETEs, or awaits the DELETE of, whatever is left.
+        self._sessions: dict[McpSession, PaymentPrincipal | None] = {}
 
     # -- configuration --------------------------------------------------------------
 
@@ -406,7 +428,7 @@ class VisaSandboxProvider:
             base_url=self.settings.visa_base_url, token=token, owner=owner,
             transport=self._mcp_transport, timeout_s=self.settings.call_timeout_s, clock=self._clock,
         )
-        self._sessions.add(session)
+        self._sessions[session] = principal
         try:
             await session.open()
         except BaseException:
@@ -416,12 +438,41 @@ class VisaSandboxProvider:
         return session
 
     async def _close(self, session: McpSession | None, principal: PaymentPrincipal | None, reason: str) -> Any:
+        """Close ``session`` and record how that went. Never raises, except to propagate a
+        cancellation: a cleanup failure must not replace the payment outcome it follows.
+
+        The session stays in ``_sessions`` until its DELETE has answered or given up, so a
+        close whose caller was cancelled is still awaited, within its bound, at shutdown.
+        """
         if session is None:
             return None
-        self._sessions.discard(session)
-        if reason == "completion" and session.token_expired:
-            reason = "expiry"
-        closed = await session.close(reason)
+        try:
+            if reason == "completion" and session.token_expired:
+                reason = "expiry"
+        except Exception:  # noqa: BLE001 - a clock fault must not stop the DELETE
+            logger.exception("payments: could not read the session token's expiry")
+        try:
+            closed = await session.close(reason)
+        except asyncio.CancelledError:
+            # session.close has already recorded an interim "close_unconfirmed"; record it
+            # and let the cancellation through. The DELETE itself carries on.
+            await self._audit_close(session, principal, session.close_result)
+            raise
+        except Exception:  # noqa: BLE001 - see the docstring
+            logger.exception("payments: the MCP session close failed")
+            closed = session.close_result or CloseResult(
+                "close_unconfirmed", reason, None, session.ref, self._clock(),
+            )
+        self._sessions.pop(session, None)
+        await self._audit_close(session, principal, closed)
+        return closed
+
+    async def _audit_close(
+        self, session: McpSession, principal: PaymentPrincipal | None, closed: CloseResult | None,
+    ) -> None:
+        """The close, durably and in telemetry. Says "closed" only for an acknowledged DELETE."""
+        if closed is None:
+            return
         record = {
             "id": session.ref or f"mcps-unopened-{uuid.uuid4().hex[:12]}",
             "userId": principal.user_id if principal else "operator",
@@ -429,19 +480,25 @@ class VisaSandboxProvider:
             "owner": principal.owner() if principal else {"org": self.settings.visa_org_id},
             "purpose": session.token_purpose, "protocolVersion": session.protocol_version,
             "closeOutcome": closed.outcome, "closeReason": closed.reason,
-            "closeHttpStatus": closed.http_status,
+            "closeHttpStatus": closed.http_status, "closeCancelled": closed.cancelled,
             "remoteDeletionConfirmed": closed.remote_deletion_confirmed,
+            "remoteSessionPossible": closed.remote_session_possible,
             "createdAt": self._clock(),
         }
         try:
             await ledger.save_record(record)
         except Exception:  # noqa: BLE001 - an audit write must not mask the payment outcome
             logger.exception("payments: could not record the MCP session close")
-        telemetry.guardrail_event(
-            "payment_session_closed", action="recorded", detail=closed.outcome,
-            remote_deletion_confirmed=closed.remote_deletion_confirmed,
-        )
-        return closed
+        if closed.outcome == "not_opened":
+            return
+        try:
+            telemetry.guardrail_event(
+                "payment_session_closed" if closed.remote_deletion_confirmed else "payment_session_close_unconfirmed",
+                action="recorded", detail=closed.outcome,
+                remote_deletion_confirmed=closed.remote_deletion_confirmed,
+            )
+        except Exception:  # noqa: BLE001 - telemetry must not mask the payment outcome
+            logger.exception("payments: could not emit the session-close event")
 
     async def discover(self, *, conversation: str = "") -> dict[str, Any]:
         """Authenticated initialize, ``tools/list`` and DELETE, with a discovery token."""
@@ -464,7 +521,12 @@ class VisaSandboxProvider:
     async def create_instruction(self, *, hold: dict[str, Any], evidence: AssuranceEvidence | None) -> dict[str, Any]:
         """Create the consumer's purchase instruction for one hold, from genuine assurance.
 
-        Called by the assurance intake endpoint, never by a tool. Uses the evidence once.
+        Reached only from the assurance intake, never by a tool. The evidence must have been
+        given to *create* an instruction for this hold, amount, merchant and card, and it is
+        spent atomically before the one mutating call is sent: it backs at most one request,
+        whatever the answer. Only an answer proved not executed records ``not_sent``; a tool
+        error, a lost answer, or success without an instruction id is ``unknown``. Either
+        way the hold's record stays, so the hold never gets a second instruction.
         """
         principal = self._principal()
         if not self._ceremony():
@@ -480,8 +542,10 @@ class VisaSandboxProvider:
             evidence, principal=principal, hold_id=str(hold["id"]), amount=amount, currency="USD",
             merchant_name=merchant["name"], enrollment_ref=str(enrollment["enrollmentRef"]), now=self._clock(),
         )
+        doc_id = instruction_doc_id(str(hold["id"]))
+        await self._spend(evidence, principal, used_by=doc_id)
         doc = {
-            "id": instruction_doc_id(str(hold["id"])), "userId": principal.user_id, "kind": "instruction",
+            "id": doc_id, "userId": principal.user_id, "kind": "instruction",
             "owner": principal.owner(), "holdId": str(hold["id"]), "consumerRef": consumer,
             "enrollmentRef": str(enrollment["enrollmentRef"]), "evidenceId": evidence.evidence_id,
             "limits": {"amount": amount, "currency": "USD", "merchant": merchant["name"], "expiresAt": expires_at},
@@ -507,14 +571,13 @@ class VisaSandboxProvider:
         doc["requestFingerprint"] = ledger.fingerprint(args)
         await ledger.save_record(doc)
         session = None
-        answer = None
         try:
             session = await self._open_session(principal, purpose=VIC)
             contract.require_callable("initiate-purchase-instruction", contract.assess(await session.list_tools(), pinned=self._pins()))
             answer = await session.call_tool("initiate-purchase-instruction", args, mutating=True)
         except (ContractError, McpError, TokenError, JwksError, VaultError) as exc:
-            # Nothing was sent: the failure came before the one mutating call. The hold's
-            # record says so, rather than staying "dispatching" and blocking it forever.
+            # Raised only before the one mutating call: opening, listing and the contract
+            # check send nothing that creates. The record says so instead of "dispatching".
             doc.update({"state": ledger.NOT_SENT, "failure": getattr(exc, "code", "") or type(exc).__name__})
             await ledger.save_record(doc)
             raise
@@ -526,19 +589,24 @@ class VisaSandboxProvider:
         instruction_id = str((data or {}).get("instructionId") or "")
         doc.update({
             "state": "active" if outcome == "succeeded" and instruction_id else
-                     ledger.UNKNOWN if outcome in ("unknown",) else
-                     ledger.NOT_SENT if outcome == "not_executed" else ledger.FAILED_SAFE,
-            "instructionId": instruction_id, "correlation": answer.correlation_id or str((payload or {}).get("correlationId") or ""),
+                     ledger.NOT_SENT if outcome == "not_executed" else ledger.UNKNOWN,
+            "outcome": outcome, "instructionId": instruction_id,
+            "correlation": answer.correlation_id or str((payload or {}).get("correlationId") or ""),
             "delivery": answer.delivery, "httpStatus": answer.http_status,
         })
         await ledger.save_record(doc)
-        spent = evidence.record()
-        spent.update({"userId": principal.user_id, "used_by": instruction_id or doc["id"]})
-        await ledger.save_record(spent)
         return doc
 
     async def cancel_instruction(self, *, hold_id: str, evidence: AssuranceEvidence | None) -> dict[str, Any]:
-        """Cancel an instruction before money moves. Needs fresh assurance; one attempt."""
+        """Cancel an instruction before money moves. One attempt, on fresh assurance.
+
+        The evidence must have been given to *cancel* this instruction — its id, hold, card,
+        amount and merchant — after it was created. It is spent atomically, and the
+        instruction moves to ``cancelling`` only if nobody changed it since it was read, both
+        before anything is sent; so two cancellations cannot both be sent. Only an answer
+        proved not executed puts the instruction back to ``active``; a tool error or a lost
+        answer leaves it ``cancel_unknown``, which no purchase can use.
+        """
         principal = self._principal()
         doc = await store.read(ledger.CONTAINER, instruction_doc_id(hold_id), principal.user_id)
         if not doc or not same_owner(doc.get("owner"), principal):
@@ -546,28 +614,41 @@ class VisaSandboxProvider:
         if doc.get("state") != "active":
             raise ledger.NoReplay("instruction_not_active", "the instruction is not active", state=str(doc.get("state")))
         evidence = assurance.check_fresh_for_change(
-            evidence, principal=principal, instruction_created_at=float(doc.get("createdAt") or 0), now=self._clock(),
+            evidence, principal=principal, instruction=doc, intent=assurance.INTENT_CANCEL, now=self._clock(),
         )
+        await self._spend(evidence, principal, used_by=f"cancel:{doc['id']}")
         args = {"clientReferenceId": str(uuid.uuid4()), "instructionId": doc["instructionId"],
                 "assuranceData": evidence.verification}
-        doc.update({"state": "cancelling", "cancelFingerprint": ledger.fingerprint(args)})
-        await ledger.save_record(doc)
+        try:
+            doc = await ledger.transition(doc, state="cancelling", cancelFingerprint=ledger.fingerprint(args),
+                                          cancelEvidenceId=evidence.evidence_id)
+        except store.PreconditionFailed:
+            raise ledger.NoReplay("instruction_changed", "the instruction changed while this cancellation was prepared") from None
         session = None
-        answer = None
         try:
             session = await self._open_session(principal, purpose=VIC)
             contract.require_callable("cancel-purchase-instruction", contract.assess(await session.list_tools(), pinned=self._pins()))
             answer = await session.call_tool("cancel-purchase-instruction", args, mutating=True)
-        except (ContractError, McpError, TokenError, JwksError, VaultError):
-            doc["state"] = "active"
+        except (ContractError, McpError, TokenError, JwksError, VaultError) as exc:
+            doc.update({"state": "active", "cancelFailure": getattr(exc, "code", "") or type(exc).__name__})
             await ledger.save_record(doc)
             raise
         finally:
             await self._close(session, principal, "cancellation")
         outcome = answer.outcome()
-        doc["state"] = {"succeeded": "cancelled", "not_executed": "active"}.get(outcome, ledger.UNKNOWN if outcome == "unknown" else "cancel_failed")
+        doc.update({
+            "state": {"succeeded": "cancelled", "not_executed": "active"}.get(outcome, "cancel_unknown"),
+            "cancelOutcome": outcome, "cancelDelivery": answer.delivery, "cancelHttpStatus": answer.http_status,
+        })
         await ledger.save_record(doc)
         return doc
+
+    @staticmethod
+    async def _spend(evidence: AssuranceEvidence, principal: PaymentPrincipal, *, used_by: str) -> None:
+        """Spend single-use evidence, atomically, before the call it authorizes is sent."""
+        if not await ledger.consume(f"assure-{evidence.evidence_id}", user_id=principal.user_id,
+                                    used_by=used_by, owner=principal.owner()):
+            raise AssuranceError("assurance_already_used", "the evidence was already spent")
 
     # -- execution --------------------------------------------------------------------
 
@@ -614,29 +695,71 @@ class VisaSandboxProvider:
     async def _settle_interrupted(
         self, claim: ledger.Claim, code: str, message: str, refs: dict[str, str],
     ) -> PaymentOutcome:
+        """Report an attempt something interrupted, from what the steps prove about money.
+
+        An authorization that had already been granted stays granted: the outcome is
+        ``authorized`` and the order is written, because the money is held whatever failed
+        afterwards. That failure is recorded beside it, not instead of it.
+        """
         state, exposure = self._state_after_error(claim)
+        # A processor answer that is known — granted or refused — is still owed to Visa.
+        owed = {"report": "pending"} if state in (ledger.AUTHORIZED, ledger.DECLINED) and not claim.doc.get("report") else {}
         try:
-            await ledger.settle(claim, state=state, exposure=exposure, failure=code)
+            await ledger.settle(claim, state=state, exposure=exposure, failure=code, **owed)
         except Exception:  # noqa: BLE001 - the record still says dispatching, which blocks
             logger.exception("payments: could not record an interrupted attempt")
-            state = ledger.UNKNOWN
+        if state == ledger.AUTHORIZED:
+            transaction = self._authorized_transaction(claim)
+            if transaction:
+                refs["processorTransactionId"] = transaction
+            return PaymentOutcome(
+                self.name, False, "authorized", "HELD",
+                "Authorized in the Cybersource sandbox (not captured). A later step failed and is "
+                "recorded for follow-up; it does not change the authorization.",
+                code=code, references=refs,
+            )
         status = {ledger.NOT_SENT: "not_sent", ledger.FAILED_SAFE: "failed_safe"}.get(state, "unknown")
         return PaymentOutcome(self.name, False, status, exposure, message, code=code, references=refs)
+
+    @staticmethod
+    def _authorized_transaction(claim: ledger.Claim) -> str:
+        for step in reversed(claim.doc.get("steps") or []):
+            if step.get("op") == "authorize" and step.get("processorTransactionId"):
+                return str(step["processorTransactionId"])
+        return str(claim.doc.get("processorTransactionId") or "")
 
     @staticmethod
     def _state_after_error(claim: ledger.Claim) -> tuple[str, str]:
         """Where an interrupted attempt stands, from the steps that actually ran.
 
-        Nothing sent: ``not_sent``. An authorization begun and not answered: money may be
-        held. A credential request begun and not answered: no money, but no repeat
-        either. A credential issued and never used: ``failed_safe``.
+        Money first, and monotonic: a granted authorization is ``authorized``/``HELD``
+        whatever happened to reporting, auditing or cleanup after it; one answered as held
+        for review or partially granted is ``unknown``/``HELD``; one begun with no answer,
+        or answered without proof, is ``unknown``/``POSSIBLE``; one the processor refused
+        outright is ``declined``. Without an authorization: nothing sent is ``not_sent``;
+        any step without a proven outcome is ``unknown``; a credential issued and never
+        used is ``failed_safe``.
         """
-        steps = claim.doc.get("steps") or []
+        doc = claim.doc
+        if doc.get("state") == ledger.AUTHORIZED:
+            return ledger.AUTHORIZED, "HELD"
+        steps = doc.get("steps") or []
+        authorizations = [s for s in steps if s.get("op") == "authorize"]
+        if authorizations:
+            answered = str(authorizations[-1].get("state") or "")
+            exposure = str(authorizations[-1].get("exposure") or "")
+            if answered == "authorized":
+                return ledger.AUTHORIZED, "HELD"
+            if exposure == "HELD":
+                return ledger.UNKNOWN, "HELD"
+            if exposure == "NOT_AUTHORIZED":
+                return ledger.DECLINED, "NOT_AUTHORIZED"
+            if answered == "not_sent":
+                return ledger.FAILED_SAFE, "NONE"
+            return ledger.UNKNOWN, "POSSIBLE"
         if all(s.get("state") == "not_executed" for s in steps):
             return ledger.NOT_SENT, "NONE"
-        if any(s.get("op") == "authorize" and s.get("state") in (ledger.DISPATCHING, "unknown") for s in steps):
-            return ledger.UNKNOWN, "POSSIBLE"
-        if any(s.get("state") in (ledger.DISPATCHING, "unknown") for s in steps):
+        if any(s.get("state") != "succeeded" for s in steps):
             return ledger.UNKNOWN, "NONE"
         return ledger.FAILED_SAFE, "NONE"
 
@@ -645,7 +768,7 @@ class VisaSandboxProvider:
         instruction: dict[str, Any], refs: dict[str, str],
     ) -> PaymentOutcome:
         merchant = self._merchant()
-        transaction_ref = f"{purchase.business_ref}-a{claim.attempt}"
+        transaction_ref = claim.transaction_reference
         refs["transactionReference"] = transaction_ref
         request = {
             "clientReferenceId": str(uuid.uuid4()),
@@ -673,7 +796,7 @@ class VisaSandboxProvider:
                               httpStatus=answer.http_status, correlation=correlation)
         if correlation:
             refs["visaCorrelation"] = correlation
-        if outcome in ("succeeded", "unknown"):
+        if outcome != "not_executed":
             # Local bookkeeping, not a statement about Visa's record: once a credential
             # was issued, or may have been, this instruction never backs another request.
             instruction.update({"state": "used" if outcome == "succeeded" else "in_doubt",
@@ -687,17 +810,16 @@ class VisaSandboxProvider:
             return PaymentOutcome(self.name, False, "not_sent", "NONE",
                                   "Visa did not issue a payment credential; nothing was charged.",
                                   code="credential_not_issued", references=refs)
-        if outcome == "unknown":
+        if outcome != "succeeded":
+            # Unknown, or a tool that ran and reported an error: either may have issued a
+            # credential before failing. No money moved — nothing was authorized — and the
+            # request is never repeated for this purchase.
             await ledger.settle(claim, state=ledger.UNKNOWN, exposure="NONE")
             return PaymentOutcome(self.name, False, "unknown", "NONE",
                                   "It is not known whether Visa issued the payment credential. Nothing "
                                   "was charged with it, and it is not requested again.",
-                                  code="credential_outcome_unknown", references=refs)
-        if outcome == "failed":
-            await ledger.settle(claim, state=ledger.FAILED_SAFE, exposure="NONE")
-            return PaymentOutcome(self.name, False, "failed_safe", "NONE",
-                                  "Visa refused to issue a payment credential; nothing was charged.",
-                                  code="credential_refused", references=refs)
+                                  code="credential_tool_error" if outcome == "tool_error" else "credential_outcome_unknown",
+                                  references=refs)
         try:
             credential = self._parse(payload)
         except ContractError as exc:
@@ -710,50 +832,66 @@ class VisaSandboxProvider:
         client = processor.SandboxClient(creds, transport=self._processor_transport,
                                          timeout_s=self.settings.call_timeout_s, clock=self._clock)
         payload_to_send = processor.network_token_authorization(
-            reference=purchase.business_ref, amount=purchase.amount, currency=purchase.currency,
+            reference=transaction_ref, amount=purchase.amount, currency=purchase.currency,
             credential=credential,
         )
         fingerprint = ledger.fingerprint({
-            "reference": purchase.business_ref, "amount": purchase.amount, "currency": purchase.currency,
+            "reference": transaction_ref, "amount": purchase.amount, "currency": purchase.currency,
             "attempt": claim.attempt,
         })
-        step = await ledger.begin_step(claim, "authorize", request_fingerprint=fingerprint,
-                                       client_reference=purchase.business_ref)
         try:
+            step = await ledger.begin_step(claim, "authorize", request_fingerprint=fingerprint,
+                                           client_reference=transaction_ref)
             answer_p = await processor.authorize(client, payload_to_send)
         finally:
-            await client.aclose()
+            await _close_client(client)
             payload_to_send.clear()
             del credential
         result = processor.classify_authorization(answer_p)
-        await ledger.end_step(claim, step, state=result.state.lower(), exposure=result.exposure,
-                              processorTransactionId=result.transaction_id, reason=result.reason,
-                              correlation=answer_p.correlation_id, httpStatus=answer_p.status)
+        state, status, exposure, message = self._money_after_authorization(result)
         if result.transaction_id:
             refs["processorTransactionId"] = result.transaction_id
+        owes_report = status in ("authorized", "declined")
 
-        if result.state == "AUTHORIZED":
-            state, status, exposure = ledger.AUTHORIZED, "authorized", "HELD"
-            message = "Authorized in the Cybersource sandbox (not captured)."
-        elif result.exposure == "NOT_AUTHORIZED":
-            state, status, exposure = ledger.DECLINED, "declined", "NOT_AUTHORIZED"
-            message = "The payment was declined; nothing is held."
-        elif result.state == "NOT_SENT":
-            state, status, exposure = ledger.NOT_SENT, "not_sent", "NONE"
-            message = "The authorization was not sent; nothing was charged."
-        else:
-            state, status, exposure = ledger.UNKNOWN, "unknown", result.exposure
-            message = ("The payment's outcome is not known. It is not attempted again; it is "
-                       "reconciled from the processor's records.")
+        # The processor's answer is the money truth. It is recorded before anything else is
+        # attempted — each write on its own, so one failing does not skip the other — and
+        # nothing after this point, reporting, auditing or cleanup, can change it.
+        try:
+            await ledger.end_step(claim, step, state=result.state.lower(), exposure=result.exposure,
+                                  processorTransactionId=result.transaction_id, reason=result.reason,
+                                  correlation=answer_p.correlation_id, httpStatus=answer_p.status)
+        except Exception:  # noqa: BLE001 - the stored record still blocks; see _state_after_error
+            logger.exception("payments: could not record the authorization's answer")
+        try:
+            await ledger.settle(claim, state=state, exposure=exposure,
+                                processorTransactionId=result.transaction_id,
+                                report="pending" if owes_report else "not_applicable")
+        except Exception:  # noqa: BLE001 - as above
+            logger.exception("payments: could not record the payment's state")
 
         report = "not_applicable"
-        if status in ("authorized", "declined"):
+        if owes_report:
             report = await self._report(session, claim, instruction, purchase, transaction_ref, result)
-        await ledger.settle(claim, state=state, exposure=exposure, report=report,
-                            processorTransactionId=result.transaction_id)
+            try:
+                await ledger.record_report(claim, report)
+            except Exception:  # noqa: BLE001 - reporting is tracked apart from the money
+                logger.exception("payments: could not record the report's state")
         refs["report"] = report
         return PaymentOutcome(self.name, False, status, exposure, message,
                               code=(result.reason or "").lower(), references=refs)
+
+    @staticmethod
+    def _money_after_authorization(result: processor.ProcessorResult) -> tuple[str, str, str, str]:
+        """Ledger state, outcome status, exposure and wording for one processor answer."""
+        if result.state == "AUTHORIZED":
+            return ledger.AUTHORIZED, "authorized", "HELD", "Authorized in the Cybersource sandbox (not captured)."
+        if result.exposure == "NOT_AUTHORIZED":
+            return ledger.DECLINED, "declined", "NOT_AUTHORIZED", "The payment was declined; nothing is held."
+        if result.state == "NOT_SENT":
+            return ledger.NOT_SENT, "not_sent", "NONE", "The authorization was not sent; nothing was charged."
+        return (ledger.UNKNOWN, "unknown", result.exposure,
+                "The payment's outcome is not known. It is not attempted again; it is reconciled "
+                "from the processor's records.")
 
     async def _report(
         self, session: McpSession, claim: ledger.Claim, instruction: dict[str, Any], purchase: Purchase,
@@ -785,22 +923,40 @@ class VisaSandboxProvider:
                 "merchantData": {"merchantName": self._merchant()["name"]},
             }],
         }
-        step = await ledger.begin_step(claim, "report", request_fingerprint=ledger.fingerprint(request),
-                                       client_reference=request["clientReferenceId"])
-        answer = await session.call_tool("confirmations", request, mutating=True)
-        outcome = answer.outcome()
-        await ledger.end_step(claim, step, state=outcome, delivery=answer.delivery,
-                              httpStatus=answer.http_status, correlation=answer.correlation_id)
+        try:
+            step = await ledger.begin_step(claim, "report", request_fingerprint=ledger.fingerprint(request),
+                                           client_reference=request["clientReferenceId"])
+        except Exception:  # noqa: BLE001 - not recorded, so not sent: still owed to Visa
+            logger.exception("payments: could not record the report step; the report was not sent")
+            return "not_reported"
+        try:
+            answer = await session.call_tool("confirmations", request, mutating=True)
+            outcome = answer.outcome()
+            delivery, status, correlation = answer.delivery, answer.http_status, answer.correlation_id
+        except Exception:  # noqa: BLE001 - it may have left; an uncertain report is never resent
+            logger.exception("payments: the report call failed after it was recorded")
+            outcome, delivery, status, correlation = "unknown", "sent_unknown", None, ""
+        try:
+            await ledger.end_step(claim, step, state=outcome, delivery=delivery,
+                                  httpStatus=status, correlation=correlation)
+        except Exception:  # noqa: BLE001 - the returned state still says what happened
+            logger.exception("payments: could not record the report's answer")
         return {"succeeded": "reported", "not_executed": "not_reported"}.get(outcome, "report_" + outcome)
 
     # -- reconciliation ---------------------------------------------------------------
 
     async def reconcile(self, business_ref: str) -> dict[str, Any]:
-        """Settle an unknown purchase from the processor's records. Read-only; never re-sends.
+        """Settle an unknown authorization from the processor's own records. Read-only.
 
-        Settles only on positive evidence: a transaction the processor shows for this
-        merchant reference. An empty search does not settle anything, because search
-        indexes lag and absence is not proof.
+        Settles ``authorized`` only when exactly one record matches the attempt in every
+        respect :func:`processor.authorization_mismatches` checks — this attempt's exact
+        reference, our merchant, an authorization that succeeded, the purchase's amount
+        and currency, nothing reversing, voiding, refunding or capturing it, and no partial
+        amount. A transaction id the attempt already received is retrieved first; the
+        search by exact reference is the fallback. No record, several, a wrong or partial
+        one, or a reversed one leaves it unresolved; so does an empty search, because
+        indexes lag and absence is not proof. Every look is noted on the record. Nothing
+        is ever sent that could create, change or reverse a payment.
         """
         principal = self._principal()
         doc = await ledger.read(business_ref, principal.user_id)
@@ -808,37 +964,174 @@ class VisaSandboxProvider:
             return {"reconciled": False, "reason": "not_found"}
         if doc.get("state") not in ledger.BLOCKING:
             return {"reconciled": False, "reason": "not_unknown", "state": doc.get("state")}
+        authorizations = [s for s in doc.get("steps") or [] if s.get("op") == "authorize"]
+        if not authorizations:
+            # The unknown is about Visa's credential issuance; no authorization was sent,
+            # so the processor's records cannot settle it either way.
+            return {"reconciled": False, "reason": "no_authorization_attempted"}
+        step = authorizations[-1]
+        reference = str(step.get("clientReference") or "")
+        purchase = doc.get("purchase") or {}
+        amount, currency = str(purchase.get("amount") or ""), str(purchase.get("currency") or "")
+        if not reference or not amount or not currency:
+            return {"reconciled": False, "reason": "attempt_not_identifiable"}
+
         creds = await self.processor_credentials()
         client = processor.SandboxClient(creds, transport=self._processor_transport,
                                          timeout_s=self.settings.call_timeout_s, clock=self._clock)
+        candidates: list[Any] = []
+        source = ""
         try:
-            answer = None
-            for attempt in range(3):
-                answer = await processor.search_by_reference(client, business_ref)
-                if answer.ok:
-                    break
+            known = str(step.get("processorTransactionId") or "")
+            if processor.TRANSACTION_ID.fullmatch(known):
+                answer = await self._read_with_retries(lambda: processor.retrieve(client, known))
+                if answer.ok and isinstance(answer.body, dict):
+                    candidates, source = [answer.body], "retrieve"
+            if not candidates:
+                answer = await self._read_with_retries(lambda: processor.search_by_reference(client, reference))
+                source = "search"
+                if answer.ok and isinstance(answer.body, dict):
+                    embedded = answer.body.get("_embedded") or {}
+                    candidates = [h for h in embedded.get("transactionSummaries") or [] if isinstance(h, dict)]
         finally:
-            await client.aclose()
-        hits = []
-        if answer is not None and answer.ok and isinstance(answer.body, dict):
-            embedded = answer.body.get("_embedded") or {}
-            hits = [h for h in embedded.get("transactionSummaries") or [] if isinstance(h, dict)]
-        if len(hits) != 1:
-            return {"reconciled": False, "reason": "no_single_match", "matches": len(hits)}
+            await _close_client(client)
+
+        verdicts = [
+            processor.authorization_mismatches(c, reference=reference, merchant_id=creds.merchant_id,
+                                               amount=amount, currency=currency)
+            for c in candidates
+        ]
+        matches = [c for c, misses in zip(candidates, verdicts) if not misses]
         claim = ledger.Claim(doc)
-        status = str(((hits[0].get("applicationInformation") or {}).get("reasonCode")) or "")
-        claim.doc.setdefault("reconciliation", []).append({
-            "at": self._clock(), "source": "processor_search", "transactionId": hits[0].get("id"),
-            "reasonCode": status,
-        })
-        if status == "100":
-            await ledger.settle(claim, state=ledger.AUTHORIZED, exposure="HELD", reconciled=True)
-            return {"reconciled": True, "state": ledger.AUTHORIZED}
-        await ledger.settle(claim, state=ledger.UNKNOWN, exposure="POSSIBLE")
-        return {"reconciled": False, "reason": "not_conclusive", "reasonCode": status}
+        note = {
+            "at": self._clock(), "source": source, "reference": reference, "candidates": len(candidates),
+            "matches": len(matches),
+            "rejected": [{"transactionId": str(c.get("id") or ""), "mismatches": m}
+                         for c, m in zip(candidates, verdicts) if m][:10],
+        }
+        if len(matches) != 1:
+            try:
+                await ledger.append_note(claim, "reconciliation", note)
+            except Exception:  # noqa: BLE001 - the look is returned even if not recorded
+                logger.exception("payments: could not record a reconciliation look")
+            return {"reconciled": False,
+                    "reason": "multiple_matches" if len(matches) > 1 else "no_exact_match",
+                    "candidates": len(candidates), "matches": len(matches), "rejected": note["rejected"]}
+        transaction = str(matches[0].get("id") or "")
+        claim.doc.setdefault("reconciliation", []).append({**note, "transactionId": transaction, "settled": True})
+        # An outcome nobody knew could not be reported; now that it is known, it is owed to Visa.
+        owed = claim.doc.get("report")
+        await ledger.settle(claim, state=ledger.AUTHORIZED, exposure="HELD", reconciled=True,
+                            processorTransactionId=transaction,
+                            report="pending" if owed in (None, "", "not_applicable") else owed)
+        return {"reconciled": True, "state": ledger.AUTHORIZED, "transactionId": transaction, "source": source}
+
+    @staticmethod
+    async def _read_with_retries(read: Callable[[], Awaitable[processor.ProviderAnswer]], attempts: int = 3) -> processor.ProviderAnswer:
+        """A read-only processor call, retried within a bound when it did not get an answer."""
+        answer = await read()
+        for _ in range(attempts - 1):
+            if answer.ok or (answer.delivery == processor.ANSWERED and answer.status is not None and answer.status < 500):
+                break
+            answer = await read()
+        return answer
+
+    # -- lifecycle --------------------------------------------------------------------
+
+    async def reverse(self, business_ref: str) -> dict[str, Any]:
+        """Release this customer's held sandbox authorization. Never a tool.
+
+        A reversal creates a processor record and has no idempotency either, so it is sent
+        at most once per authorization unless an earlier try is proved not to have been
+        sent: the step is written, conditional on the record not having changed since it
+        was read, before anything is sent. ``reversed`` — the only state that lets the
+        purchase be attempted again — is written only on the processor's answer that the
+        authorization is reversed. Anything else leaves it ``authorized`` and the reversal
+        recorded as unresolved. Reporting the reversal to Visa is not implemented: what
+        ``confirmations`` expects for one has not been observed, so it is recorded as owed.
+        """
+        principal = self._principal()
+        doc = await ledger.read(business_ref, principal.user_id)
+        if not doc or not same_owner(doc.get("owner"), principal, same_session=False):
+            return {"reversed": False, "reason": "not_found"}
+        if doc.get("state") != ledger.AUTHORIZED:
+            return {"reversed": False, "reason": "not_authorized", "state": doc.get("state")}
+        steps = doc.get("steps") or []
+        if any(s.get("op") == "reverse" and s.get("state") != "not_sent" for s in steps):
+            return {"reversed": False, "reason": "reversal_outcome_unknown"}
+        authorizations = [s for s in steps if s.get("op") == "authorize"]
+        transaction = self._authorized_transaction(ledger.Claim(doc))
+        reference = str((authorizations[-1] if authorizations else {}).get("clientReference") or "")
+        amount = str((doc.get("purchase") or {}).get("amount") or "")
+        if not transaction or not reference or not amount or not processor.TRANSACTION_ID.fullmatch(transaction):
+            return {"reversed": False, "reason": "authorization_not_identifiable"}
+        creds = await self.processor_credentials()
+        claim = ledger.Claim(doc)
+        try:
+            step = await ledger.begin_step(
+                claim, "reverse", client_reference=reference,
+                request_fingerprint=ledger.fingerprint({"transaction": transaction, "amount": amount}),
+            )
+        except store.PreconditionFailed:
+            return {"reversed": False, "reason": "reversal_in_progress"}
+        client = processor.SandboxClient(creds, transport=self._processor_transport,
+                                         timeout_s=self.settings.call_timeout_s, clock=self._clock)
+        try:
+            answer = await processor.reverse(client, transaction, reference=reference, amount=amount)
+        finally:
+            await _close_client(client)
+        verdict = processor.classify_reversal(answer)
+        await ledger.end_step(claim, step, state=verdict.lower(), httpStatus=answer.status,
+                              correlation=answer.correlation_id)
+        if verdict == "REVERSED":
+            await ledger.settle(claim, state=ledger.REVERSED, exposure="NONE", reversalReport="not_implemented")
+            return {"reversed": True, "state": ledger.REVERSED, "report": "not_implemented"}
+        return {"reversed": False, "reason": "reversal_not_sent" if verdict == "NOT_SENT" else "reversal_unresolved"}
 
 
 _provider: Any = None
+
+_T = TypeVar("_T")
+#: Payment steps running through :func:`run_to_completion`. Shutdown waits for them, within
+#: :data:`SHUTDOWN_WAIT_S`, before it closes the sessions and the store they use.
+_running: set[asyncio.Future[Any]] = set()
+#: Bounded, because shutdown must still close sessions and the store before the platform
+#: stops the container.
+SHUTDOWN_WAIT_S = 25.0
+
+
+async def run_to_completion(work: Awaitable[_T]) -> _T:
+    """Await ``work`` to its end even if the caller is cancelled.
+
+    For the one step that must not be split: a payment and the order or booking it pays
+    for. Once a consent hold is redeemed, a cancelled turn — a closed browser, a stream
+    deadline — must not leave money authorized with nothing written for it. ``work`` runs
+    as its own task; the caller's cancellation stops the caller only, and the work finishes
+    behind it, where the store's read-only reconciliation finds what it wrote. A graceful
+    shutdown waits for it, within a bound (:func:`shutdown`). A process that dies part-way
+    is not covered: the ledger's blocking states are for that.
+    """
+    task = asyncio.ensure_future(work)
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        task.add_done_callback(_note_unattended)
+        raise
+
+
+def _note_unattended(task: asyncio.Future[Any]) -> None:
+    """Log how work finished after the caller that started it had been cancelled."""
+    if task.cancelled():
+        logger.warning("payments: a payment step left running after its turn was cancelled was itself cancelled")
+        return
+    failure = task.exception()
+    if failure is not None:
+        logger.error("payments: a payment step finished after its turn was cancelled, and failed",
+                     exc_info=(type(failure), failure, failure.__traceback__))
+    else:
+        logger.info("payments: a payment step finished after its turn was cancelled")
 
 
 def get_provider() -> Any:
@@ -854,15 +1147,84 @@ def get_provider() -> Any:
     return _provider
 
 
+#: The largest ceremony result the intake reads, as JSON. Visa's is far smaller.
+INTAKE_MAX_BYTES = 16_384
+
+
+async def intake_assurance(*, hold_id: str, intent: str, result: dict[str, Any]) -> dict[str, Any]:
+    """The consumer's Visa ceremony result, handed over by the browser. Fail-closed.
+
+    The one way assurance enters the application: the authenticated
+    ``POST /api/payments/assurance``, never a tool or the model. The request names only
+    the hold and the intent; the hold's owner, conversation, amount and expiry are the
+    server's own record, read for the caller the request authenticated. Refused, by name
+    and with nothing stored, unless the Visa rail is selected, the caller is a verified
+    customer bound to the hold's conversation, the hold is live, and Visa's ceremony can be
+    verified — which no deployment can do yet (``assurance_ceremony_not_configured``).
+    """
+    def refused(code: str, message: str) -> dict[str, Any]:
+        return {"accepted": False, "code": code, "message": message}
+
+    rail = get_provider()
+    if not isinstance(rail, VisaSandboxProvider):
+        return refused("payment_rail_not_visa", "This deployment does not use the Visa rail.")
+    try:
+        principal = rail._principal()
+    except PaymentRefusal as refusal:
+        return refused(refusal.code, refusal.message)
+    if intent not in assurance.INTENTS:
+        return refused("assurance_wrong_intent", "The ceremony must be for creating or cancelling an instruction.")
+    try:
+        size = len(json.dumps(result))
+    except (TypeError, ValueError):
+        size = INTAKE_MAX_BYTES + 1
+    if size > INTAKE_MAX_BYTES:
+        return refused("assurance_result_too_large", "The ceremony result is larger than any Visa returns.")
+    hold = await store.read("confirmations", hold_id, principal.user_id)
+    if not hold or hold.get("userId") != principal.user_id or hold.get("sessionId") != principal.session_id:
+        return refused("hold_not_found", "There is no approval waiting in this conversation with that id.")
+    if float(hold.get("expiresAt") or 0) <= rail._clock():
+        return refused("hold_expired", "That approval has expired.")
+    instruction = None
+    if intent == assurance.INTENT_CANCEL:
+        instruction = await store.read(ledger.CONTAINER, instruction_doc_id(hold_id), principal.user_id)
+        if instruction and not same_owner(instruction.get("owner"), principal):
+            instruction = None
+    try:
+        evidence = assurance.accept_ceremony(principal, hold=hold, intent=intent, result=result,
+                                             instruction=instruction, now=rail._clock())
+        record = evidence.record()
+        record["userId"] = principal.user_id
+        await ledger.save_record(record)
+        if intent == assurance.INTENT_CREATE:
+            doc = await rail.create_instruction(hold=hold, evidence=evidence)
+        else:
+            doc = await rail.cancel_instruction(hold_id=hold_id, evidence=evidence)
+    except (AssuranceError, ledger.NoReplay) as exc:
+        return refused(exc.code, str(exc))
+    return {"accepted": True, "intent": intent, "instruction": {"state": doc.get("state")}}
+
+
 async def shutdown() -> list[Any]:
-    """DELETE every session an interrupted call left open, and release the vault client."""
+    """Close every session still tracked, and release the vault client.
+
+    First, within :data:`SHUTDOWN_WAIT_S`, it lets a payment left running behind a cancelled
+    turn finish, so its order or booking is written before the store closes and its session
+    is not DELETEd from under it. Then: a session an interrupted call left open, or one whose
+    DELETE a cancelled caller left in flight; for the second, this waits for that same
+    DELETE, within its bound, rather than sending another. Each is recorded under the caller
+    it was opened for.
+    """
     from .keyvault import close_credential
 
+    pending = [task for task in _running if not task.done()]
+    if pending:
+        await asyncio.wait(pending, timeout=SHUTDOWN_WAIT_S)
     instance = _provider
     results: list[Any] = []
     if isinstance(instance, VisaSandboxProvider):
-        for session in list(instance._sessions):
-            results.append(await instance._close(session, None, "shutdown"))
+        for session, owner in list(instance._sessions.items()):
+            results.append(await instance._close(session, owner, "shutdown"))
         if instance._vault is not None:
             await instance._vault.aclose()
     await close_credential()

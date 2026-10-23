@@ -11,10 +11,13 @@ because three behaviours have to be exactly right and visible in review:
   attempt when ``mutating=True``. Read-only calls (tool listing, documented lookups) may
   be retried a bounded number of times. A 401 is never retried in place: Visa's contract
   is to mint a new token and start a new session, and that is a decision for the caller.
-* **Every session is closed with an HTTP DELETE.** Visa keeps a copy of the token's
-  credentials for the life of a session and does not clean up idle sessions. ``close``
-  reports whether the server acknowledged the DELETE; an unacknowledged close is
-  ``close_unconfirmed`` and is recorded as such, never as deleted.
+* **Every session the server issued is closed with an HTTP DELETE.** Visa keeps a copy of
+  the token's credentials for the life of a session and does not clean up idle sessions.
+  Cleanup is keyed on whether a session id was *issued* — including one that arrived in
+  the headers of an initialize that never finished — and the DELETE survives a cancelled
+  caller within a fixed deadline. ``close`` reports what the server said: only an
+  acknowledged DELETE is ``closed``; anything else is recorded as unconfirmed or unknown,
+  never as deleted and never as "not opened".
 
 The bearer token is sent on every request and appears nowhere else: not in a log line,
 not in an exception, not in a returned object.
@@ -47,6 +50,11 @@ _NOT_SENT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout,
 #: JSON-RPC errors raised before a method runs (parse, invalid request, unknown method,
 #: invalid params). Anything else may have been raised from inside the tool.
 _PRE_EXECUTION_RPC_ERRORS = frozenset({-32700, -32600, -32601, -32602})
+#: The one HTTP status Visa's written answers tell clients to code against as "refused at
+#: authentication, nothing ran". No other status is documented to mean that.
+_PRE_EXECUTION_HTTP_STATUSES = frozenset({401})
+#: How long a DELETE may take, at most, whatever the call deadline is.
+CLOSE_DEADLINE_S = 10.0
 _CORRELATION_HEADERS = ("x-correlation-id", "x-request-id", "correlation-id", "x-amzn-requestid")
 
 
@@ -98,28 +106,35 @@ class McpAnswer:
         )
 
     def outcome(self) -> str:
-        """``succeeded``, ``not_executed``, ``failed`` or ``unknown`` — the ledger's words.
+        """``succeeded``, ``not_executed``, ``tool_error`` or ``unknown`` — the ledger's words.
 
-        ``not_executed`` only where the protocol proves it: the request never left, the
-        server refused it at authentication (Visa: code against the 401 status), the HTTP
-        layer rejected it with a 4xx, or JSON-RPC refused it before running the method.
-        ``failed`` is a tool that ran and reported an error. Everything else, including
-        every 5xx and every lost answer, is ``unknown``.
+        ``not_executed`` only where a contract proves nothing ran: the request never left;
+        Visa refused it at authentication (HTTP 401, the status Visa's answers say to code
+        against); or JSON-RPC refused it before running the method. It is the only outcome
+        that releases duplicate protection. Every other HTTP error — 400, 403, 404, 408,
+        409, 422, 429, any 5xx — is ``unknown``: no contract says the server stopped before
+        acting. A tool that ran and reported an error is ``tool_error``: it may have
+        allocated or changed something before it failed, so it releases nothing either.
         """
         if self.delivery == NOT_SENT:
             return "not_executed"
         if self.delivery == SENT_UNKNOWN or self.http_status is None:
             return "unknown"
-        if self.http_status == 401 or 400 <= self.http_status < 500:
+        if self.http_status in _PRE_EXECUTION_HTTP_STATUSES:
             return "not_executed"
-        if self.http_status >= 500:
+        if self.http_status >= 300:
             return "unknown"
         if self.rpc_error is not None:
             code = self.rpc_error.get("code")
             return "not_executed" if code in _PRE_EXECUTION_RPC_ERRORS else "unknown"
         if self.result is None:
             return "unknown"
-        return "failed" if self.tool_error else "succeeded"
+        return "tool_error" if self.tool_error else "succeeded"
+
+    @property
+    def releases_duplicate_protection(self) -> bool:
+        """Whether this answer proves the call did nothing, so it may be attempted again."""
+        return self.outcome() == "not_executed"
 
     def payload(self) -> Any:
         """The tool's own answer: the JSON in its first text content, or the raw result."""
@@ -141,18 +156,30 @@ class McpAnswer:
 
 @dataclass
 class CloseResult:
-    #: ``closed`` (2xx), ``already_gone`` (404: the server holds no such session),
-    #: ``close_unsupported`` (405), ``close_unconfirmed`` (anything else, including a
-    #: lost answer) or ``not_opened``.
+    #: ``closed`` (2xx: the server acknowledged the DELETE); ``already_gone`` (404: it
+    #: holds no such session); ``close_unsupported`` (405); ``close_unconfirmed`` (any other
+    #: answer, a lost answer, a timeout, or a caller cancelled while the DELETE was in
+    #: flight); ``open_unknown`` (initialize may have reached the server but no session id
+    #: came back, so there is nothing to DELETE and no proof that nothing exists);
+    #: ``no_session_id`` (initialize succeeded without issuing an id); ``not_opened`` (no
+    #: initialize left this process, or the server answered it without issuing a session).
     outcome: str
     reason: str
     http_status: int | None = None
     session_ref: str = ""
     closed_at: float = 0.0
+    #: The caller was cancelled while the DELETE was in flight. The DELETE carries on
+    #: within its own deadline; this result is what was known when the caller left.
+    cancelled: bool = False
 
     @property
     def remote_deletion_confirmed(self) -> bool:
         return self.outcome == "closed"
+
+    @property
+    def remote_session_possible(self) -> bool:
+        """Whether a session may still exist at Visa after this close."""
+        return self.outcome in ("close_unconfirmed", "close_unsupported", "open_unknown")
 
 
 def _endpoint(base_url: str) -> str:
@@ -200,6 +227,10 @@ class McpSession:
         self.server_info: dict[str, Any] = {}
         self._ids = 0
         self.close_result: CloseResult | None = None
+        #: How the initialize request ended: "" (never sent), or a delivery word. It decides
+        #: what a close without a session id may claim.
+        self._init_delivery = ""
+        self._closing: asyncio.Future[CloseResult] | None = None
 
     # -- public -----------------------------------------------------------------
 
@@ -217,29 +248,36 @@ class McpSession:
         return session_ref(self.session_id)
 
     async def open(self) -> McpAnswer:
-        """``initialize`` then ``notifications/initialized``. Raises :class:`McpError` unless open."""
+        """``initialize`` then ``notifications/initialized``. Raises :class:`McpError` unless open.
+
+        However opening ends — refused, failed, unreadable, cancelled — a session id the
+        server already issued is DELETEd before this returns or re-raises: Visa does not
+        clean up idle sessions, and the id may arrive in the response headers long before
+        the body does.
+        """
         if self.state != "new":
             raise McpError("a session is opened once")
         if self._token.expired(self._clock()):
-            await self._http.aclose()
-            self.state = "closed"
+            await self.close("token_expired")
             raise McpError("the token has expired; mint a new one for a new session")
-        answer = await self._rpc(
-            "initialize",
-            {"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": CLIENT_INFO},
-            # One attempt. A retried initialize whose first answer was lost leaves a
-            # session nobody knows the id of, and Visa does not clean up idle sessions.
-            retries=0,
-        )
+        self.state = "opening"
+        try:
+            answer = await self._rpc(
+                "initialize",
+                {"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": CLIENT_INFO},
+                # One attempt. A retried initialize whose first answer was lost leaves a
+                # session nobody knows the id of, and Visa does not clean up idle sessions.
+                retries=0,
+            )
+        except BaseException:
+            # Interrupted while initialize was in flight (cancelled, or an error no
+            # delivery word covers). It may have reached the server.
+            self._init_delivery = self._init_delivery or SENT_UNKNOWN
+            await self.close("initialize_interrupted")
+            raise
+        self._init_delivery = answer.delivery
         if not answer.succeeded_rpc():
-            if self.session_id:
-                # The server issued a session even though initialize failed: it exists
-                # remotely, and Visa does not clean up idle sessions, so it is DELETEd.
-                self.state = "open"
-                await self.close("initialize_failed")
-            else:
-                await self._http.aclose()
-                self.state = "closed"
+            await self.close("initialize_failed")
             raise McpError(
                 "initialize failed: " + (
                     f"HTTP {answer.http_status}" if answer.http_status else answer.delivery
@@ -248,7 +286,6 @@ class McpSession:
         result = answer.result or {}
         version = str(result.get("protocolVersion") or "")
         if version not in SUPPORTED_VERSIONS:
-            self.state = "open"
             await self.close("unsupported_protocol_version")
             raise McpError("the server negotiated an unsupported protocol version")
         self.protocol_version = version
@@ -277,37 +314,72 @@ class McpSession:
         )
 
     async def close(self, reason: str) -> CloseResult:
-        """DELETE the session. Idempotent; the first result is kept and returned again."""
-        if self.close_result is not None:
-            return self.close_result
-        if self.state != "open" or not self.session_id:
-            # Never opened: nothing exists remotely. Opened without a session id: the
-            # server did not issue one, so there is nothing to DELETE — recorded under its
-            # own name, because Visa's contract expects one and its absence is a finding.
-            outcome = "no_session_id" if self.state == "open" else "not_opened"
-            self.close_result = CloseResult(outcome, reason, closed_at=self._clock())
-            self.state = "closed"
-            await self._http.aclose()
-            return self.close_result
-        ref = self.ref
+        """DELETE the session, once. Every later call returns the first result.
+
+        Keyed on whether the server *issued a session id*, not on how far opening got: an
+        id that arrived in the headers of an initialize that never finished is a session
+        that exists. The DELETE runs as its own task, bounded by :data:`CLOSE_DEADLINE_S`,
+        so cancelling the caller does not cancel it; a caller cancelled before it answers
+        leaves ``close_unconfirmed`` (``cancelled``) behind, and nothing later can replace
+        that with a claim that no session was opened.
+        """
+        if self._closing is None:
+            if self.close_result is not None:
+                return self.close_result
+            self._closing = asyncio.ensure_future(self._close_once(reason))
         try:
-            response = await asyncio.wait_for(
-                self._http.delete(self._url, headers=self._headers()), timeout=min(self._timeout, 10.0)
-            )
-            status = response.status_code
-            outcome = (
-                "closed" if 200 <= status < 300 else
-                "already_gone" if status == 404 else
-                "close_unsupported" if status == 405 else
-                "close_unconfirmed"
-            )
-            self.close_result = CloseResult(outcome, reason, status, ref, self._clock())
-        except (httpx.HTTPError, asyncio.TimeoutError):
-            self.close_result = CloseResult("close_unconfirmed", reason, None, ref, self._clock())
+            return await asyncio.shield(self._closing)
+        except asyncio.CancelledError:
+            if self.close_result is None:
+                self.close_result = CloseResult(
+                    "close_unconfirmed", reason, None, self.ref, self._clock(), cancelled=True,
+                )
+            raise
+
+    async def wait_closed(self, timeout_s: float = CLOSE_DEADLINE_S + 1.0) -> CloseResult | None:
+        """Wait, within a bound, for a DELETE already in flight. For shutdown and tests."""
+        if self._closing is not None and not self._closing.done():
+            await asyncio.wait({self._closing}, timeout=timeout_s)
+        return self.close_result
+
+    async def _close_once(self, reason: str) -> CloseResult:
+        try:
+            if not self.session_id:
+                # No id to DELETE. Whether that proves nothing exists depends on how the
+                # initialize ended: answered (the server issued nothing), never sent, or
+                # possibly delivered with the answer lost — which proves nothing at all.
+                if self.state == "open":
+                    outcome = "no_session_id"
+                elif self._init_delivery == SENT_UNKNOWN:
+                    outcome = "open_unknown"
+                else:
+                    outcome = "not_opened"
+                result = CloseResult(outcome, reason, closed_at=self._clock())
+            else:
+                ref = self.ref
+                try:
+                    response = await asyncio.wait_for(
+                        self._http.delete(self._url, headers=self._headers()),
+                        timeout=min(self._timeout, CLOSE_DEADLINE_S),
+                    )
+                    status = response.status_code
+                    outcome = (
+                        "closed" if 200 <= status < 300 else
+                        "already_gone" if status == 404 else
+                        "close_unsupported" if status == 405 else
+                        "close_unconfirmed"
+                    )
+                    result = CloseResult(outcome, reason, status, ref, self._clock())
+                except (httpx.HTTPError, asyncio.TimeoutError):
+                    result = CloseResult("close_unconfirmed", reason, None, ref, self._clock())
+            # The DELETE's own answer is a better fact than an interim result recorded for
+            # a cancelled caller, so it replaces it. It is never "not_opened" for a session
+            # that had an id: that branch is above and needs no id.
+            self.close_result = result
+            return result
         finally:
             self.state = "closed"
             await self._http.aclose()
-        return self.close_result
 
     # -- internals --------------------------------------------------------------
 

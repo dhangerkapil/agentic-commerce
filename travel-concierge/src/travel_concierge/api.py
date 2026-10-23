@@ -107,6 +107,24 @@ class ResetRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=64)
 
 
+class AssuranceIntake(BaseModel):
+    """The browser's hand-over of Visa's consumer-authentication result.
+
+    Names the hold and what the traveller authenticated for, and carries the ceremony's
+    result. Nothing here names an amount, a merchant, a card or a person: those come from
+    the server's own record of the hold, for the caller the request authenticated.
+    """
+
+    session_id: str = Field(min_length=1, max_length=64)
+    hold_id: str = Field(min_length=1, max_length=64)
+    intent: str = Field(pattern=r"^(create|cancel)$")
+    result: dict[str, Any] = Field(default_factory=dict)
+
+
+#: How long shutdown waits for a cancelled readiness probe to unwind.
+PROBE_UNWIND_S = 5.0
+
+
 class FeedbackRequest(BaseModel):
     """One human judgement on one turn.
 
@@ -375,8 +393,14 @@ def create_app() -> FastAPI:
         try:
             yield
         finally:
-            if observing is not None and not observing.done():
-                observing.cancel()
+            if observing is not None:
+                if not observing.done():
+                    observing.cancel()
+                # The probe reads the vault with the shared credential that shutdown closes,
+                # so it is let unwind first, within a bound.
+                await asyncio.wait({observing}, timeout=PROBE_UNWIND_S)
+                if observing.done() and not observing.cancelled():
+                    observing.exception()
             # Before the store closes: a session closed at shutdown is recorded there.
             await payments.shutdown()
             await store.close()
@@ -641,6 +665,21 @@ def create_app() -> FastAPI:
         }
 
     # ---- conversation -------------------------------------------------------------
+
+    @app.post("/api/payments/assurance")
+    async def payment_assurance(request: Request, body: AssuranceIntake = Body(...)) -> JSONResponse:
+        """Where Visa's consumer authentication would enter: authenticated, never a tool.
+
+        Bound like a turn — the caller from the request's own identity, to the named
+        conversation — and fail-closed: every intake is refused by name until this
+        deployment can verify Visa's ceremony, which it cannot yet.
+        """
+        caller = _caller(request)
+        payment_principal.bind(caller, body.session_id)
+        telemetry.bind_session(body.session_id, caller.user_id)
+        store.set_current_user(caller.user_id)
+        answer = await payments.intake_assurance(hold_id=body.hold_id, intent=body.intent, result=body.result)
+        return JSONResponse(answer, status_code=200 if answer.get("accepted") else 409)
 
     @app.post("/api/chat")
     async def chat(request: Request, body: ChatRequest = Body(...)) -> dict[str, Any]:

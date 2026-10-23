@@ -28,15 +28,20 @@ Rules this package keeps, and why they are not optional:
   a read-only lookup settles it.
 * **Assurance is never fabricated.** Visa's public sample builds its assurance block
   from constants. This code accepts assurance only from the consumer's own ceremony,
-  bound to the consumer, the card, the instruction and its limits.
-* **Sessions are closed explicitly.** Every MCP session ends with an HTTP ``DELETE``,
-  and a close that was not acknowledged is recorded as unconfirmed rather than assumed.
+  through one authenticated intake, bound to the consumer, the card, the hold, the
+  instruction, its limits and what it was given for, and spent once.
+* **Money is never downgraded by what follows it.** A granted authorization stays
+  granted, with its processor reference, whatever reporting, auditing or cleanup does
+  afterwards; reporting is tracked beside it, not in place of it.
+* **Sessions are closed explicitly.** Every MCP session the server issued an id for ends
+  with an HTTP ``DELETE``, even one whose initialize never finished, and "closed" is said
+  only when the DELETE was acknowledged; otherwise the close is recorded as unconfirmed.
 * **Payment credentials are never stored.** A network token and cryptogram live in
   memory for the length of one authorization call and nowhere else.
 
 This package is byte-identical in the Shopping and Travel applications. It imports the
-host application only through relative imports, and each application keeps its own
-database, Key Vault, credentials and telemetry.
+host application only through relative imports. Each application keeps its own database
+and telemetry and reads the customer organization's Key Vault with its own identity.
 """
 
 from __future__ import annotations
@@ -46,7 +51,9 @@ from .provider import (
     PaymentRefusal,
     Purchase,
     get_provider,
+    intake_assurance,
     reset_provider,
+    run_to_completion,
     shutdown,
 )
 from .readiness import observe, probe, summary
@@ -57,10 +64,12 @@ __all__ = [
     "PaymentRefusal",
     "Purchase",
     "get_provider",
+    "intake_assurance",
     "observe",
     "payment_settings",
     "probe",
     "reset_provider",
+    "run_to_completion",
     "shutdown",
     "summary",
 ]

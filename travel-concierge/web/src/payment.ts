@@ -17,6 +17,21 @@ function words(value: string): string {
   return value.replace(/_/g, ' ')
 }
 
+const OWNERS: Record<string, string> = {
+  engineering: 'engineering', deployment: 'deployment', visa: 'Visa', customer: 'the customer',
+}
+
+/** What the Visa rail still needs, grouped by who can provide it. Engineering included. */
+function stillNeeded(rail?: PaymentRail): string {
+  const groups = new Map<string, string[]>()
+  for (const p of rail?.visa_sandbox?.prerequisites ?? []) {
+    if (p.state === 'ok') continue
+    const who = OWNERS[p.owner] ?? p.owner
+    groups.set(who, [...(groups.get(who) ?? []), words(p.name)])
+  }
+  return [...groups].map(([who, names]) => `${who}: ${names.join(', ')}`).join('; ')
+}
+
 /** The short form, for a banner line or a timeline row. */
 export function paymentNote(payment?: PurchasePayment | null): string {
   if (!payment || payment.simulated) return 'sandbox — no payment taken'
@@ -35,8 +50,8 @@ export function railSentence(rail?: PaymentRail, payment?: PurchasePayment | nul
     const visa = rail?.visa_sandbox
     if (!visa?.implemented) return 'Payment rail · simulated — no payment is taken.'
     const waiting = visa.blocked_by.length
-    return 'Payment rail · simulated — no payment is taken. The Visa sandbox rail is built in and switched off'
-      + (waiting ? `, waiting on ${waiting} prerequisite${waiting === 1 ? '' : 's'}.` : '.')
+    return 'Payment rail · simulated — no payment is taken. The Visa sandbox rail is in this build and switched off'
+      + (waiting ? `; ${waiting} item${waiting === 1 ? ' remains' : 's remain'} before it can be used.` : '.')
   }
   if (rail.provider === 'visa_sandbox') {
     return rail.visa_sandbox?.ready
@@ -49,13 +64,13 @@ export function railSentence(rail?: PaymentRail, payment?: PurchasePayment | nul
 /** The trust-panel row for the rail. `on` only when a real rail is selected and ready. */
 export function railControl(rail?: PaymentRail): { state: string; on: boolean; text: string } {
   const visa = rail?.visa_sandbox
-  const missing = visa?.prerequisites.filter((p) => p.state !== 'ok').map((p) => words(p.name)) ?? []
+  const needed = stillNeeded(rail)
   if (!rail || rail.simulated) {
     return {
       state: 'Simulated',
       on: false,
       text: visa?.implemented
-        ? `No payment is taken. The Visa Intelligent Commerce sandbox rail is built in and switched off${missing.length ? `; it waits on: ${missing.join(', ')}.` : '.'}`
+        ? `No payment is taken. The Visa Intelligent Commerce sandbox rail is in this build and switched off${needed ? `. Still needed — ${needed}.` : '.'}`
         : 'No payment is taken.',
     }
   }
@@ -67,7 +82,7 @@ export function railControl(rail?: PaymentRail): { state: string; on: boolean; t
         }
       : {
           state: 'Blocked', on: false,
-          text: `Visa sandbox selected, so every purchase is refused before your approval is used, until: ${missing.join(', ') || 'its settings are corrected'}.`,
+          text: `Visa sandbox selected, so every purchase is refused before your approval is used. Still needed — ${needed || 'corrected settings'}.`,
         }
   }
   return { state: 'Misconfigured', on: false, text: 'Every purchase is refused before your approval is used.' }

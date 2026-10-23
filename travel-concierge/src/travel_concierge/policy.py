@@ -1047,6 +1047,7 @@ _GUARDRAIL_TEXT: dict[str, str] = {
     "payment_unavailable": "Real payment isn't available for this booking, so your approval was not used.",
     "payment_not_completed": "The payment did not complete, so nothing was booked; an uncertain one is never tried again.",
     "payment_session_closed": "Closed the payment session with Visa once the payment step finished.",
+    "payment_session_close_unconfirmed": "The payment session with Visa was not confirmed closed. That is recorded for follow-up and does not change the payment's outcome.",
     # The only entry here that describes a repair rather than a refusal, and the
     # sentence leads with the half the traveller actually needs: the booking is fine.
     # What happened underneath — a trip record left behind by an interrupted write and

@@ -995,7 +995,69 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
     # order: two redemptions for one cart cannot both reach a provider. A payment that did
     # not complete is reported as what it is — declined, not sent, or unknown — and no
     # order is written for it; an unknown one is never attempted again.
-    payment = await rail.execute(purchase)
+    #
+    # The payment and the order insert are one unit that a cancelled turn cannot split.
+    # Once the hold is redeemed, a closed browser or a stream deadline must not leave a
+    # payment authorized with no order written for it: the unit finishes behind the
+    # cancelled turn, and the read-only status check finds the order it wrote. See
+    # ``payments.run_to_completion``.
+    reference = _order_reference()
+    quoted = dict(record.get("summary") or _summarise(doc))
+
+    async def pay_then_insert() -> tuple[payments.PaymentOutcome, dict[str, Any] | None, bool]:
+        paid = await rail.execute(purchase)
+        if not paid.committed:
+            return paid, None, False
+        placed = {
+            # Derived from the cart, so the store can refuse a second order for it. See the
+            # module docstring, "One order per cart".
+            "id": order_document_id(str(doc["id"])),
+            "userId": store.current_user(),
+            "sessionId": telemetry.current_context().session_id,
+            "orderReference": reference,
+            "cartId": doc["id"],
+            "status": "confirmed",
+            "placedAt": _now(),
+            "orderTotalUsd": quoted.get("order_total_usd", current_total),
+            "subtotalUsd": quoted.get("subtotal_usd"),
+            "discountUsd": quoted.get("discount_usd"),
+            "shippingUsd": quoted.get("shipping_usd"),
+            "taxUsd": quoted.get("tax_usd"),
+            "currency": "USD",
+            "promoCode": doc.get("promoCode"),
+            "lines": quoted.get("lines", []),
+            "lineItems": quoted.get("line_items", []),
+            # The basket as it stood at the moment consent was redeemed, in the cart's own
+            # shape rather than the priced view above. Kept because the priced view is not
+            # enough to put a cart back: it is a projection, and a cart rebuilt from it
+            # would lose whatever the projection drops. This is what a recovery restores
+            # the cart's contents from — see ``_reconcile_cart``.
+            "cartLines": [dict(line) for line in (doc.get("lines") or [])],
+            "estimatedDeliveryDays": quoted.get("estimated_delivery_days"),
+            "estimatedDeliveryDate": (
+                datetime.now(timezone.utc)
+                + timedelta(days=int(quoted.get("estimated_delivery_days") or 0))
+            ).date().isoformat(),
+            "confirmationId": token,
+            # What this redemption checked, written in the same insert as the order, so the
+            # receipt shows this order's evidence rather than a description of the policy.
+            "consentRecord": policy.consent_record(
+                record, consent, authorised_usd=decision.extra.get("authorised_usd", current_total),
+                content_fingerprint=fingerprint, confirmation_id=token,
+            ),
+            # How it was paid: the provider, its status and references. Never a credential.
+            "payment": paid.record(),
+            "simulated": True,
+        }
+        # Insert-if-absent, not upsert. Two redemptions that both got past the token
+        # check — two tokens, one cart — arrive here with the same derived id, and the
+        # store creates one document and refuses the other. ``upsert`` could not refuse
+        # anything: it would overwrite the first order with the second and report success
+        # to both callers, so the shopper would be charged twice and the evidence of the
+        # first order would be gone.
+        return paid, placed, await store.create("orders", placed)
+
+    payment, placed, created = await payments.run_to_completion(pay_then_insert())
     if not payment.committed:
         telemetry.guardrail_event(
             "payment_not_completed", action="blocked", detail=payment.status,
@@ -1017,56 +1079,8 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
             payment_provider=payment.provider,
         )
 
-    reference = _order_reference()
-    quoted = dict(record.get("summary") or _summarise(doc))
-    order = {
-        # Derived from the cart, so the store can refuse a second order for it. See the
-        # module docstring, "One order per cart".
-        "id": order_document_id(str(doc["id"])),
-        "userId": store.current_user(),
-        "sessionId": telemetry.current_context().session_id,
-        "orderReference": reference,
-        "cartId": doc["id"],
-        "status": "confirmed",
-        "placedAt": _now(),
-        "orderTotalUsd": quoted.get("order_total_usd", current_total),
-        "subtotalUsd": quoted.get("subtotal_usd"),
-        "discountUsd": quoted.get("discount_usd"),
-        "shippingUsd": quoted.get("shipping_usd"),
-        "taxUsd": quoted.get("tax_usd"),
-        "currency": "USD",
-        "promoCode": doc.get("promoCode"),
-        "lines": quoted.get("lines", []),
-        "lineItems": quoted.get("line_items", []),
-        # The basket as it stood at the moment consent was redeemed, in the cart's own
-        # shape rather than the priced view above. Kept because the priced view is not
-        # enough to put a cart back: it is a projection, and a cart rebuilt from it
-        # would lose whatever the projection drops. This is what a recovery restores
-        # the cart's contents from — see ``_reconcile_cart``.
-        "cartLines": [dict(line) for line in (doc.get("lines") or [])],
-        "estimatedDeliveryDays": quoted.get("estimated_delivery_days"),
-        "estimatedDeliveryDate": (
-            datetime.now(timezone.utc)
-            + timedelta(days=int(quoted.get("estimated_delivery_days") or 0))
-        ).date().isoformat(),
-        "confirmationId": token,
-        # What this redemption checked, written in the same insert as the order, so the
-        # receipt shows this order's evidence rather than a description of the policy.
-        "consentRecord": policy.consent_record(
-            record, consent, authorised_usd=decision.extra.get("authorised_usd", current_total),
-            content_fingerprint=fingerprint, confirmation_id=token,
-        ),
-        # How it was paid: the provider, its status and references. Never a credential.
-        "payment": payment.record(),
-        "simulated": True,
-    }
-    # Insert-if-absent, not upsert. Two redemptions that both got past the token check —
-    # two tokens, one cart — arrive here with the same derived id, and the store creates
-    # one document and refuses the other. ``upsert`` could not refuse anything: it would
-    # overwrite the first order with the second and report success to both callers, so
-    # the shopper would be charged twice and the evidence of the first order would be
-    # gone.
-    if not await store.create("orders", order):
+    order: dict[str, Any] = placed or {}
+    if not created:
         existing = await store.read("orders", order["id"]) or {}
         # Same repair as on the resume path, for the same reason: the cart is ordered
         # whether or not *this* call is the one that ordered it, and a refusal that left

@@ -10,13 +10,15 @@
 #
 # ## Why one vault for both applications
 #
-# Visa's credentials belong to the customer organization, not to an application: one VDP
-# project, one MLE Key-ID, and one registered signing key whose Key-ID must equal it. Two
-# vaults would mean two signing keys and so two registrations, with no isolation gained
-# inside one organization. The applications stay separate where it matters: each has its
+# An engineering choice, not a Visa rule. Visa's credentials belong to the customer
+# organization, not to an application, and both applications use the same signing key and
+# the same credentials; a second vault would copy those secrets without isolating anything
+# inside one organization. Visa has not stated a vault or registration-count requirement.
+# The applications stay separate where it matters: each has its
 # own identity and is granted only Secrets User and Crypto User here (read a secret, sign
 # with the key; never list keys' private halves, never write), and each keeps its own
-# payment ledger in its own Cosmos database.
+# payment ledger in its own Cosmos database. Only the signing key is non-exportable; the
+# secrets are read into each API's memory for the call that needs them.
 #
 # ## What it never does
 #
