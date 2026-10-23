@@ -16,6 +16,10 @@ import { AgentConsole } from './components/AgentConsole'
 import { Conversation } from './components/Conversation'
 import { ConfirmationGate, MandateBanner, OrderPlaced, holdDeadline } from './components/Transaction'
 import { OutcomeCard, OutcomeUnknown } from './components/Recovery'
+import type { OutcomeState } from './components/Recovery'
+import * as recovery from './recovery'
+import { CONFIRM_ORDER, DECLINE_ORDER, PREPARE_CHECKOUT, REQUEST_CHECKOUT } from './intents'
+import type { SessionState } from './api'
 
 const { renderToStaticMarkup } = server as typeof import('react-dom/server')
 
@@ -347,6 +351,92 @@ const noop = () => undefined
     block.includes(unknown) && card.includes(unknown)
     && buttons(block).join('|') === 'Check status' && buttons(card).join('|') === 'Check status',
     `${buttons(block).join('|')} / ${buttons(card).join('|')}`)
+}
+
+{
+  // recovery.ts: the reset guard and the stored record, with a map for storage. The App's
+  // own wiring of these is exercised in `app.check.ts`; these are the cases a page cannot
+  // reach on demand — a reset that races an approval, or one called from code.
+  const mem = new Map<string, string>()
+  const store: recovery.Store = {
+    getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => { mem.set(k, v) }, removeItem: (k) => { mem.delete(k) },
+  }
+  const unresolved: OutcomeState[] = ['unknown', 'unconfirmed', 'checking', 'undetermined', 'unreadable']
+  expect('recovery: every unresolved state blocks a reset',
+    unresolved.every((s) => recovery.resetBlocker({ outcome: s, pending: null, approvalInFlight: false }) !== ''))
+  expect('recovery: settled or nothing open does not',
+    recovery.resetBlocker({ outcome: 'ordered', pending: null, approvalInFlight: false }) === ''
+    && recovery.resetBlocker({ outcome: null, pending: null, approvalInFlight: false }) === '')
+
+  // The race: the approval has just gone out, so the record exists and the turn is in
+  // flight, but the outcome state and the button have not re-rendered yet.
+  recovery.writePending(store, {
+    session: 's-a', user: 'u-1', state: 'in_flight', detail: '', cartId: 'cart-1', turnId: '', totalUsd: 428.52, sentAt: 1,
+  })
+  const racing = recovery.resetBlocker({ outcome: null, pending: recovery.readPending(store, 'u-1'), approvalInFlight: true })
+  const lagging = recovery.resetBlocker({ outcome: null, pending: recovery.readPending(store, 'u-1'), approvalInFlight: false })
+  expect('recovery: a reset racing an approval in flight is refused', racing.startsWith('An approval is on its way'))
+  expect('recovery: a reset reading a stored record before the render is refused', lagging.startsWith('Your last approval is unresolved'))
+
+  const effects: string[] = []
+  const fx: recovery.ResetEffects = {
+    abort: () => { effects.push('abort') },
+    forget: async (id) => { effects.push(`forget:${id}`) },
+    rotate: () => { effects.push('rotate'); return 's-b' },
+    clear: (id) => { effects.push(`clear:${id}`) },
+  }
+  const refused = await recovery.startOver('s-a', lagging, fx)
+  expect('recovery: a refused reset aborts, deletes, rotates and clears nothing',
+    refused === 'refused' && effects.length === 0, effects.join(','))
+  const done = await recovery.startOver('s-a', '', fx)
+  expect('recovery: an allowed reset runs abort, forget, rotate, clear, in that order',
+    done === 'reset' && effects.join(',') === 'abort,forget:s-a,rotate,clear:s-b', effects.join(','))
+
+  // The record: kept per identity, restored as unresolved, released only for its session.
+  recovery.updatePending(store, 'u-1', 's-a', { turnId: 't-approve' })
+  expect('recovery: the approving turn is added to the record', recovery.readPending(store, 'u-1')?.turnId === 't-approve')
+  expect('recovery: another identity at this browser inherits nothing', recovery.readPending(store, 'u-2') === null)
+  recovery.releasePending(store, 'u-1', 's-other')
+  expect('recovery: releasing another conversation leaves this one', recovery.readPending(store, 'u-1')?.session === 's-a')
+  const restored = (state: recovery.PendingApproval['state']) =>
+    recovery.restoredState({ ...recovery.readPending(store, 'u-1')!, state })
+  expect('recovery: a reload never restores a settled state',
+    restored('in_flight') === 'unknown' && restored('unknown') === 'unknown' && restored('checking') === 'undetermined'
+    && restored('undetermined') === 'undetermined' && restored('unreadable') === 'unreadable'
+    && restored('unconfirmed') === 'unconfirmed' && restored('ordered') === 'undetermined')
+  mem.set(recovery.RECOVERY_KEY, '{not json')
+  expect('recovery: an unreadable record restores nothing rather than throwing', recovery.readPending(store, 'u-1') === null)
+  recovery.notePending(store, 'u-1', 's-c', { state: 'unknown' })
+  expect('recovery: an unresolved state with no record writes one', recovery.readPending(store, 'u-1')?.session === 's-c')
+  recovery.releasePending(store, 'u-1', 's-c')
+  expect('recovery: released for its own session', recovery.readPending(store, 'u-1') === null)
+
+  // What a check may conclude.
+  const sent: recovery.PendingApproval = {
+    session: 's-a', user: 'u-1', state: 'unknown', detail: '', cartId: 'cart-1', turnId: 't-approve', totalUsd: 428.52, sentAt: 1,
+  }
+  const placed = (approvedIn: string): Order => ({
+    confirmed: true, order_reference: 'ORD-1', order_total_usd: 428.52,
+    consent_record: { ...({} as ConsentRecord), approved_turn_id: approvedIn },
+  })
+  const seen = (fields: Partial<SessionState>): SessionState =>
+    ({ session_id: 's-a', cart: null, products: [], activity: [], simulated: true, ...fields })
+  const cart = (id: string, status: string) => ({ cart_id: id, cart_status: status } as SessionState['cart'])
+  expect('conclude: an open cart is not an answer', recovery.conclude(sent, seen({ cart: cart('cart-1', 'draft') })) === 'undetermined')
+  expect('conclude: another conversation is not an answer',
+    recovery.conclude(sent, { ...seen({ cart: cart('cart-1', 'ordered'), order: placed('t-approve') }), session_id: 's-z' }) === 'undetermined')
+  expect('conclude: an order for another cart is not an answer',
+    recovery.conclude(sent, seen({ cart: cart('cart-9', 'ordered'), order: placed('t-approve') })) === 'undetermined')
+  expect('conclude: an order approved in another turn is not an answer',
+    recovery.conclude(sent, seen({ cart: cart('cart-1', 'ordered'), order: placed('t-other') })) === 'undetermined')
+  expect('conclude: the order this approval produced is',
+    recovery.conclude(sent, seen({ cart: cart('cart-1', 'ordered'), order: placed('t-approve') })) === 'ordered')
+
+  // The sentences the controls send.
+  const approving = /\b(yes|approve|confirm|place the order|go ahead)\b/i
+  expect('intents: Prepare again asks for a new checkout, distinct from every other control',
+    new Set([CONFIRM_ORDER, DECLINE_ORDER, REQUEST_CHECKOUT, PREPARE_CHECKOUT]).size === 4
+    && /\bprepare a new checkout\b/i.test(PREPARE_CHECKOUT) && !approving.test(PREPARE_CHECKOUT))
 }
 
 if (failures.length) {

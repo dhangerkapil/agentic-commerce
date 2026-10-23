@@ -155,6 +155,49 @@ export interface Pricing {
   simulated: boolean
 }
 
+/** One activity as the stored day plan placed it. */
+export interface ScheduledActivity {
+  offer_id: string
+  title: string
+  /** The slot the plan put it in. */
+  slot: string | null
+  duration_hours?: number | null
+  price_usd?: number | null
+}
+
+/** One day of the stored plan. */
+export interface ScheduleDay {
+  date: string
+  day_number: number
+  activities: ScheduledActivity[]
+  accommodation?: string | null
+  arrival?: string | null
+  departure?: string | null
+}
+
+/** An activity the plan could not fit, and why. */
+export interface UnplacedActivity {
+  offer_id: string
+  title: string
+  slot?: string | null
+  reason: string
+}
+
+/**
+ * The day plan the server generated and stored with the itinerary.
+ *
+ * The only source of an activity's day: a search result's `date` is the date it was
+ * searched for, not when the traveller will do it. `current` when the plan still matches
+ * the trip; `stale` when the trip changed by a path that did not lay it out again;
+ * `not_generated` when no plan has been made.
+ */
+export interface Schedule {
+  status: 'current' | 'stale' | 'not_generated'
+  generated_at: string | null
+  days: ScheduleDay[]
+  unplaced: UnplacedActivity[]
+}
+
 export interface Itinerary {
   itinerary_id: string
   booking_reference?: string
@@ -166,7 +209,10 @@ export interface Itinerary {
   start_date: string | null
   end_date: string | null
   travellers: number
+  /** The trip's length in days, which pricing uses. Not the plan: see `schedule`. */
   days: number
+  /** The stored day plan. Absent from builds before it was exposed. */
+  schedule?: Schedule
   flights: FlightOffer[]
   hotels: HotelOffer[]
   activities: ActivityOffer[]

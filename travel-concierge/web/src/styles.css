@@ -1260,6 +1260,13 @@ dl, dd { margin: 0; }
 .plan-title { min-width: 0; }
 .plan-detail { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 .plan-free { color: var(--faint); font-size: 12px; }
+.act-meta.is-unscheduled { color: var(--pend-ink); }
+.plan-notice { display: flex; align-items: flex-start; gap: 7px; margin: 4px 14px 6px; padding: 8px 10px; border: 1px solid var(--info-line); border-radius: 8px; background: var(--info-soft); color: var(--info-ink); font-size: 12px; line-height: 1.4; }
+.plan-notice > .icon { flex: none; margin-top: 2px; }
+.plan-unplaced { margin: 0 14px 12px; padding-top: 8px; border-top: 1px dashed var(--line); color: var(--ink); font-size: 12px; line-height: 1.4; }
+.plan-unplaced ul { display: flex; flex-direction: column; gap: 4px; }
+.plan-unplaced-head { margin-bottom: 4px; color: var(--pend-ink); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.plan-unplaced .plan-detail { white-space: normal; }
 
 /* -------------------------------------------------- booking mandate, receipt ---- */
 

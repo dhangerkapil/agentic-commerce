@@ -56,6 +56,37 @@ MAX_PER_SESSION = 200
 _local: OrderedDict[tuple[str, str, str], dict[str, Any]] = OrderedDict()
 _batch = 0
 
+#: The strictest hotel limits searched with in each turn, keyed (traveller, session, turn).
+#: A traveller cannot relax "rated at least 8.5" in the middle of their own turn, so a hotel
+#: added in that turn must meet every limit the agent searched with in it. Turn-scoped and
+#: process-local on purpose: a turn runs in one process, and the next turn starts clean.
+_turn_hotel_limits: OrderedDict[tuple[str, str, str], dict[str, float]] = OrderedDict()
+_TURN_LIMIT_ENTRIES = 512
+
+
+def note_hotel_limits(*, min_rating: float | None, max_nightly_usd: float | None) -> None:
+    """Record the rating floor and nightly cap a hotel search in this turn was asked for."""
+    if min_rating is None and max_nightly_usd is None:
+        return
+    ctx = telemetry.current_context()
+    key = (ctx.user_id, ctx.session_id, ctx.turn_id)
+    limits = _turn_hotel_limits.setdefault(key, {})
+    if min_rating is not None:
+        limits["min_rating"] = max(float(min_rating), limits.get("min_rating", float(min_rating)))
+    if max_nightly_usd is not None:
+        limits["max_nightly_usd"] = min(
+            float(max_nightly_usd), limits.get("max_nightly_usd", float(max_nightly_usd)),
+        )
+    _turn_hotel_limits.move_to_end(key)
+    while len(_turn_hotel_limits) > _TURN_LIMIT_ENTRIES:
+        _turn_hotel_limits.popitem(last=False)
+
+
+def hotel_limits() -> dict[str, float]:
+    """The strictest hotel limits searched with so far in this turn; empty when none."""
+    ctx = telemetry.current_context()
+    return dict(_turn_hotel_limits.get((ctx.user_id, ctx.session_id, ctx.turn_id), {}))
+
 
 def _key(user_id: str, session_id: str, offer_id: str) -> tuple[str, str, str]:
     """Cache key. The traveller id is in it, not only the session.
@@ -300,4 +331,5 @@ def reset() -> None:
     """Drop the process-local cache. Test-support only."""
     global _batch
     _local.clear()
+    _turn_hotel_limits.clear()
     _batch = 0

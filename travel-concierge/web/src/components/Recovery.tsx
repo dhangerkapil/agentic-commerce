@@ -165,7 +165,8 @@ export function OutcomeUnknown({
         No Close on any of these. `not-booked` used to offer one, and dismissing it put
         the Confirm button back — which is the replay this whole block exists to prevent,
         reached by a route that looked like the traveller agreeing the trip was fine.
-        The only way out is a booked trip or a new conversation.
+        The only way out is a booked trip: *New conversation* is refused while this is
+        open, and a reload restores it.
       */}
       <div className="gate-actions">
         {state !== 'checking' && (

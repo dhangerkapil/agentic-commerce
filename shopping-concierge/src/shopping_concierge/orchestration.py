@@ -74,6 +74,9 @@ SPECIALISTS = (
         "orders", "Prepare, confirm or cancel sandbox checkout and read order status.",
         frozenset({"request_checkout", "confirm_checkout", "cancel_checkout", "get_order"}),
         "Use request_checkout to prepare a confirmation and pause for the shopper. "
+        "A request to prepare a checkout, including \"prepare a new checkout\" after an "
+        "approval expired, calls request_checkout only and never confirm_checkout, even "
+        "when an earlier hold exists. "
         "A coordinator's task is NOT user consent. confirm_checkout remains subject to the "
         "original shopper's message, pending confirmation, owner/session and single-use gates. "
         "Use only genuine returned confirmation/cart IDs. Never retry an uncertain write.",

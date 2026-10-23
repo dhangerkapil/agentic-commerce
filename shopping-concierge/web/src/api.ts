@@ -48,6 +48,16 @@ export function newSession(): string {
 }
 
 /**
+ * Make `id` this tab's conversation: the one an unresolved approval was sent in. Read
+ * back before the first render, so removing the session key alone cannot move the tab
+ * off a conversation whose last approval is still unresolved.
+ */
+export function adoptSession(id: string): string {
+  sessionStorage.setItem(SESSION_KEY, id)
+  return id
+}
+
+/**
  * The shopper id this browser asserts when — and only when — the server has said it
  * authenticates nobody.
  *

@@ -3,7 +3,8 @@ import type { ActivityOffer, FlightOffer, HotelOffer, Itinerary, LineItem } from
 import type { Fit } from '../turn'
 import type { IconName } from './Icon'
 import { Icon } from './Icon'
-import { activityGlyph, dayPlan, slotLabel } from '../trip'
+import { activityGlyph, dayPlan, placementLabel, placements } from '../trip'
+import type { Placement } from '../trip'
 import { arrival, dateRange, hours, humanise, money, shortDay } from '../format'
 import { reveal } from '../hooks'
 
@@ -34,8 +35,9 @@ interface Props {
  * looking at is the itinerary that would be booked — if the reply and the document
  * ever disagree, the document is right and this is what shows it.
  *
- * The day-by-day plan is laid out here from each item's own dates and slots, so it can
- * only ever show what the itinerary holds.
+ * The day-by-day plan and each activity's day come from the plan the server generated and
+ * stored with the itinerary, never from an activity's search date, so the panel shows the
+ * same days the concierge describes — or says plainly that there is no current plan.
  */
 export function ItineraryPanel({ itinerary, awaiting, spendLimit, fit, searched, canBook, blocked, follow, onBook }: Props) {
   // The column scrolls as one, so a change to the trip — the consequence of the turn
@@ -83,7 +85,9 @@ export function ItineraryPanel({ itinerary, awaiting, spendLimit, fit, searched,
       />
       {itinerary.flights.map((f) => <FlightCard key={f.offer_id} f={f} fit={fit[f.offer_id]} />)}
       {itinerary.hotels.map((h) => <HotelCard key={h.offer_id} h={h} fit={fit[h.offer_id]} />)}
-      {itinerary.activities.length > 0 && <Activities items={itinerary.activities} fit={fit} />}
+      {itinerary.activities.length > 0 && (
+        <Activities items={itinerary.activities} placed={placements(itinerary)} fit={fit} />
+      )}
       {(itinerary.start_date || !empty) && <DayByDay it={itinerary} />}
     </div>
   )
@@ -405,7 +409,11 @@ function HotelCard({ h, fit }: { h: HotelOffer; fit?: Fit }) {
   )
 }
 
-function Activities({ items, fit }: { items: ActivityOffer[]; fit: Record<string, Fit> }) {
+function Activities({ items, placed, fit }: {
+  items: ActivityOffer[]
+  placed: Map<string, Placement>
+  fit: Record<string, Fit>
+}) {
   return (
     <section className="card acts-card" aria-labelledby="acts-title">
       <header className="card-head">
@@ -416,13 +424,14 @@ function Activities({ items, fit }: { items: ActivityOffer[]; fit: Record<string
       <ul className="acts">
         {items.map((a) => {
           const f = fit[a.offer_id]
+          const p = placed.get(a.offer_id)
           return (
             <li key={a.offer_id} className="act">
               <span className="item-tile is-sm" aria-hidden="true"><Icon name={activityGlyph(a.activity_kind)} size={16} /></span>
               <div className="act-main">
                 <p className="act-title">{a.title}</p>
-                <p className="act-meta">
-                  {[shortDay(a.date), slotLabel(a.preferred_slot), a.duration_hours ? hours(a.duration_hours) : '',
+                <p className={`act-meta${p?.kind === 'scheduled' ? '' : ' is-unscheduled'}`}>
+                  {[placementLabel(p), a.duration_hours ? hours(a.duration_hours) : '',
                     a.rating ? `★ ${a.rating}` : ''].filter((x) => x && x !== '—').join(' · ')}
                 </p>
                 {(a.matched_interests?.length ?? 0) > 0 && (
@@ -442,8 +451,11 @@ function Activities({ items, fit }: { items: ActivityOffer[]; fit: Record<string
 }
 
 function DayByDay({ it }: { it: Itinerary }) {
-  const days = dayPlan(it)
+  const { status, days, unplaced } = dayPlan(it)
   if (!days.length) return null
+  // Only a current plan says what a day holds. Without one, an empty day is free only if
+  // there are no activities waiting to be planned.
+  const planned = status === 'current' || it.activities.length === 0
   return (
     <section className="card plan-card" aria-labelledby="plan-title">
       <header className="card-head">
@@ -451,10 +463,21 @@ function DayByDay({ it }: { it: Itinerary }) {
         <h3 id="plan-title">Day by day</h3>
         <span className="count-pill num">{days.length} days</span>
       </header>
+      {!planned && (
+        <p className="plan-notice" role="note">
+          <Icon name="info" size={13} />
+          <span>
+            {status === 'stale'
+              ? 'The trip changed after this plan was made, so activities are not shown on days. '
+                + 'Ask for the day-by-day plan to lay them out again.'
+              : 'Activities are not on a day yet. Ask for a day-by-day plan to schedule them.'}
+          </span>
+        </p>
+      )}
       <ol className="plan">
         {days.map((d, i) => (
-          <li key={d.date} className={`plan-day${d.items.length ? '' : ' is-free'}`}>
-            <p className="plan-date"><span className="plan-n num">Day {i + 1}</span> {shortDay(d.date)}</p>
+          <li key={d.date} className={`plan-day${d.items.length || !planned ? '' : ' is-free'}`}>
+            <p className="plan-date"><span className="plan-n num">Day {d.dayNumber ?? i + 1}</span> {shortDay(d.date)}</p>
             {d.items.length ? (
               <ul className="plan-items">
                 {d.items.map((x) => (
@@ -466,11 +489,21 @@ function DayByDay({ it }: { it: Itinerary }) {
                 ))}
               </ul>
             ) : (
-              <p className="plan-free">Free day</p>
+              <p className="plan-free">{planned ? 'Free day' : 'Not planned yet'}</p>
             )}
           </li>
         ))}
       </ol>
+      {unplaced.length > 0 && (
+        <div className="plan-unplaced">
+          <p className="plan-unplaced-head">Not scheduled</p>
+          <ul>
+            {unplaced.map((u) => (
+              <li key={u.offer_id}><span className="plan-title">{u.title}</span> <span className="plan-detail">{u.reason}</span></li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   )
 }

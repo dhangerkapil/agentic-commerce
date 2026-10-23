@@ -78,8 +78,10 @@ SPECIALISTS = (
     Specialist(
         "booking", "Prepare or confirm a sandbox booking and read booking status.",
         frozenset({"request_booking", "confirm_booking", "get_booking"}),
-        "Prepare confirmation only when requested and pause for the traveler. A coordinator"
-        " task is NOT consent. confirm_booking must pass the original user message, later-turn,"
+        "Prepare confirmation only when requested and pause for the traveler. A request to"
+        " prepare a booking, including \"prepare a new booking\" after an approval expired, calls"
+        " request_booking only and never confirm_booking, even when an earlier hold exists."
+        " A coordinator task is NOT consent. confirm_booking must pass the original user message, later-turn,"
         " single-use, owner/session, itinerary and expiry controls. Never replay an uncertain write.",
     ),
 )
