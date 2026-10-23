@@ -13,13 +13,15 @@ interface Props {
    * the half that says so, rather than swallowing the message and looking broken.
    */
   locked: boolean
+  /** Locked because this tab's record of an earlier approval can't be read, not because a known one is unresolved. */
+  unreadable?: boolean
   /** The saved session is still being read back, so nothing may be sent yet. */
   restoring: boolean
   onSend: (text: string) => void
   onStop: () => void
 }
 
-export function Composer({ busy, awaitingConfirmation, locked, restoring, onSend, onStop }: Props) {
+export function Composer({ busy, awaitingConfirmation, locked, unreadable = false, restoring, onSend, onStop }: Props) {
   const [text, setText] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
 
@@ -67,7 +69,9 @@ export function Composer({ busy, awaitingConfirmation, locked, restoring, onSend
             // pending confirmation is still in `last` after the reply is lost — and in
             // that case inviting a "yes" is exactly the wrong thing to say.
             locked
-              ? 'Paused until we know what happened to your last confirmation…'
+              ? unreadable
+                ? "Paused until this tab's approval record can be read…"
+                : 'Paused until we know what happened to your last confirmation…'
               : restoring
                 ? 'Restoring your conversation…'
                 : awaitingConfirmation
@@ -101,7 +105,9 @@ export function Composer({ busy, awaitingConfirmation, locked, restoring, onSend
             className="btn btn-primary composer-btn"
             onClick={send}
             disabled={locked || restoring || !text.trim()}
-            title={locked ? 'Paused until the outstanding confirmation is settled.' : restoring ? 'Restoring your conversation…' : undefined}
+            title={locked
+              ? unreadable ? "Paused until this tab's approval record can be read." : 'Paused until the outstanding confirmation is settled.'
+              : restoring ? 'Restoring your conversation…' : undefined}
           >
             <Icon name="send" size={16} /> Send
           </button>
@@ -110,8 +116,11 @@ export function Composer({ busy, awaitingConfirmation, locked, restoring, onSend
 
       <p className="composer-hint">
         {locked
-          ? 'Paused: a confirmation is outstanding and this page does not know what became of it. '
-            + 'Use the check above — it only reads your cart back, and orders nothing.'
+          ? unreadable
+            ? "Paused: this tab can't read its record of an earlier approval. "
+              + 'Reading the record again, above, sends nothing.'
+            : 'Paused: a confirmation is outstanding and this page does not know what became of it. '
+              + 'Use the check above — it only reads your cart back, and orders nothing.'
           : <>
               <Icon name="lock" size={12} /> Nothing is ordered without your explicit approval
               <span className="composer-keys"> · Enter to send · Shift+Enter for a new line</span>
