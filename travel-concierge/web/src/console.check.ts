@@ -27,6 +27,8 @@ import type { Itinerary } from './types'
 // The API's own `/api/session` itinerary for the rehearsal's T1 trip, written and checked
 // against the server by `tests/test_day_plan.py`.
 import t1 from './fixtures/t1-itinerary.json'
+// The same, for a trip reached by an overnight flight (`test_an_overnight_arrival_reaches_the_api_…`).
+import overnight from './fixtures/overnight-itinerary.json'
 
 const { renderToStaticMarkup } = server as typeof import('react-dom/server')
 
@@ -482,6 +484,33 @@ const noop = () => undefined
     && panel(disagreeing).includes('The trip changed after this plan was made'))
   expect('schedule: labels', placementLabel({ kind: 'not_generated' }) === 'Not on a day yet'
     && placementLabel(undefined) === 'Not on a day yet')
+
+  // An overnight arrival: the API's payload for a flight leaving 16 Nov at 22:00 for 12 hours,
+  // so it lands 17 Nov at 10:00 and nothing may start that day before 11:00.
+  const NIGHT = overnight as unknown as Itinerary
+  const night = panel(NIGHT)
+  const nightRows = dayRows(night)
+  const nightCards = cards(night)
+  const [n16, n17, n18, n19] = ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19'].map(shortDay)
+  expect('overnight fixture: the API payload is a 22:00, 12-hour flight with a current plan',
+    NIGHT.schedule?.status === 'current' && NIGHT.flights[0].depart_time === '22:00'
+    && NIGHT.flights[0].duration_hours === 12 && NIGHT.activities.every((a) => a.date === '2026-11-16'))
+  expect('overnight: day 1 shows the departure landing the next day, and no activity',
+    nightRows[0].text.includes(n16) && nightRows[0].text.includes('Fly SFO → LIS')
+    && nightRows[0].text.includes('22:00 → lands 10:00 +1') && ACTS.every((a) => !nightRows[0].text.includes(a)),
+    nightRows[0].text)
+  expect('overnight: the landing day holds only the afternoon boat, nothing in its morning',
+    nightRows[1].text.includes(n17) && nightRows[1].text.includes(`${BOAT} Afternoon`)
+    && !nightRows[1].text.includes('Morning') && [MARKET, FOOD, WALK].every((a) => !nightRows[1].text.includes(a)),
+    nightRows[1].text)
+  expect('overnight: the morning activities move to the following days',
+    nightRows[2].text.includes(`${MARKET} Morning`) && nightRows[2].text.includes(`${FOOD} Evening`)
+    && nightRows[3].text.includes(`${WALK} Morning`), `${nightRows[2].text} / ${nightRows[3].text}`)
+  expect('overnight: the cards show the same days and slots as the panel',
+    nightCards.get(BOAT)?.startsWith(`Day 2 · ${n17} · Afternoon`) === true
+    && nightCards.get(MARKET)?.startsWith(`Day 3 · ${n18} · Morning`) === true
+    && nightCards.get(FOOD)?.startsWith(`Day 3 · ${n18} · Evening`) === true
+    && nightCards.get(WALK)?.startsWith(`Day 4 · ${n19} · Morning`) === true, JSON.stringify([...nightCards]))
 }
 
 {
@@ -492,18 +521,23 @@ const noop = () => undefined
   const store: recovery.Store = {
     getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => { mem.set(k, v) }, removeItem: (k) => { mem.delete(k) },
   }
-  const unresolved: OutcomeState[] = ['unknown', 'unconfirmed', 'checking', 'undetermined', 'unreadable']
-  expect('recovery: every unresolved state blocks a reset',
-    unresolved.every((s) => recovery.resetBlocker({ outcome: s, pending: null, approvalInFlight: false }) !== ''))
-  expect('recovery: settled or nothing open does not',
-    recovery.resetBlocker({ outcome: 'booked', pending: null, approvalInFlight: false }) === ''
-    && recovery.resetBlocker({ outcome: null, pending: null, approvalInFlight: false }) === '')
+  const mine = (s: recovery.Store, user: string) => {
+    const l = recovery.loadPending(s, user)
+    return l.kind === 'mine' ? l.pending : null
+  }
+  const blocker = (a: Partial<Parameters<typeof recovery.resetBlocker>[0]>) =>
+    recovery.resetBlocker({ outcome: null, pending: null, unreadable: false, approvalInFlight: false, ...a })
+  const unresolved: OutcomeState[] = ['unknown', 'unconfirmed', 'checking', 'undetermined', 'unreadable', 'record_unreadable']
+  expect('recovery: every unresolved state blocks a reset', unresolved.every((s) => blocker({ outcome: s }) !== ''))
+  expect('recovery: settled or nothing open does not', blocker({ outcome: 'booked' }) === '' && blocker({}) === '')
+  expect('recovery: an unreadable record blocks a reset', blocker({ unreadable: true }).includes("can't be read"))
 
-  recovery.writePending(store, {
+  const first: recovery.PendingApproval = {
     session: 's-a', user: 'u-1', state: 'in_flight', detail: '', itineraryId: 'itn-1', turnId: '', totalUsd: 648.21, sentAt: 1,
-  })
-  const racing = recovery.resetBlocker({ outcome: null, pending: recovery.readPending(store, 'u-1'), approvalInFlight: true })
-  const lagging = recovery.resetBlocker({ outcome: null, pending: recovery.readPending(store, 'u-1'), approvalInFlight: false })
+  }
+  expect('recovery: a record that storage keeps is reported written', recovery.writePending(store, first))
+  const racing = blocker({ pending: mine(store, 'u-1'), approvalInFlight: true })
+  const lagging = blocker({ pending: mine(store, 'u-1') })
   expect('recovery: a reset racing an approval in flight is refused', racing.startsWith('An approval is on its way'))
   expect('recovery: a reset reading a stored record before the render is refused', lagging.startsWith('Your last approval is unresolved'))
 
@@ -521,44 +555,86 @@ const noop = () => undefined
   expect('recovery: an allowed reset runs abort, forget, rotate, clear, in that order',
     done === 'reset' && effects.join(',') === 'abort,forget:s-a,rotate,clear:s-b', effects.join(','))
 
-  recovery.updatePending(store, 'u-1', 's-a', { turnId: 't-approve' })
-  expect('recovery: the approving turn is added to the record', recovery.readPending(store, 'u-1')?.turnId === 't-approve')
-  expect('recovery: another identity at this browser inherits nothing', recovery.readPending(store, 'u-2') === null)
-  recovery.releasePending(store, 'u-1', 's-other')
-  expect('recovery: releasing another conversation leaves this one', recovery.readPending(store, 'u-1')?.session === 's-a')
-  const restored = (state: recovery.PendingApproval['state']) =>
-    recovery.restoredState({ ...recovery.readPending(store, 'u-1')!, state })
+  recovery.writePending(store, { ...first, turnId: 't-approve' })
+  expect('recovery: the approving turn is kept in the record', mine(store, 'u-1')?.turnId === 't-approve')
+  expect('recovery: another identity at this browser inherits nothing, and is not told it cannot read it',
+    recovery.loadPending(store, 'u-2').kind === 'other')
+  expect('recovery: releasing another conversation leaves this one',
+    recovery.releasePending(store, 'u-1', 's-other') && mine(store, 'u-1')?.session === 's-a')
+  const restored = (state: recovery.PendingApproval['state']) => recovery.restoredState({ ...mine(store, 'u-1')!, state })
   expect('recovery: a reload never restores a settled state',
     restored('in_flight') === 'unknown' && restored('unknown') === 'unknown' && restored('checking') === 'undetermined'
     && restored('undetermined') === 'undetermined' && restored('unreadable') === 'unreadable'
     && restored('unconfirmed') === 'unconfirmed' && restored('booked') === 'undetermined')
-  mem.set(recovery.RECOVERY_KEY, '{not json')
-  expect('recovery: an unreadable record restores nothing rather than throwing', recovery.readPending(store, 'u-1') === null)
-  recovery.notePending(store, 'u-1', 's-c', { state: 'unknown' })
-  expect('recovery: an unresolved state with no record writes one', recovery.readPending(store, 'u-1')?.session === 's-c')
-  recovery.releasePending(store, 'u-1', 's-c')
-  expect('recovery: released for its own session', recovery.readPending(store, 'u-1') === null)
+  expect('recovery: released for its own session', recovery.releasePending(store, 'u-1', 's-a') && mine(store, 'u-1') === null
+    && recovery.loadPending(store, 'u-1').kind === 'none')
 
+  const kinds = (raw: string) => { mem.set(recovery.RECOVERY_KEY, raw); return recovery.loadPending(store, 'u-1') }
+  const reasons = [
+    ['{not json', 'malformed'], ['', 'malformed'], ['null', 'malformed'], ['[]', 'malformed'], ['"text"', 'malformed'],
+    [JSON.stringify({ session: 's-a', state: 'unknown' }), 'no_owner'],
+    [JSON.stringify({ user: 'u-1', state: 'unknown' }), 'no_conversation'],
+  ] as const
+  expect('recovery: malformed, ownerless or conversation-less records are unreadable, not absent',
+    reasons.every(([raw, why]) => { const l = kinds(raw); return l.kind === 'unreadable' && l.reason === why }),
+    reasons.map(([raw]) => JSON.stringify(kinds(raw))).join(' '))
+  expect('recovery: releasing leaves an unreadable record in place', (() => {
+    mem.set(recovery.RECOVERY_KEY, '{not json')
+    return recovery.releasePending(store, 'u-1', 's-a') && mem.get(recovery.RECOVERY_KEY) === '{not json'
+  })())
+  mem.clear()
+  const refusing: recovery.Store = {
+    getItem: () => { throw new Error('SecurityError') }, setItem: () => { throw new Error('SecurityError') },
+    removeItem: () => { throw new Error('SecurityError') },
+  }
+  expect('recovery: storage that refuses reads reports the record unreadable',
+    recovery.loadPending(refusing, 'u-1').kind === 'unreadable'
+    && (recovery.loadPending(refusing, 'u-1') as { reason: string }).reason === 'read_failed')
+  const full: recovery.Store = { ...store, setItem: () => { throw new DOMException('quota', 'QuotaExceededError') } }
+  const dropping: recovery.Store = { ...store, setItem: () => undefined }
+  expect('recovery: a write that throws (quota) is reported, never swallowed', !recovery.writePending(full, first)
+    && mem.size === 0)
+  expect('recovery: a write that storage silently drops fails its read-back', !recovery.writePending(dropping, first))
+  expect('recovery: a write to refusing storage is reported', !recovery.writePending(refusing, first))
+
+  // What a check may conclude. Every identity the approval is known by must be matched by
+  // the answer; a field the answer does not carry is not a match.
   const sent: recovery.PendingApproval = {
     session: 's-a', user: 'u-1', state: 'unknown', detail: '', itineraryId: 'itn-1', turnId: 't-approve', totalUsd: 648.21, sentAt: 1,
   }
-  const made = (approvedIn: string): Booking => ({
+  const made = (approvedIn?: string, record = true): Booking => ({
     confirmed: true, booking_reference: 'AC-1', total_usd: 648.21,
-    consent_record: { ...({} as ConsentRecord), approved_turn_id: approvedIn },
+    consent_record: record ? { ...({} as ConsentRecord), ...(approvedIn === undefined ? {} : { approved_turn_id: approvedIn }) } : null,
   })
   const seen = (fields: Partial<SessionState>): SessionState =>
     ({ session_id: 's-a', itinerary: null, activity: [], simulated: true, ...fields })
-  const trip = (id: string, status: string) => ({ ...(t1 as unknown as Itinerary), itinerary_id: id, status })
-  expect('conclude: a draft trip is not an answer', recovery.conclude(sent, seen({ itinerary: trip('itn-1', 'draft') })) === 'undetermined')
-  expect('conclude: another conversation is not an answer',
-    recovery.conclude(sent, { ...seen({ itinerary: trip('itn-1', 'booked'), booking: made('t-approve') }), session_id: 's-z' }) === 'undetermined')
-  expect('conclude: a booking of another trip is not an answer',
-    recovery.conclude(sent, seen({ itinerary: trip('itn-9', 'booked'), booking: made('t-approve') })) === 'undetermined')
-  expect('conclude: a booking approved in another turn is not an answer',
-    recovery.conclude(sent, seen({ itinerary: trip('itn-1', 'booked'), booking: made('t-other') })) === 'undetermined')
-  expect('conclude: the booking this approval produced is',
-    recovery.conclude(sent, seen({ itinerary: trip('itn-1', 'booked'), booking: made('t-approve') })) === 'booked')
-
+  const trip = (id: string | undefined, status: string) => {
+    const it = { ...(t1 as unknown as Itinerary), status } as Itinerary
+    if (id === undefined) delete (it as Partial<Itinerary>).itinerary_id
+    else it.itinerary_id = id
+    return it
+  }
+  const verdicts: Array<[string, SessionState, 'booked' | 'undetermined', recovery.PendingApproval?]> = [
+    ['a draft trip', seen({ itinerary: trip('itn-1', 'draft') }), 'undetermined'],
+    ['a booked trip with no receipt', seen({ itinerary: trip('itn-1', 'booked') }), 'undetermined'],
+    ['another conversation', { ...seen({ itinerary: trip('itn-1', 'booked'), booking: made('t-approve') }), session_id: 's-z' }, 'undetermined'],
+    ['a booking of another trip', seen({ itinerary: trip('itn-9', 'booked'), booking: made('t-approve') }), 'undetermined'],
+    ['an answer with no itinerary, and a legacy booking without a consent record',
+      seen({ itinerary: null, booking: made(undefined, false) }), 'undetermined'],
+    ['an itinerary without its id', seen({ itinerary: trip(undefined, 'booked'), booking: made('t-approve') }), 'undetermined'],
+    ['a booking approved in another turn', seen({ itinerary: trip('itn-1', 'booked'), booking: made('t-other') }), 'undetermined'],
+    ['a receipt without its consent record', seen({ itinerary: trip('itn-1', 'booked'), booking: made(undefined, false) }), 'undetermined'],
+    ['a consent record without the approving turn', seen({ itinerary: trip('itn-1', 'booked'), booking: made(undefined) }), 'undetermined'],
+    ['an unconfirmed booking', seen({ itinerary: trip('itn-1', 'booked'), booking: { ...made('t-approve'), confirmed: false } }), 'undetermined'],
+    ['the booking this approval produced', seen({ itinerary: trip('itn-1', 'booked'), booking: made('t-approve') }), 'booked'],
+    ['the held itinerary booked, when the approving turn was never acknowledged',
+      seen({ itinerary: trip('itn-1', 'booked'), booking: made('t-whatever') }), 'booked', { ...sent, turnId: '' }],
+    ['a receipt in this conversation, for an approval known by neither its itinerary nor its turn',
+      seen({ itinerary: trip('itn-1', 'booked'), booking: made('t-approve') }), 'undetermined', { ...sent, itineraryId: '', turnId: '' }],
+  ]
+  for (const [what, answer, expected, pendingOverride] of verdicts) {
+    expect(`conclude: ${what} → ${expected}`, recovery.conclude(pendingOverride ?? sent, answer) === expected)
+  }
   const approving = /\b(yes|approve|confirm|book it|book the trip|make the booking|go ahead)\b/i
   expect('intents: Prepare again asks for a new booking hold, distinct from every other control',
     new Set([CONFIRM_BOOKING, DECLINE_BOOKING, REQUEST_BOOKING, PREPARE_BOOKING]).size === 4

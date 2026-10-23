@@ -72,13 +72,20 @@ export function LockedBar({ kind, onExplain }: { kind: AuthFailure; onExplain: (
  * `unconfirmed`
  *     The server itself reported that it could not confirm whether the order went
  *     through: a turn ended with a durable outcome of `unknown`. The same read answers it.
+ * `record_unreadable`
+ *     This tab's own record of an unresolved approval cannot be read, so the page cannot
+ *     tell whether one exists or which conversation it belongs to. Nothing is checked
+ *     against the server, because there is nothing to correlate an answer with; the check
+ *     reads the record again.
  */
-export type OutcomeState = 'unknown' | 'checking' | 'ordered' | 'undetermined' | 'unreadable' | 'unconfirmed'
+export type OutcomeState =
+  | 'unknown' | 'checking' | 'ordered' | 'undetermined' | 'unreadable' | 'unconfirmed' | 'record_unreadable'
 
 /** The server's own words for an outcome it could not confirm. */
 const UNCONFIRMED = "We couldn't confirm whether the order went through. Don't confirm again — check its status first."
 
 function checkLabel(state: OutcomeState): string {
+  if (state === 'record_unreadable') return 'Read the record again'
   return state === 'unknown' ? 'Check what happened' : state === 'unconfirmed' ? 'Check status' : 'Check again'
 }
 
@@ -154,6 +161,16 @@ export function OutcomeUnknown({
           <h3><span aria-hidden="true">⛨</span> Order status unknown</h3>
           <p>{UNCONFIRMED}</p>
         </>
+      ) : state === 'record_unreadable' ? (
+        <>
+          <h3><span aria-hidden="true">⛨</span> This tab's approval record can't be read</h3>
+          <p>
+            This tab keeps a record of any approval whose outcome it does not yet know, and
+            that record cannot be read. Until it can, this page cannot tell whether an order
+            is still unresolved, so nothing can be sent from here and the conversation
+            cannot start over.
+          </p>
+        </>
       ) : (
         <>
           <h3><span aria-hidden="true">⛨</span> The reply to your confirmation was lost</h3>
@@ -220,15 +237,19 @@ export function OutcomeCard({
         ? 'Still cannot tell'
         : state === 'unconfirmed'
           ? 'Order status unknown'
-          : 'Checkout paused — outcome unknown'
+          : state === 'record_unreadable'
+            ? 'Approval record unreadable'
+            : 'Checkout paused — outcome unknown'
   return (
     <section className="gate gate-card" aria-labelledby="outcome-card-title" ref={self}>
       <h3 id="outcome-card-title"><span aria-hidden="true">⛨</span> {title}</h3>
       <p>
         {state === 'unconfirmed'
           ? UNCONFIRMED
-          : 'The reply to your confirmation never arrived, so this order may or may not have been '
-            + 'placed. Nothing more can be sent until the cart is read back.'}
+          : state === 'record_unreadable'
+            ? "This tab can't read its record of an earlier approval, so nothing more can be sent from it."
+            : 'The reply to your confirmation never arrived, so this order may or may not have been '
+              + 'placed. Nothing more can be sent until the cart is read back.'}
       </p>
       {state !== 'checking' && (
         <div className="gate-actions">
