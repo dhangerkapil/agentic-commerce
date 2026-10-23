@@ -29,10 +29,43 @@ export interface Config {
   /** An instruction-override attempt, offered apart from the starters. Absent on older builds. */
   trust_test?: string
   simulated: boolean
+  /** The payment rail this build runs and what it waits on. Absent on older builds. */
+  payments?: PaymentRail
   disclaimer: string
   suggestions: string[]
   /** The questions this build asks people, and the scale each is scored on. */
   feedback: FeedbackMetric[]
+}
+
+/** One prerequisite of the Visa sandbox rail: its name, state and who can satisfy it. Never a value. */
+export interface PaymentPrerequisite {
+  name: string
+  state: string
+  owner: string
+  detail: string
+}
+
+/** The payment rail, as `/api/config` reports it. */
+export interface PaymentRail {
+  /** `simulated`, `visa_sandbox` or `invalid`. */
+  provider: string
+  simulated: boolean
+  visa_sandbox?: {
+    implemented: boolean
+    selected: boolean
+    ready: boolean
+    settings_problems?: string[]
+    prerequisites: PaymentPrerequisite[]
+    blocked_by: string[]
+  }
+}
+
+/** How one placed purchase was paid, as stored with it. Absent on purchases placed before the rail existed. */
+export interface PurchasePayment {
+  provider: string
+  simulated: boolean
+  /** `simulated`, `authorized`, `declined`, `unknown`, `not_sent` or `failed_safe`. */
+  status: string
 }
 
 /**
@@ -262,6 +295,8 @@ export interface Order {
   reconciled?: boolean
   /** Null or absent for an order placed by an earlier build. */
   consent_record?: ConsentRecord | null
+  /** How this order was paid. Absent for an order placed before the payment rail existed. */
+  payment?: PurchasePayment
 }
 
 /** Set only when Decision-1 deliberately stopped the turn. */

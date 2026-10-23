@@ -42,7 +42,16 @@ def isolated_env(tmp_path, monkeypatch):
     # Tests that exercise the verified modes override ``AC_AUTH_MODE`` themselves.
     monkeypatch.setenv("AC_AUTH_ALLOW_DEMO", "1")
 
-    from shopping_concierge import config, planner, telemetry
+    from shopping_concierge import config, payments, planner, telemetry
+    from shopping_concierge.payments import jwks as payment_jwks, principal as payment_principal
+
+    # The payment rail's process singletons — the provider and its settings, the bound
+    # caller, Visa's cached key — reset like the rest: a provider one test chose must not
+    # pay for the next one.
+    monkeypatch.setenv("AC_PAYMENT_PROVIDER", "simulated")
+    payments.reset_provider()
+    payment_principal.reset()
+    payment_jwks.reset_cache()
 
     config.reset_settings()
     # The concierge is a process-wide singleton holding per-session agent threads.
@@ -54,6 +63,9 @@ def isolated_env(tmp_path, monkeypatch):
     telemetry._recent.clear()
     telemetry.set_execution_mode("unknown")
     yield
+    payments.reset_provider()
+    payment_principal.reset()
+    payment_jwks.reset_cache()
     config.reset_settings()
     planner.reset_concierge()
     telemetry._event_log = None

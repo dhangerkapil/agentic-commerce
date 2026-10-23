@@ -8,13 +8,14 @@ import { createElement, type ReactElement } from 'react'
 // @ts-ignore -- the browser build of the server renderer ships no types of its own. It is used
 // because the Node build needs `require`, which an ESM bundle does not have.
 import * as server from 'react-dom/server.browser'
-import type { ActivityEvent, Booking, Config, ConsentRecord, Message, PendingConfirmation, TurnResult } from './types'
+import type { ActivityEvent, Booking, Config, ConsentRecord, Message, PaymentRail, PendingConfirmation, TurnResult } from './types'
 import type { CheckRow, GuardRow, Row, Step } from './turn'
 import { blockCounts, buildTimeline, nowLabel, outcomeLine, readOutcome, stoppedByDecision, summarise } from './turn'
 import { bookingEvidence } from './evidence'
 import { AgentConsole } from './components/AgentConsole'
 import { Conversation } from './components/Conversation'
-import { BookingConfirmed, ConfirmationGate, MandateBanner, holdDeadline } from './components/Transaction'
+import { BookingBanner, BookingConfirmed, ConfirmationGate, MandateBanner, holdDeadline } from './components/Transaction'
+import { railControl, railSentence } from './payment'
 import { OutcomeCard, OutcomeUnknown } from './components/Recovery'
 import type { OutcomeState } from './components/Recovery'
 import { ItineraryPanel } from './components/ItineraryPanel'
@@ -376,6 +377,49 @@ const noop = () => undefined
   const earlier = markup(createElement(BookingConfirmed, { booking, itinerary: null }))
   expect('render: no record, no green checks',
     earlier.includes('No server consent record for this booking (placed by an earlier build)') && !earlier.includes('receipt-checks'))
+
+  // The money line comes from the booking's own payment record; the rail, from /api/config.
+  const rail: PaymentRail = {
+    provider: 'simulated', simulated: true,
+    visa_sandbox: {
+      implemented: true, selected: false, ready: false,
+      prerequisites: [
+        { name: 'signer_registration', state: 'unverified', owner: 'visa', detail: '' },
+        { name: 'key_vault', state: 'ok', owner: 'deployment', detail: '' },
+      ],
+      blocked_by: ['signer_registration'],
+    },
+  }
+  const authorized = { provider: 'visa_sandbox', simulated: false, status: 'authorized' }
+  const simulatedReceipt = markup(createElement(BookingConfirmed, {
+    booking: { ...booking, payment: { provider: 'simulated', simulated: true, status: 'simulated' } }, itinerary: null, rail,
+  }))
+  expect('render: a simulated booking says no payment was taken and the Visa rail is off',
+    simulatedReceipt.includes('simulated — no payment is taken') && simulatedReceipt.includes('waiting on 1 prerequisite.')
+    && simulatedReceipt.includes('No supplier is contacted.') && !simulatedReceipt.includes('authorized'))
+  const paidReceipt = markup(createElement(BookingConfirmed, { booking: { ...booking, payment: authorized }, itinerary: null, rail }))
+  expect('render: a Visa-paid booking says authorized and not captured, whatever the build now runs',
+    paidReceipt.includes('authorized at the Cybersource sandbox, not captured') && paidReceipt.includes('Visa sandbox payment')
+    && !paidReceipt.includes('no payment is taken'))
+  expect('render: a booking from before the rail reads as simulated',
+    markup(createElement(BookingConfirmed, { booking, itinerary: null })).includes('simulated — no payment is taken'))
+  expect('render: the banner line follows the booking record',
+    markup(createElement(BookingBanner, { booking: { ...booking, payment: authorized } })).includes('Visa sandbox — authorized, not captured')
+    && markup(createElement(BookingBanner, { booking })).includes('sandbox — no payment taken'))
+  const off = railControl(rail)
+  expect('trust: the simulated rail is off and names what the Visa rail waits on',
+    off.state === 'Simulated' && !off.on && off.text.includes('signer registration') && !off.text.includes('key vault'))
+  const blocked = railControl({ ...rail, provider: 'visa_sandbox', simulated: false })
+  expect('trust: a selected Visa rail that is not ready says every purchase is refused',
+    blocked.state === 'Blocked' && !blocked.on && blocked.text.includes('refused before your approval is used'))
+  const ready = railControl({
+    provider: 'visa_sandbox', simulated: false,
+    visa_sandbox: { ...rail.visa_sandbox!, selected: true, ready: true, blocked_by: [] },
+  })
+  expect('trust: only a selected, ready Visa rail is on', ready.state === 'Visa sandbox' && ready.on)
+  expect('trust: a build without the rail block reads as simulated',
+    railControl(undefined).state === 'Simulated' && !railControl(undefined).on)
+  expect('rail: a misconfigured rail refuses', railSentence({ provider: 'invalid', simulated: false }).includes('misconfigured'))
 
   const unknown = "We couldn't confirm whether the booking went through. Don't confirm again — check its status first."
   const block = markup(createElement(OutcomeUnknown, { state: 'unconfirmed', detail: '', onCheck: noop, onDismiss: noop }))

@@ -1,0 +1,116 @@
+"""What the payment rail can and cannot do right now, by name, never by value.
+
+Two levels, because they cost different things:
+
+* :func:`summary` is computed from configuration and code alone. It is cheap enough to
+  publish on every ``/api/config`` read, and it is what the UI shows under *Payment rail*.
+* :func:`probe` looks at the vault (secret *names* only), the signer key's public half and
+  Visa's published encryption key. It is for verification scripts and operators.
+
+Each prerequisite says who can satisfy it — ``engineering``, ``deployment``, ``visa`` or
+``customer`` — and its state: ``ok``, ``missing``, ``unverified`` (required and not
+established from the evidence available, which is not the same as absent) or
+``not_checked``.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from . import contract
+from .assurance import ceremony_configured
+from .settings import SIMULATED, VISA_SANDBOX, payment_settings
+from .token import CLAIMS, REQUIRED, VIC
+
+
+def _item(name: str, state: str, owner: str, detail: str) -> dict[str, str]:
+    return {"name": name, "state": state, "owner": owner, "detail": detail}
+
+
+def summary() -> dict[str, Any]:
+    from .. import identity
+    from .provider import CREDENTIAL_FORMAT_PINNED, PURCHASE_TOOLS
+
+    ps = payment_settings()
+    pins = contract.pins()
+    pinned = all(t in pins for t in PURCHASE_TOOLS) and CREDENTIAL_FORMAT_PINNED
+    prerequisites = [
+        _item("verified_sign_in", "ok" if identity.verifies_identity() else "missing", "deployment",
+              "Real payment needs a signed-in customer; demo identities are refused."),
+        _item("key_vault", "ok" if ps.key_vault_url else "missing", "deployment",
+              "Where the signer key and the organization's credentials are kept."),
+        _item("customer_organization", "ok" if ps.visa_org_id else "missing", "deployment",
+              "The customer organization this deployment serves."),
+        _item("signer_key", "ok" if ps.signer_key_name else "missing", "engineering",
+              "Our RS256 signing key, generated in Key Vault."),
+        _item("signer_registration", "unverified", "visa",
+              "Visa registers the signer's public key under the project's MLE Key-ID."),
+        _item("visa_project_credentials", "not_checked", "visa",
+              "The VIC project's MLE Key-ID, API key pair, MLE material and client/app ids."),
+        _item("tool_schemas_pinned", "ok" if pinned else "missing", "engineering",
+              "Visa's tool schemas, observed by authenticated discovery and reviewed."),
+        _item("consumer_authentication", "ok" if ceremony_configured() else "missing", "visa",
+              "Visa's passkey experience for consumers, which needs the app's ICC/VPP settings."),
+        _item("processor_credentials", "not_checked", "engineering",
+              "The existing Cybersource sandbox credentials, held in Key Vault."),
+        _item("vic_to_smartpay", "unverified", "visa",
+              "Not yet shown: a VIC-issued sandbox credential authorizing through this merchant's Smartpay configuration."),
+    ]
+    blocked = [p["name"] for p in prerequisites if p["state"] != "ok"]
+    return {
+        "provider": ps.provider,
+        "simulated": ps.provider == SIMULATED,
+        "visa_sandbox": {
+            "implemented": True,
+            "selected": ps.provider == VISA_SANDBOX,
+            "ready": not blocked and not ps.problems(),
+            "settings_problems": ps.problems(),
+            "prerequisites": prerequisites,
+            "blocked_by": blocked,
+        },
+    }
+
+
+async def probe(*, transport: Any = None, jwks_transport: Any = None) -> dict[str, Any]:
+    """Look at the vault, the signer and Visa's key. Names and outcomes only."""
+    from .jwks import JwksError, encryption_key
+    from .keyvault import KeyVaultClient, VaultError
+    from .processor import VAULT_SECRETS
+
+    ps = payment_settings()
+    result: dict[str, Any] = {"summary": summary()}
+    if ps.key_vault_url:
+        vault = KeyVaultClient(ps.key_vault_url, transport=transport)
+        try:
+            names = await vault.names()
+            org = ps.visa_org_id
+            result["vault"] = {
+                "reachable": True,
+                "visa_bundle_present": sorted(n for n in CLAIMS if f"visa-{org}-{n}" in names) if org else [],
+                "visa_bundle_missing_for_vic": sorted(n for n in REQUIRED[VIC] if f"visa-{org}-{n}" not in names) if org else list(REQUIRED[VIC]),
+                "consumer_key_present": bool(org) and f"visa-{org}-consumer-key" in names,
+                "processor_secrets_present": [n for n in VAULT_SECRETS if n in names],
+            }
+            if ps.signer_key_name:
+                kid, public = await vault.public_key(ps.signer_key_name)
+                from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+                import hashlib
+
+                spki = public.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+                result["signer"] = {
+                    "present": True, "key_size": public.key_size,
+                    "public_key_sha256": hashlib.sha256(spki).hexdigest(),
+                    "version": kid.rsplit("/", 1)[-1],
+                }
+        except VaultError as exc:
+            result["vault"] = {"reachable": False, "error": str(exc)}
+        finally:
+            await vault.aclose()
+    try:
+        key = await encryption_key(expected_kid=ps.jwks_kid, pinned_sha256=ps.jwks_cert_sha256,
+                                   transport=jwks_transport, use_cache=False)
+        result["visa_jwks"] = {"valid": True, "kid": key.kid, "cert_sha256": key.cert_sha256,
+                               "not_after": key.not_after.isoformat()}
+    except JwksError as exc:
+        result["visa_jwks"] = {"valid": False, "error": str(exc)}
+    return result

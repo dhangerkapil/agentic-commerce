@@ -105,7 +105,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from .. import policy, pricing, store, telemetry
+from .. import payments, policy, pricing, store, telemetry
 from . import ToolError, travel_tool
 from .itinerary import _KIND_TO_FIELD, _load, _save, _summarise
 
@@ -614,6 +614,28 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
         )
         raise ToolError(eligible.code, eligible.message, eligible.remedy, **eligible.extra)
 
+    # The payment rail, asked before the redeem for the same reason as the check above: a
+    # provider that cannot take this payment now — no signed-in traveller, no Visa setup,
+    # no consumer authentication for this trip — is not the traveller's doing and must
+    # not cost them their confirmation. The simulated rail never refuses here.
+    purchase = payments.Purchase(
+        domain="booking",
+        business_ref=booking_document_id(itinerary_id),
+        hold_id=str(confirmation_id),
+        amount=payments.Purchase.money(total),
+        currency="USD",
+        description=f"Trip to {doc.get('destination_city') or 'destination'}",
+    )
+    rail = payments.get_provider()
+    try:
+        await rail.preflight(purchase)
+    except payments.PaymentRefusal as refusal:
+        telemetry.guardrail_event(
+            "payment_unavailable", action="blocked", detail=refusal.code,
+            itinerary_id=itinerary_id, provider=rail.name,
+        )
+        raise ToolError(refusal.code, refusal.message, refusal.remedy, **refusal.extra) from None
+
     # Redeem by deleting. The delete is the atomic step: if two requests race, exactly
     # one gets ``True`` and the other is rejected as already-used. Doing it *before*
     # writing the booking means the failure mode under a crash is a lost booking the
@@ -628,6 +650,33 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
             "already_used",
             "That confirmation has already been redeemed.",
             "Check the itinerary status before requesting another booking.",
+        )
+
+    # Payment, after the redeem and before the booking is written. The ledger claim inside
+    # ``execute`` is the arbiter for money the way the booking's derived id is for the
+    # booking: two redemptions for one itinerary cannot both reach a provider. A payment
+    # that did not complete is reported as what it is — declined, not sent, or unknown —
+    # and no booking is written for it; an unknown one is never attempted again.
+    payment = await rail.execute(purchase)
+    if not payment.committed:
+        telemetry.guardrail_event(
+            "payment_not_completed", action="blocked", detail=payment.status,
+            itinerary_id=itinerary_id, provider=payment.provider, exposure=payment.exposure,
+        )
+        unknown = payment.status == "unknown"
+        raise ToolError(
+            f"payment_{payment.status}",
+            payment.message,
+            (
+                "Tell the traveller the payment's outcome is not known yet, that it will not "
+                "be attempted again, and not to confirm again; it is reconciled from the "
+                "provider's records."
+                if unknown else
+                "Tell the traveller nothing was booked and nothing is held. Their approval was "
+                "used, so a new booking request is needed to try again."
+            ),
+            payment_status=payment.status, payment_exposure=payment.exposure,
+            payment_provider=payment.provider,
         )
 
     reference = _reference()
@@ -669,6 +718,8 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
             confirmation, consent, authorised_usd=decision.extra.get("authorised_usd", total),
             content_fingerprint=fingerprint, confirmation_id=str(confirmation_id),
         ),
+        # How it was paid: the provider, its status and references. Never a credential.
+        "payment": payment.record(),
         "simulated": True,
     }
     # Insert-if-absent, not upsert. Two redemptions that both got past the token check —
@@ -744,8 +795,12 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
             f"{doc.get('start_date')} to {doc.get('end_date')}, ${total:,.2f}."
         ),
         "simulated": True,
+        "payment": {"provider": payment.provider, "simulated": payment.simulated, "status": payment.status},
         "disclaimer": (
             "Sandbox booking. No supplier was contacted and no payment was taken."
+            if payment.simulated else
+            "Sandbox booking. No supplier was contacted; the payment was authorized in the "
+            "Visa and Cybersource sandbox and not captured."
         ),
     }
 

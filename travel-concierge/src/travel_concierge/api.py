@@ -52,8 +52,9 @@ from starlette.datastructures import Headers
 # raises the parent. See ``_explain_unreadable_body``.
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import activity, feedback, identity, kpi, planner, store, telemetry, turns
+from . import activity, feedback, identity, kpi, payments, planner, store, telemetry, turns
 from . import outcome as outcomes
+from .payments import principal as payment_principal
 from .activity import PUBLIC_EVENT_FIELDS as PUBLIC_EVENT_FIELDS, public_event as _public_event
 from .agent import (
     CLIENT_SESSION_HEADER,
@@ -368,6 +369,8 @@ def create_app() -> FastAPI:
         try:
             yield
         finally:
+            # Before the store closes: a session closed at shutdown is recorded there.
+            await payments.shutdown()
             await store.close()
             await stack.aclose()
 
@@ -594,6 +597,9 @@ def create_app() -> FastAPI:
             # How long a prepared booking stays redeemable; the approval card counts it down.
             "confirmation_ttl_s": cfg.confirmation_ttl_s,
             "simulated": True,
+            # The payment rail: which provider runs, and — for the Visa sandbox provider —
+            # each prerequisite by name, its state and who can satisfy it. No values.
+            "payments": payments.summary(),
             "disclaimer": (
                 "Sandbox. Inventory, prices and bookings are generated — no supplier "
                 "is contacted and no payment is taken."
@@ -638,7 +644,11 @@ def create_app() -> FastAPI:
         """
         concierge: planner.Concierge = app.state.concierge
         session_id = body.session_id or uuid.uuid4().hex[:16]
-        user_id = _user_of(request)
+        caller = _caller(request)
+        user_id = caller.user_id
+        # Who a payment in this turn would be for. Bound here, from the request's own
+        # identity, and inherited by the turn; never chosen by the model.
+        payment_principal.bind(caller, session_id)
 
         async with session_lock(session_id):
             result = await concierge.turn(
@@ -659,7 +669,9 @@ def create_app() -> FastAPI:
         received = time.monotonic()
         concierge: planner.Concierge = app.state.concierge
         session_id = body.session_id or uuid.uuid4().hex[:16]
-        user_id = _user_of(request)
+        caller = _caller(request)
+        user_id = caller.user_id
+        payment_principal.bind(caller, session_id)
         turn_id = uuid.uuid4().hex[:12]
         # Everything below, the outcome read and the last frame included, ends before this.
         hard_end = received + STREAM_INGRESS_S - STREAM_FRAME_MARGIN_S

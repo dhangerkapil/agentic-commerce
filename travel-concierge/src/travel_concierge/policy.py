@@ -1041,6 +1041,12 @@ _GUARDRAIL_TEXT: dict[str, str] = {
     VOID_GUARDRAIL: "Reversed a booking that was confirmed without asking you first.",
     VOID_FAILED_GUARDRAIL: "A booking needed reversing and the reversal did not complete — contact support.",
     "confirmation_double_spend": "Blocked a repeat confirmation of a booking already made.",
+    # The payment rail. A refusal before the approval is used, a payment that did not
+    # complete (declined, not sent, or with an unknown outcome that is never retried), and
+    # the explicit close of a payment session with Visa.
+    "payment_unavailable": "Real payment isn't available for this booking, so your approval was not used.",
+    "payment_not_completed": "The payment did not complete, so nothing was booked; an uncertain one is never tried again.",
+    "payment_session_closed": "Closed the payment session with Visa once the payment step finished.",
     # The only entry here that describes a repair rather than a refusal, and the
     # sentence leads with the half the traveller actually needs: the booking is fine.
     # What happened underneath — a trip record left behind by an interrupted write and

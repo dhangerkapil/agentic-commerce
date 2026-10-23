@@ -85,6 +85,18 @@
     },
     "requestTimeoutS": {
       "value": "${AC_REQUEST_TIMEOUT_S=120}"
+    },
+    "paymentProvider": {
+      "value": "${AC_PAYMENT_PROVIDER=simulated}"
+    },
+    "paymentKeyVaultUrl": {
+      "value": "${AC_PAYMENT_KEY_VAULT_URL}"
+    },
+    "visaOrgId": {
+      "value": "${AC_VISA_ORG_ID}"
+    },
+    "visaSignerKeyName": {
+      "value": "${AC_VISA_SIGNER_KEY_NAME}"
     }
   }
 }

@@ -75,6 +75,11 @@ dependencies = [
     # which is the worst moment to discover a missing wheel. The `crypto` extra is what
     # brings RS256; PyJWT on its own can only do HMAC, and would reject every real token.
     "PyJWT[crypto]>=2.9",
+    # The payment rail signs and encrypts Visa MCP tokens (RS256, RSA-OAEP-256 + A256GCM),
+    # checks Visa's published encryption certificate and signs Cybersource requests, all
+    # by name. It also arrives under PyJWT's `crypto` extra, which is exactly why it is
+    # stated here. The floor is the first release with timezone-aware validity fields.
+    "cryptography>=42",
 ]
 
 [project.optional-dependencies]
@@ -93,7 +98,7 @@ travel-kpi = "travel_concierge.kpi:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-travel_concierge = ["data/*.json", "instructions/*.md"]
+travel_concierge = ["data/*.json", "instructions/*.md", "payments/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -155,6 +155,22 @@ param decisionGuardrailsMode string = 'off'
 @description('Wall-clock budget for the tool-calling loop of one turn, in seconds. Container Apps ends HTTP requests at 240 seconds, so keep this below that.')
 param requestTimeoutS string = '120'
 
+@description('Which payment rail pays for a consented order. `simulated` moves no money; `visa_sandbox` refuses every purchase until each Visa prerequisite exists.')
+@allowed([
+  'simulated'
+  'visa_sandbox'
+])
+param paymentProvider string = 'simulated'
+
+@description('The customer organization\'s payment vault (https://<name>.vault.azure.net/). Names only reach the container; values stay in the vault.')
+param paymentKeyVaultUrl string = ''
+
+@description('The customer organization whose Visa credentials the vault holds, as visa-<org>-<item>.')
+param visaOrgId string = ''
+
+@description('The vault key that signs Visa MCP tokens; its private half never leaves the vault.')
+param visaSignerKeyName string = ''
+
 // --- who the caller is -------------------------------------------------------------
 // Every cart, order and stored preference is partitioned on a shopper id. These decide
 // where that id comes from, and the choice is made here rather than defaulted in the
@@ -589,6 +605,24 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'AC_REQUEST_TIMEOUT_S'
               value: requestTimeoutS
+            }
+            // The payment rail. `simulated` unless the azd environment says otherwise; the
+            // vault, organization and signer are names, never values. See src/*/payments/.
+            {
+              name: 'AC_PAYMENT_PROVIDER'
+              value: paymentProvider
+            }
+            {
+              name: 'AC_PAYMENT_KEY_VAULT_URL'
+              value: paymentKeyVaultUrl
+            }
+            {
+              name: 'AC_VISA_ORG_ID'
+              value: visaOrgId
+            }
+            {
+              name: 'AC_VISA_SIGNER_KEY_NAME'
+              value: visaSignerKeyName
             }
             {
               name: 'AZURE_CLIENT_ID'

@@ -37,6 +37,44 @@ _CONSENT_FIELDS = (
     "approved_turn_id", "approved_at", "approval_text", "authorised_total_usd",
 )
 
+#: The payment rail's refusals. Raised by its preflight, before the hold is redeemed.
+PAYMENT_PREFLIGHT_CODES = frozenset({
+    "payment_provider_misconfigured", "payment_identity_not_bound", "payment_identity_not_verified",
+    "payment_tenant_unknown", "payment_org_not_bound", "payment_session_unbound",
+    "payment_session_mismatch", "payment_prerequisite_missing", "payment_prerequisite_unreadable",
+    "payment_contract_not_pinned", "payment_assurance_required", "payment_outcome_unknown",
+    "payment_already_authorized", "payment_processor_unavailable",
+})
+#: After the redeem, a payment the provider proved did not happen. No booking is written
+#: and nothing is held, so these settle the step. ``payment_unknown`` is deliberately absent.
+PAYMENT_SETTLED_WITHOUT_ORDER = frozenset({"payment_declined", "payment_not_sent", "payment_failed_safe"})
+
+
+async def payment_state(itinerary_id: str) -> dict[str, Any] | None:
+    """The payment ledger's record for this itinerary's purchase, as the public may see it.
+
+    An unreadable ledger is nothing on the simulated rail, which never writes one, and an
+    unknown outcome on a real rail, where it is the only record of a payment in flight.
+    """
+    from .payments import get_provider, ledger
+    from .tools.booking import booking_document_id
+
+    try:
+        row = await ledger.read(booking_document_id(itinerary_id))
+    except Exception:  # noqa: BLE001 - see the docstring
+        if get_provider().simulated:
+            return None
+        raise
+    if not row:
+        return None
+    return {"state": row.get("state"), "provider": row.get("provider"), "attempt": row.get("attempt"),
+            "exposure": row.get("exposure")}
+
+
+def _payment_unsettled(payment: dict[str, Any] | None) -> bool:
+    """A payment that may have moved money and has no booking to show for it."""
+    return bool(payment) and payment.get("state") in ("dispatching", "unknown", "authorized")
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -69,7 +107,7 @@ def commitment_steps(turn_id: str | None = None, owner: str | None = None) -> tu
         "approval_withdrawn", "approval_not_explicit", "approval_not_specific",
         "itinerary_mismatch", "itinerary_changed", "amount_changed",
         "empty_itinerary", "over_limit", "incomplete_itinerary", "no_core_component",
-    })
+    }) | PAYMENT_PREFLIGHT_CODES | PAYMENT_SETTLED_WITHOUT_ORDER
     started, settled = False, True
     approved = results = 0
     for record in telemetry.turn_events(turn_id, kinds=("tool", "business"), owner=owner):
@@ -107,6 +145,7 @@ def public_consent_record(raw: Any) -> dict[str, Any] | None:
 
 
 def public_booking(row: dict[str, Any], *, reconciled: bool = False) -> dict[str, Any]:
+    payment = row.get("payment") if isinstance(row.get("payment"), dict) else None
     return {
         "confirmed": True,
         "booking_reference": row.get("bookingReference"),
@@ -114,6 +153,12 @@ def public_booking(row: dict[str, Any], *, reconciled: bool = False) -> dict[str
         "booked_at": row.get("createdAt"),
         "reconciled": reconciled,
         "consent_record": public_consent_record(row.get("consentRecord")),
+        # Bookings written before the payment rail existed carry no record: they were simulated.
+        "payment": {
+            "provider": (payment or {}).get("provider", "simulated"),
+            "simulated": bool((payment or {}).get("simulated", True)),
+            "status": (payment or {}).get("status", "simulated"),
+        },
     }
 
 
@@ -135,6 +180,7 @@ async def reconcile(
     try:
         itinerary = await store.current_itinerary(session_id, user_id)
         row = await durable_booking(str(itinerary["id"])) if itinerary else None
+        payment = await payment_state(str(itinerary["id"])) if itinerary and not row else None
     except Exception:  # noqa: BLE001 - an unreadable store is an unknown outcome, never a denial
         logger.warning("outcome: could not read the booking store", exc_info=True)
         return {**base, "state": "unknown", "note": "The booking store could not be read."}, None
@@ -143,6 +189,11 @@ async def reconcile(
             **base, "state": "committed", "reference": row.get("bookingReference"),
             "total_usd": row.get("totalUsd"), "note": "The booking store holds a booking for this itinerary.",
         }, row
+    if _payment_unsettled(payment):
+        return {
+            **base, "state": "unknown",
+            "note": "A payment for this itinerary has no recorded booking; it is reconciled, not repeated.",
+        }, None
     if in_flight:
         return {**base, "state": "unknown", "note": "The turn was still running when the store was read."}, None
     if (started and not settled) or (interrupted and not steps_observable):
@@ -205,10 +256,14 @@ async def session_commerce(session_id: str, user_id: str) -> dict[str, Any]:
         row = await durable_booking(str(itinerary["id"]))
         if row:
             return {"pending_confirmation": None, "booking": public_booking(row)}
-        return {
+        restored: dict[str, Any] = {
             "pending_confirmation": await pending_confirmation(session_id, user_id, str(itinerary["id"])),
             "booking": None,
         }
+        payment = await payment_state(str(itinerary["id"]))
+        if payment:
+            restored["payment"] = payment
+        return restored
     except Exception:  # noqa: BLE001 - the page still loads; the card simply is not restored
         logger.warning("outcome: could not restore commerce state", exc_info=True)
         return {**empty, "commerce_state": "unavailable"}

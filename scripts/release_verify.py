@@ -537,6 +537,8 @@ IMPORT_PROVIDERS: dict[str, tuple[str, ...]] = {
     "azure.identity": ("azure-identity",),
     "azure.monitor.opentelemetry": ("azure-monitor-opentelemetry",),
     "azure.search": ("azure-search-documents",),
+    # The payment rail's JOSE, certificate and request-signing code imports this by name.
+    "cryptography": ("cryptography",),
     "fastapi": ("fastapi",),
     "httpx": ("httpx",),
     "jwt": ("pyjwt",),

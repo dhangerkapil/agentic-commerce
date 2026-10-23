@@ -859,6 +859,12 @@ async def _void_order(cart_id: str, reference: str) -> str:
             # The document at this cart's id belongs to a different order. Deleting it
             # would reverse something nobody asked to reverse.
             return "the stored order does not carry the reversed reference"
+        paid = row.get("payment") or {}
+        if paid and paid.get("simulated") is False:
+            # Paid through a real provider. Deleting the order would leave an
+            # authorization standing with no order to show for it, and moving money back
+            # is not something this guard does on its own: the order stays, flagged.
+            return "the order was paid through a real payment provider; its authorization is not reversed automatically"
         await store.delete("orders", document_id)
 
     # 2. The durable note that this order was reversed, kept on the basket.
