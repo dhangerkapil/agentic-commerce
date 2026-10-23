@@ -1,12 +1,13 @@
 # Decision-1: rollout, evaluation and evidence
 
-Updated 2026-10-22 UTC. **A second PoC estate runs both applications with Decision-1
+Updated 2026-10-23 UTC. **A second PoC estate runs both applications with Decision-1
 enabled. Measured *simulated* application journeys passed there: single runs, against
 generated inventory, with no payment, card or Visa operation. The web UI journeys
 exercise the API container; the hosted agents were invoked separately (see
 [Second estate](#second-estate-live-calibration-and-end-to-end-2026-10-21), the
-[fourth follow-up](#phase-1-fourth-follow-up-2026-10-22) and the
-[UI rehearsal](#ui-rehearsal-2026-10-22)). The rest of
+[fourth follow-up](#phase-1-fourth-follow-up-2026-10-22), the
+[UI rehearsal](#ui-rehearsal-2026-10-22) and the
+[residual corrections](#phase-1-residual-corrections-2026-10-23)). The rest of
 this paragraph describes the first estate: the last verified deployment there is four D135 images in isolated D136 hosted/API candidates.
 Native conversation, authenticated API, evaluation and release acceptance remain
 incomplete. The Responses input correction and security/quality extension are now
@@ -692,9 +693,9 @@ corrected to the review's wording.
 
 | Correction | What changed | How it was verified |
 |---|---|---|
-| Travel offer facts | `inventory.py` draws every candidate's facts before a filter applies (a hotel's price, rating, distance and cancellation terms; a flight's departure minute; an activity's rating), so a filter only selects. Each id carries a six-character digest of its terms, so one id never names two sets of terms. Within a turn, `add_to_itinerary` refuses a hotel outside the minimum rating or nightly cap that turn's hotel search used. | `tests/test_inventory.py` (12): the saved reproduction (Lisbon, 16–20 Nov, one guest; `ht-LIS-TR0-1116` at 8.5/$238.16 filtered and 7/$241.52 unfiltered) no longer re-rolls; filtered results are exact subsets; ids differ when terms differ; search → cache → add keeps the terms shown and refuses the 7/10 hotel in the turn that asked for 8.5. The inventory-level tests fail on the previous generator. Unfiltered offers are unchanged apart from the id suffix (154 queries, 1,094 offers compared). |
-| Canonical Travel schedule | The stored plan is returned as `schedule` (`current`, `stale` or `not_generated`, with its day rows and unplaced activities), beside the numeric `days` that pricing uses. Adding or removing an item lays an existing plan out again. On the arrival day nothing is scheduled before the outbound flight has landed plus an hour. The day panel and the activity cards render only from a current plan; a missing or stale plan, or one that does not account for every activity, places nothing and says so. | `tests/test_day_plan.py` (11): the T1 trip through the real tools and `GET /api/session` (flight 09:45 + 2.1 h, landing 11:51; the boat trip on 16 Nov in the afternoon, the market and food tour on the 17th, the walking tour on the 18th, the 19th free; $648.21 / $1,473.21), saved as the web fixture `web/src/fixtures/t1-itinerary.json`; edits; legacy and changed plans read stale; a booked trip keeps its reference and pricing; the landing, departure and full-day rules. The web check renders that payload: the panel and cards show the plan, not the 16 Nov search dates (18 checks). The previous renderer, given the same payload, lists the market and walking tours on 16 Nov before the flight. |
-| Unresolved approvals | Both apps write a record to the tab's session storage when an approval is sent, read it before the first render, return the tab to its conversation, and refuse **New conversation** (button and handler) and the trust test while it is unresolved. Only a check that finds the order or booking for that conversation, the held cart or itinerary, and the approving turn releases it. Leaving a conversation the server refused for this identity releases the tab without settling anything. | Console checks (19 recovery and intent cases per app): every unresolved state, a reset racing an approval, a reset before the render catches up, an allowed reset's effect order, per-identity records, and correlation. App checks (22 per app) mount the real `App` in happy-dom against a scripted server: a reload with the session key removed, a refused reset, undetermined, unreadable, checking then reload, another cart's or trip's order, another turn's order, a correlated order, another identity's record, and Prepare again. Against the previous `App`, 16 of 22 fail in each app. |
+| Travel offer facts | `inventory.py` draws every candidate's facts before a filter applies (a hotel's price, rating, distance and cancellation terms; a flight's departure minute; an activity's rating), so a filter only selects. Each id ends in a six-hex-character (24-bit) prefix of a SHA-256 of its terms, so identical terms always give the same id and different terms are very unlikely to share one; a collision is not ruled out (narrowed in the [residual corrections](#phase-1-residual-corrections-2026-10-23)). Within a turn, `add_to_itinerary` refuses a hotel outside the minimum rating or nightly cap that turn's hotel search used. | `tests/test_inventory.py` (12): the saved reproduction (Lisbon, 16–20 Nov, one guest; `ht-LIS-TR0-1116` at 8.5/$238.16 filtered and 7/$241.52 unfiltered) no longer re-rolls; filtered results are exact subsets; ids differ when terms differ; search → cache → add keeps the terms shown and refuses the 7/10 hotel in the turn that asked for 8.5. The inventory-level tests fail on the previous generator. Unfiltered offers are unchanged apart from the id suffix (154 queries, 1,094 offers compared). |
+| Canonical Travel schedule | The stored plan is returned as `schedule` (`current`, `stale` or `not_generated`, with its day rows and unplaced activities), beside the numeric `days` that pricing uses. Adding or removing an item lays an existing plan out again. On the arrival day nothing is scheduled before the outbound flight has landed plus an hour (for a same-day landing; an overnight landing was mishandled until the [residual corrections](#phase-1-residual-corrections-2026-10-23)). The day panel and the activity cards render only from a current plan; a missing or stale plan, or one that does not account for every activity, places nothing and says so. | `tests/test_day_plan.py` (11): the T1 trip through the real tools and `GET /api/session` (flight 09:45 + 2.1 h, landing 11:51; the boat trip on 16 Nov in the afternoon, the market and food tour on the 17th, the walking tour on the 18th, the 19th free; $648.21 / $1,473.21), saved as the web fixture `web/src/fixtures/t1-itinerary.json`; edits; legacy and changed plans read stale; a booked trip keeps its reference and pricing; the landing, departure and full-day rules. The web check renders that payload: the panel and cards show the plan, not the 16 Nov search dates (18 checks). The previous renderer, given the same payload, lists the market and walking tours on 16 Nov before the flight. |
+| Unresolved approvals | Both apps write a record to the tab's session storage when an approval is sent, read it before the first render, return the tab to its conversation, and refuse **New conversation** (button and handler) and the trust test while it is unresolved. Only a check that finds the order or booking for that conversation, the held cart or itinerary, and the approving turn releases it. Leaving a conversation the server refused for this identity releases the tab without settling anything. A later review found that a field missing from the answer was treated as a match, and that a record which failed to save or read was treated as absent; both are fixed in the [residual corrections](#phase-1-residual-corrections-2026-10-23). | Console checks (19 recovery and intent cases per app): every unresolved state, a reset racing an approval, a reset before the render catches up, an allowed reset's effect order, per-identity records, and correlation. App checks (22 per app) mount the real `App` in happy-dom against a scripted server: a reload with the session key removed, a refused reset, undetermined, unreadable, checking then reload, another cart's or trip's order, another turn's order, a correlated order, another identity's record, and Prepare again. Against the previous `App`, 16 of 22 fail in each app. |
 | Prepare again | Both expiry controls send "Please prepare a new checkout for my cart so I can review it." (Travel: "…a new booking for this trip…"), and the orders and booking specialists are told that a preparation request calls only `request_checkout` / `request_booking`. Consent gates and Decision-1 are unchanged; the controls are not offered while an approval is unresolved. | `tests/test_prepare_again.py` (4 per app): the sentence is not approval and routes to preparation; a lapsed or live hold is replaced by exactly one fresh hold; nothing is ordered or booked; only a separate, later approval redeems the new hold. These server tests also pass on the old server: the misroute came from the live agent reading the old wording. |
 
 **Tests.**
@@ -753,6 +754,92 @@ S4–S5, X1 and the busy bar were not re-run: their code paths did not change.
 Shopping cart `crt-40645ac43f27`: two holds, the second replacing the first, left to expire
 unapproved; no order. Two hosted planning questions. The monitor approval in `s-g4p2wqj6uu` was
 not touched and remains **UNKNOWN**.
+
+### Phase-1 residual corrections (2026-10-23)
+
+The acceptance review of the rehearsal corrections (`full-work-review-20261023-015641Z`)
+accepted them within their stated scope and found three residual defects in unchanged
+product source. All three are fixed in `103d6db4615b30875a607d91a51148e66b5ca98b`. Two
+follow-ups from the deployed-UI check, `f8631b4e429ebc606c7cfae56fb948123a43e231` and
+`fbe197899820324fe7290e049e7131b0fcfdefc6`, change only the web apps' locked-state starters
+and wording. The same review put a Visa prerequisite check first; its result is in
+[docs/13](13-visa-prerequisites.md).
+
+| Correction | What changed | How it was verified |
+|---|---|---|
+| Overnight arrival (Travel) | The arrival day is the date the outbound flight lands: the trip's first day plus the departure time plus the flight's duration. Days before it are travel days, with nothing scheduled. The landing date carries the arrival rules wherever it falls: nothing starts before the landing plus an hour, it is a lighter day, so no full-day excursion fits, and on a multi-day trip's last day only the morning is used. The plan's arrival marker moves to that date; a flight landing after the trip marks no day. Same-day landings are unchanged. Times are on the departure clock: destination time zones are not modelled, as before. | `tests/test_day_plan.py` (17; the 6 new ones fail on the previous generator). A seeded `fl-SFOLIS-1116-XO1-overnight` (16 Nov 22:00 + 12 h, landing 17 Nov 10:00, earliest start 11:00) runs through the real tools and `GET /api/session` and is saved as `web/src/fixtures/overnight-itinerary.json`: 16 Nov empty; 17 Nov the boat trip in the afternoon; 18 Nov the market in the morning and the food tour in the evening; 19 Nov the walking tour in the morning; 20 Nov departure. Also covered: a late landing, a landing on the last day, a landing after the trip, and the T1 golden, byte-identical. The Travel web check renders the overnight payload (5 checks). |
+| Positive receipt correlation (both apps) | `conclude` settles an unresolved approval only on a confirmed receipt in the same conversation that matches every identity the approval is known by: the cart (itinerary) its hold covered, and the approving turn the server recorded. A field the answer does not carry is not a match. These all stay *still not settled*: an ordered cart or booked itinerary with no receipt, a receipt without its consent record or approving turn, an unconfirmed receipt, another cart's or turn's receipt, and an approval known by neither identity. | Console checks: 13 verdict cases per app, covering every case above, a correlated receipt (settles), and the held cart (itinerary) when the approving turn was never acknowledged (settles). App checks: after Stop and a reload, a legacy receipt without its consent record leaves it locked and the correlated receipt settles it; an answer with no cart (itinerary) plus a legacy receipt, and an ordered cart (booked itinerary) with no receipt, stay unsettled. |
+| Fail-closed recovery record (both apps) | Before a confirming turn is sent, the record is written and read back. If storage refuses it (full, denied, or silently dropped), nothing is sent, and the page says *This browser couldn't save a record of that approval, so it was not sent*; the hold can be approved again once storage works. After the send, the page's own copy keeps the tab locked even if storage fails later. On load the record reads as none, this identity's, another identity's (ignored, and not reported as unreadable), or unreadable (malformed, a read that throws, no owner, or no conversation). An unreadable record opens the tab locked: *This tab's approval record can't be read*, with no send, New conversation, trust test or starters. **Read the record again** re-reads the tab's storage and sends nothing. Only a readable record of this identity moves the tab on, to the normal *outcome unknown* check. | App checks (57 per app; 35 added in this batch): full and dropping stores send nothing and keep Approve available; approve → accepted → Stop → reload; an error frame after acceptance; storage failing after the send; malformed and throwing reads, with no request on reset or re-read and adoption of the record's own conversation once it reads; starters offered on an empty conversation and hidden while locked; the locked wording. Negative controls: with the previous `App`, `recovery` and `Recovery`, 16 of 52 lifecycle checks fail in each app; with `103d6db`'s `App`, the starter check fails; with `f8631b4`'s components, the wording check fails. |
+
+**What the record cannot do.** It lives in the tab's session storage. Closing the tab,
+clearing the site's data, or switching to another tab or browser leaves no record there, so
+those routes are not guarded. The runbook's rule against repeating a purchase or booking
+elsewhere covers them. The interrupted state was exercised only with local fixtures and an
+injected malformed record: no live interruption was made.
+
+**Offer ids, narrowed.** The section above said each Travel offer id "never names two sets
+of terms". The suffix is the first six hex characters (24 bits) of a SHA-256 of the terms.
+Identical terms always give the same id. Different terms give different ids unless two term
+sets under one readable stem share those 24 bits. No collision was observed, but none is
+ruled out. The module and `_identified` docstrings in `inventory.py` now say the same. That
+edit is comment-only and came after the deployed images were built.
+
+**Tests.**
+- Web: Shopping console 99 and app 57; Travel console 126 and app 57. Both builds pass.
+- Python: the 13 Travel test files that build or read itineraries and schedules, 519 passed;
+  shared evaluations (Travel) 273 passed. Shopping has no server change in this batch, and its
+  Python tests were not rerun.
+- Full suites were not rerun. Their five known baseline failures per app (one edge telemetry,
+  two memory-fixture gaps, two contamination) are untouched by this batch, so neither suite is
+  green.
+
+**Deployed**, one after the other with `azd deploy` from the Caldova environments. The APIs were
+deployed three times in this batch (from `103d6db`, `f8631b4` and `fbe1978`). The first two
+revisions (Travel `…-1792724287` and `…-1792725335`; Shopping `…-1792724521` and
+`…-1792725491`) were superseded within the hour.
+
+| Component | Identity |
+|---|---|
+| Shopping API | revision `ac-shopping-api--azd-1792726206`, image `azd-deploy-1792726099` (`sha256:cd6dd6f1…8b9c`); version `ac-shopping@hosted-poc-20261021.azd-1792726206`; bundle `index-CVk1SqUJ.js` (SHA-256 `5f0225ae…af89`) |
+| Travel API | revision `ac-travel-api--azd-1792726048`, image `azd-deploy-1792725956` (`sha256:a58dceda…2813`); version `ac-travel@hosted-poc-20261021.azd-1792726048`; bundle `index-Crr3NZ-p.js` (SHA-256 `003db635…3f65`) |
+| Travel hosted agent | version 17, image `azd-deploy-1792724001` (`sha256:25bfda2e…f85e`), from `103d6db` |
+| Shopping hosted agent | version 13, unchanged: no Shopping server code changed |
+
+Both served bundles are byte-identical to local builds of `fbe1978`. Travel version 17
+completed one advice-only question that named its version and called only read-side
+delegations (`delegate_budget`, `delegate_offers`); request
+`bc1a9617166235d7bdf11576cb8e802c`, 33.5 s at the client. That shows the image runs; it does not
+exercise the overnight path.
+
+**Observed on the deployed UIs.** On the final deployment (2026-10-23, 03:31–03:32 UTC), each
+app was opened in a fresh headless Edge profile at 1440 × 900, using the repository's
+`scripts/cdp.py`. A malformed record was written to that tab's own session storage, and the
+tab was reloaded:
+- Each app opened on *This tab's approval record can't be read*.
+- **New conversation** was disabled, with its reason as the tooltip.
+- The composer was disabled, with a placeholder and hint about the record.
+- There was no starter, trust test or approve control.
+- **Read the record again** and a forced reset each sent no request.
+- The page load made only `GET /api/auth`, `/api/config`, `/api/session/<its own id>` and
+  `/api/feedback`.
+
+Two earlier looks found the defects that the follow-ups fixed:
+- 03:07–03:09 UTC, first deployment, Shopping, in the VS Code integrated browser: the
+  starters were still offered on the locked empty conversation (a click sent nothing). Fixed
+  in `f8631b4`.
+- 03:22 UTC, `f8631b4` deployment, both apps, headless: the paused wording described a known
+  confirmation and a cart (trip) read. Fixed in `fbe1978`.
+
+**Not observed:**
+- an overnight plan live (T1 asks for no red-eyes; fixture only);
+- the save-failure refusal and the correlation verdicts on a live page (local checks only);
+- the unreadable lock reached through a real storage failure;
+- a real unresolved approval on this build.
+
+**Sandbox operations:** no cart, itinerary, hold, order or booking was created. Five empty
+demo conversations were opened by page loads; the session read is read-only. One hosted
+advice-only question was asked, with the ordinary session and memory bookkeeping. The monitor
+approval in `s-g4p2wqj6uu` was not touched and remains **UNKNOWN**.
 
 ## Owned targets and two separate entry paths
 

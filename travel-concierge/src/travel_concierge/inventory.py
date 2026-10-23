@@ -32,9 +32,10 @@ there, because the stream is shared across a search's candidates:
 * **Filters only select.** Every candidate's facts are drawn before any filter is applied,
   so a minimum rating or a price cap returns a subset of the unfiltered search with
   identical terms, never a re-rolled one.
-* **An offer id names one set of terms.** Each id ends in a digest of its offer's terms,
-  so a different stay, party, cabin or quote day can never reuse an id the traveller was
-  shown for other terms. See :func:`_identified`.
+* **An offer id is derived from its terms.** Each id ends in a 24-bit digest of its
+  offer's terms, so a different stay, party, cabin or quote day gets a different id from
+  the one the traveller was shown, unless the digests collide: unlikely, not ruled out.
+  See :func:`_identified`.
 """
 
 from __future__ import annotations
@@ -284,15 +285,17 @@ _QUERY_RELATIVE = frozenset({"missing_requested_amenities", "matched_interests"}
 
 
 def _identified(stem: str, *, kind: str, title: str, price_usd: float, details: dict[str, Any]) -> Offer:
-    """An offer whose id names exactly one set of terms.
+    """An offer whose id is derived from its terms.
 
     The readable stem (``ht-LIS-TR0-1116``) does not carry everything that sets a price
     or a rating: the stay's last night, the guest count, the year, the traveller count,
     the cabin, the return date, or the day the fare was quoted. Two searches could
     therefore quote different terms under one stem, and the offer cache, which keeps
     one entry per id, would silently swap the terms behind an id the traveller had
-    already been shown. The suffix is a digest of the terms themselves, so the same
-    offer always gets the same id and different terms always get a different one.
+    already been shown. The suffix is the first six hex characters (24 bits) of a
+    SHA-256 of the terms themselves, so the same offer always gets the same id, and
+    different terms get a different one unless two sets under one stem share those 24
+    bits. That is unlikely, not impossible: nothing here detects a collision.
     """
     terms = {"kind": kind, "title": title, "price_usd": round(price_usd, 2),
              **{k: v for k, v in details.items() if k not in _QUERY_RELATIVE}}

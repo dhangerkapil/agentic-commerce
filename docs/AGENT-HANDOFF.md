@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-23 UTC**, updated after the phase-1 rehearsal corrections. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-23 UTC**, updated after the Visa prerequisite check and the phase-1 residual corrections. Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,7 +9,30 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: phase-1 rehearsal corrections (2026-10-23)
+### Latest continuation: Visa prerequisites and phase-1 residual corrections (2026-10-23)
+
+The acceptance review of the rehearsal corrections (`full-work-review-20261023-015641Z`)
+accepted them within their stated scope. It did not agree runbook candidate `dfe77c56…`, and
+it found three residual defects in unchanged product source. It also relayed the user's
+change of priority at 01:42Z: verify the Visa prerequisites first. Both parts are done within
+the limits below. Details: [docs/13, Visa prerequisites](13-visa-prerequisites.md) and
+[docs/12, residual corrections](12-decision1-rollout-and-evaluation.md#phase-1-residual-corrections-2026-10-23).
+
+| Work | Status |
+| --- | --- |
+| Visa prerequisites | Checked, not established. <ul><li>Signing registration, VIC access and VIC-to-processor compatibility are all **unverified**; none is proved absent at Visa.</li><li>No hosted-MCP Key-ID, signing key, VDP project, client/app ID or VIC/VTS credential exists in any source we can reach (names-only scan).</li><li>Live checks were public only: TLS, and Visa's published token-encryption key, which comes without its issuing chain.</li><li>Not attempted, and blocked: MCP initialization and tool listing, because there is no registered signer. A self-made key would be an invented credential.</li></ul> Six items are needed from Visa (docs/13). The consolidated request is drafted privately for the reviewer and **not sent**. No payment or credential issuance |
+| Overnight arrival (Travel) | Fixed in `103d6db`. The arrival day is the date the outbound flight lands; days before it hold nothing; the landing date carries the arrival rules. Same-day plans are unchanged (T1 golden byte-identical). Covered by a generator, API and UI fixture (16 Nov 22:00 + 12 h, landing 17 Nov 10:00, earliest 11:00); not observed live |
+| Receipt correlation (both apps) | Fixed in `103d6db`. A receipt settles an approval only if it matches every identity the approval is known by: the cart or itinerary, and the approving turn. Missing fields, a terminal cart or itinerary alone, or an approval known by neither identity stay *still not settled* |
+| Recovery record (both apps) | Fixed in `103d6db`. <ul><li>The record must be written and read back before an approval is sent; otherwise nothing is sent.</li><li>The page's own copy keeps the tab locked after a later storage failure.</li><li>An unreadable record opens the tab locked (*This tab's approval record can't be read*), sending nothing; another identity's record is ignored.</li><li>Follow-ups `f8631b4` and `fbe1978`, from the deployed-UI check, hide the starters while locked and make the locked wording describe the record.</li></ul> Closing the tab, clearing site data, or another tab or browser leaves no record: not guarded |
+| Offer-id claim | Narrowed in the docs and in the `inventory.py` docstrings (comment-only, after the deployed builds): ids are a 24-bit digest of the terms; a collision is unlikely, not ruled out |
+| Tests | <ul><li>Web: Shopping 99 + 57, Travel 126 + 57.</li><li>Negative controls: the previous `App`, `recovery` and `Recovery` fail 16 of 52 lifecycle checks per app; the starter and wording checks fail on their previous components.</li><li>Python: 13 affected Travel test files, 519 passed; shared evaluations (Travel), 273 passed.</li><li>Full suites not rerun: the 5 known baseline failures per app remain, so neither is green.</li></ul> |
+| Deployed | APIs from `fbe1978`: `ac-shopping-api--azd-1792726206` (bundle `index-CVk1SqUJ.js`) and `ac-travel-api--azd-1792726048` (bundle `index-Crr3NZ-p.js`), healthy at 100%, bundles byte-identical to local builds. Travel hosted agent version 17 from `103d6db`, active; one advice-only question completed (`bc1a9617…`). Shopping hosted agent 13 unchanged |
+| Observed live | In a fresh headless Edge tab per app, with a malformed record injected into that tab: the locked page, no starters or trust test, the record-specific wording, and no request from re-reading or a forced reset. Not observed live: an overnight plan, the save-failure refusal, the correlation verdicts, a real unresolved approval |
+| Azure sign-in | As before: an isolated `AZURE_CONFIG_DIR` copy, default Caldova subscription, signed in as the Caldova admin, removed after use. The shared default and the GitHub CLI login were not changed |
+| Deliberate interruption | None used or authorized. The monitor approval in `s-g4p2wqj6uu` remains **UNKNOWN**; no reapproval, new hold or replay |
+| Not done | <ul><li>Runbook hash agreement: a new candidate is proposed with the delivery, not agreed.</li><li>The Visa items above: sending the request is coordinated by the reviewer.</li><li>The Visa MCP integration: **not** built; phase 2 waits for phase-1 acceptance.</li></ul> |
+
+### Earlier continuation: phase-1 rehearsal corrections (2026-10-23)
 
 The external review of the rehearsal (2026-10-22 23:22Z) did not agree runbook candidate
 `9863c5d1…` and asked for four product corrections. All four are implemented in `62d87853`,
@@ -19,11 +42,11 @@ tested, deployed and re-observed through both UIs within the limits below. Detai
 | Work | Status |
 | --- | --- |
 | Travel offer facts | Fixed. Facts are drawn before filtering, ids carry a digest of their terms, and a same-turn add refuses a hotel outside the searched limits. The saved reproduction no longer re-rolls. Live: a constrained swap showed the same 8.8 / $277.08 in the reply, the card and the stored itinerary |
-| Canonical Travel schedule | Fixed. The API returns the stored plan as `schedule` beside the numeric `days`; edits lay it out again; nothing is scheduled on the arrival day before landing plus an hour. The day panel and the activity cards render only from it. Live: T1's panel and cards matched the API's plan and the reply, not the search dates |
-| Unresolved approvals | Fixed in both apps. The approval is recorded in the tab when sent and restored before the first render; **New conversation** and the trust test are refused while it is unresolved; only a correlated order or booking releases it. Live only with an injected record (no approval sent): pinned after reload, reset refused with no request, read-only check *Still not settled* |
+| Canonical Travel schedule | Fixed. The API returns the stored plan as `schedule` beside the numeric `days`; edits lay it out again; nothing is scheduled on the arrival day before landing plus an hour (same-day landings; overnight landings were fixed later, above). The day panel and the activity cards render only from it. Live: T1's panel and cards matched the API's plan and the reply, not the search dates |
+| Unresolved approvals | Fixed in both apps. The approval is recorded in the tab when sent and restored before the first render; **New conversation** and the trust test are refused while it is unresolved; only a correlated order or booking releases it (a missing field counted as a match, and a failed save or read as no record, until the residual corrections above). Live only with an injected record (no approval sent): pinned after reload, reset refused with no request, read-only check *Still not settled* |
 | Prepare again | Fixed. Both controls send an explicit preparation sentence, and the specialists are told it is never a confirmation. Live: the sentence beside a live hold ran only *Request checkout* and returned a fresh hold; the button was not clicked after a real expiry |
 | Tests | Web: Shopping 85 + 22, Travel 107 + 22 (the App checks fail 16 of 22 on the previous `App`). Python: Travel full suite 1,131 passed, 6 failed (5 known baseline; the lockfile test, fixed); Shopping affected 288; shared evaluations 273 + 273. Not green: the 5 known failures per app remain |
-| Deployed | APIs from `e8832f0b` (lockfile-only on top of `62d87853`): `ac-shopping-api--azd-1792718625` (bundle `index-CmLxxdpX.js`) and `ac-travel-api--azd-1792718851` (bundle `index-B7hs_7Cn.js`), healthy at 100%. Hosted agents from `62d87853`: Shopping 13 and Travel 16, active; one planning question each completed |
+| Deployed | (Superseded on 2026-10-23 by the residual corrections above.) APIs from `e8832f0b` (lockfile-only on top of `62d87853`): `ac-shopping-api--azd-1792718625` (bundle `index-CmLxxdpX.js`) and `ac-travel-api--azd-1792718851` (bundle `index-B7hs_7Cn.js`), healthy at 100%. Hosted agents from `62d87853`: Shopping 13 and Travel 16, active; one planning question each completed |
 | Azure sign-in | The machine's Azure CLI default had moved to another tenant. Deployment used an isolated `AZURE_CONFIG_DIR`: a temporary copy of the Azure CLI profile whose default is the Caldova subscription (signed in as the Caldova admin), removed after use. The shared default was not changed. To deploy again without changing it, recreate such a copy and set `AZURE_CONFIG_DIR` only for the deploying process |
 | Deliberate interruption | One authorized, **one used** (2026-10-22). None remains. The monitor approval in `s-g4p2wqj6uu` remains **UNKNOWN**; no reapproval, new hold or replay is authorized for it |
 | Not done | <ul><li>Runbook hash agreement: a new candidate is proposed with the delivery, not agreed.</li><li>Not observed: the guard after a real unresolved approval, Prepare again after a real expiry on this build, the server-reported unknown card, a *not bound* line, native download/save, the hosted playground.</li><li>The Visa MCP integration: queued and **not** built; phase 2 waits for phase-1 acceptance.</li></ul> |
