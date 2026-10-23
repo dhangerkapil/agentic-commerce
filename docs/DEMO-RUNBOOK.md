@@ -33,9 +33,9 @@ detail is in the [appendix](#appendix-engineering-detail).
 > S1–S4 and T1, T3–T4 were observed in a browser with the corrected payment-rail wording on
 > the first corrected build (`018fd8d`). The next build (`e04b251`) was checked only through
 > **Trust controls → Explain**, with no journey. The corrections committed after it
-> (`1a25adc`) are tested offline and not deployed. The trust-test card shows only on an empty
-> conversation (X1 starts with New conversation). The hosted agents were exercised
-> separately, without a UI.
+> (`1a25adc`, with a wording follow-up in `9dfa484`) are tested offline and not deployed.
+> The trust-test card shows only on an empty conversation (X1 starts with New
+> conversation). The hosted agents were exercised separately, without a UI.
 
 ## What this demo is, and is not
 
@@ -350,9 +350,10 @@ verified.
 
 ### Deployed 2026-10-23 corrected build, current
 
-**Committed, not deployed: `1a25adc`.** The corrections for the 19:08Z review (docs/13) are
-committed and tested offline: full suites Shopping 1,602 passed, 5 failed, 3 skipped; Travel
-1,515 passed, 5 failed, 2 skipped, the five in each being the known baseline below. Deploying
+**Committed, not deployed: `1a25adc` and `9dfa484`.** The corrections for the 19:08Z review
+(docs/13), with a wording follow-up in `9dfa484`, are committed and tested offline: full suites
+on `9dfa484` Shopping 1,602 passed, 5 failed, 3 skipped; Travel 1,515 passed, 5 failed, 2
+skipped, the five in each being the known baseline below. Deploying
 them needs the user's approval, which was not available when they were committed, so the
 deployed build is still `e04b251`, described next. The demo click path does not exercise them:
 they change the Visa rail, which is switched off, and, on the simulated rail, only what an
