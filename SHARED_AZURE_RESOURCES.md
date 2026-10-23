@@ -254,8 +254,10 @@ test behind it, which is not a coincidence.
 > secrets — the organization's Visa credentials, the Cybersource sandbox credentials — and
 > a signing key whose private half must never leave a key store, so "no secret at all" no
 > longer holds for it (rule 2's reason). One vault per customer organization, not per
-> solution: Visa binds one registered signer to one project MLE Key-ID, so two vaults
-> would mean two registrations with no isolation gained inside one organization. Created
+> solution, is our engineering choice, not a Visa rule: both solutions serve the same
+> organization with the same signer and the same credentials, so a second vault would copy
+> the secrets without isolating anything. Visa has not stated a vault or registration-count
+> requirement. Created
 > by `scripts/provision_payment_vault.sh` (dry run by default) in the shared commerce
 > resource group, RBAC mode, Entra-only. The Caldova subscription kept
 > `publicNetworkAccess=Enabled` (read back after creation), which the non-VNet Container
@@ -263,4 +265,7 @@ test behind it, which is not a coincidence.
 > Key Vault Secrets User and Crypto User on it and nothing else; the hosted agents hold
 > nothing, since a demo identity is refused before any vault read. Names reach the
 > containers through azd variables (`AC_PAYMENT_KEY_VAULT_URL`, `AC_VISA_ORG_ID`,
-> `AC_VISA_SIGNER_KEY_NAME`); values never leave the vault.
+> `AC_VISA_SIGNER_KEY_NAME`). Only the signing key is non-exportable: it signs inside the
+> vault and its private half never leaves it. Every other secret value is read by the API's
+> own identity into the trusted backend's memory for the call that needs it, and is never
+> written to a log, the ledger, the model or the browser.

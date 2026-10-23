@@ -398,6 +398,7 @@ export const GUARD_TITLE: Record<string, string> = {
   payment_unavailable: 'Payment not available — approval kept',
   payment_not_completed: 'Payment did not complete — nothing booked',
   payment_session_closed: 'Payment session with Visa closed',
+  payment_session_close_unconfirmed: 'Payment session with Visa not confirmed closed',
 }
 
 const BLOCK = new Set([
@@ -410,6 +411,7 @@ const PEND = new Set([
   'conversation_not_durable', 'conversation_persist_failed', 'conversation_resume_failed',
   'conversation_forget_failed', 'activity_persist_failed', 'toolbox_unavailable', 'toolbox_empty',
   'memory_unavailable', 'memory_operation_failed', 'turn_note_failed', 'offer_cache_persist_failed',
+  'payment_session_close_unconfirmed',
 ])
 const PASS = new Set([
   'confirmation_declined', 'booking_state_reconciled', 'booked_itinerary_edit', 'prompt_injection_in_tool_output',

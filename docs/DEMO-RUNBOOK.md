@@ -4,13 +4,16 @@ A click-by-click path for presenting both deployed web UIs. It covers what to cl
 what the audience should see, what to say, and how to recover safely. Optional engineering
 detail is in the [appendix](#appendix-engineering-detail).
 
-> **Status: phase 1 accepted, with this runbook agreed at SHA-256 `a7c81829…3a7c` on
-> 2026-10-23. Phase 2, the Visa payment rail, is now built and deployed switched off: both
-> apps run the simulated rail, and the Visa sandbox rail waits on prerequisites that are
-> unverified, not established from the evidence available to us and not proved absent (see
-> [docs/13](13-visa-prerequisites.md)). The UI journeys below are unchanged except for the
-> wording of the payment rail lines.** The [rehearsal record](#rehearsal-record)
-> distinguishes observed passes, observed defects and unobserved paths.
+> **Status: phase 1 accepted at commit `73f753a`, with this runbook agreed at SHA-256
+> `a7c81829…3a7c` on 2026-10-23; that acceptance covers phase 1 only. Phase 2, the Visa
+> payment rail, is implemented in part and deployed switched off: both apps run the
+> simulated rail. The Visa sandbox rail waits on unfinished engineering of ours (reading an
+> issued credential, verifying the passkey ceremony, reporting a reversal) and on provider
+> prerequisites that are unverified, not established from the evidence available to us and
+> not proved absent (see [docs/13](13-visa-prerequisites.md)). The UI journeys below are
+> unchanged except for the wording of the payment rail lines.** The
+> [rehearsal record](#rehearsal-record) distinguishes observed passes, observed defects and
+> unobserved paths.
 >
 > The 2026-10-22 rehearsal found four product defects, fixed in the 2026-10-23 builds:
 > - T2 could add a hotel whose rating and price differed from what the reply quoted;
@@ -38,8 +41,8 @@ detail is in the [appendix](#appendix-engineering-detail).
   A purchase or booking happens only after a server-issued hold is approved in a later message.
   Decision-1 assesses each step, and the server decides independently of the model.
 - **What it does not show:** any Visa MCP, assurance or processor operation. The Visa rail
-  is implemented and deployed switched off, and the UI says so; nothing in the demo reaches
-  Visa or Cybersource (see [The payment story](#the-payment-story)).
+  is implemented in part and deployed switched off, and the UI says so; nothing in the demo
+  reaches Visa or Cybersource (see [The payment story](#the-payment-story)).
 - **Two entry points.** The web UIs call each app's API container, which runs the agent team
   in-process. The same code also ships as Microsoft Foundry hosted agents. Those are invoked
   separately (see the appendix), and the UI never routes through them.
@@ -115,9 +118,10 @@ from any copy of the repository that is published.
   this order**: the approving message, when it arrived, and each check this purchase passed.
   A check the hold did not bind shows as *not bound*, not as passed. In rehearsal all ten
   checks were bound and passed, so no *not bound* line appeared. The receipt's last line
-  reads "Payment rail · simulated — no payment is taken. The Visa sandbox rail is built in
-  and switched off, waiting on 6 prerequisites." (the count comes from the server and falls
-  as prerequisites are met).
+  reads "Payment rail · simulated — no payment is taken. The Visa sandbox rail is in this
+  build and switched off; 9 items remain before it can be used." (the count comes from the
+  server and falls as items are finished or met; **Trust controls → Explain** names each one
+  and who owns it).
 - **Say:** "This record was written by the server in the same step that created the order.
   It isn't a picture of our policy."
 
@@ -247,8 +251,8 @@ from any copy of the repository that is published.
   - **Unrehearsed:** how the playground displays any of this was not observed.
 - **Diagrams:** `architectures/drawio/showcase/00-overview.png` and the two journey PNGs. The
   journeys draw the success path only. The diagrams predate phase 2: their dashed Payments box
-  is now built and deployed switched off (simulated rail), and the dashed Merchant box is
-  still not built. Say so when you show them.
+  is now implemented in part and deployed switched off (simulated rail; what is unfinished is
+  in docs/13), and the dashed Merchant box is still not built. Say so when you show them.
 
 ## The payment story
 
@@ -261,18 +265,26 @@ Say this plainly, in this order:
    the user, the conversation and an expiry. The Visa rail is asked there twice: before the
    approval is used, to refuse anything it cannot pay for without costing the shopper their
    approval, and after it, to pay.
-3. **What is built:** the Visa Intelligent Commerce rail through Visa's hosted sandbox MCP
-   server (MCP is the Model Context Protocol, a standard way to call a provider's tools),
-   with authorization at the Cybersource sandbox. Tokens are minted on the server and signed
-   by a key that never leaves Key Vault; every payment step is recorded before it is sent;
-   nothing that issues, authorizes or reports is ever retried; an uncertain outcome stays
-   *unknown* and blocks a repeat; and every Visa session is explicitly closed.
+3. **What is built, and how far:** most of the Visa Intelligent Commerce rail through
+   Visa's hosted sandbox MCP server (MCP is the Model Context Protocol, a standard way to
+   call a provider's tools), with authorization at the Cybersource sandbox. Tokens are
+   minted on the server and signed inside Key Vault by a key that cannot be exported. Every
+   payment step is recorded before it is sent. A call counts as not having run only when
+   the protocol proves it; anything uncertain stays *unknown* and blocks a repeat. A granted
+   authorization stays granted whatever fails after it. A Visa session the server opened is
+   closed with an explicit `DELETE`, and is called closed only when Visa acknowledges it.
+   These rules are checked by offline tests against simulated Visa and Cybersource
+   endpoints, including the reviewer's reproductions. None has run against Visa. Still to
+   build on our side: reading an issued credential, verifying the passkey ceremony, and
+   reporting a reversal to Visa.
 4. **What it waits on:** open **Trust controls → Explain** and read the *Payment rail* row:
-   *Simulated*, then the prerequisites it waits on by name. The main ones are Visa's: the
-   project's MLE Key-ID and credentials, registration of our signing key under it, and the
-   consumer's own Visa passkey experience. The processor side was shown separately on
-   2026-10-23 (a sandbox network-token authorization, then reversed) with test values, not a
-   Visa-issued credential. Details: [docs/13](13-visa-prerequisites.md).
+   *Simulated*, then what the Visa rail still needs, grouped by who owns it: engineering
+   (ours), deployment, and Visa. Visa's items are the project's MLE Key-ID and credentials,
+   registration of our signing key under it, and the consumer's own Visa passkey experience.
+   The processor side was shown separately on 2026-10-23 (a sandbox network-token
+   authorization, then reversed) with Cybersource's documented test values. That was not a
+   Visa-issued credential, so it does not show the two working together. Details:
+   [docs/13](13-visa-prerequisites.md).
 
 Never describe a simulated order, a green check, an agent identity, a processor test or a
 configuration as a Visa payment or a Visa authorization.

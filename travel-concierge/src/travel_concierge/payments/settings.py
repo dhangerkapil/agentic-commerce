@@ -27,6 +27,14 @@ PROVIDERS = (SIMULATED, VISA_SANDBOX)
 VISA_SANDBOX_BASE_URL = "https://sandbox.mcp.visa.com"
 #: Visa's stated maximum token lifetime.
 MAX_TOKEN_LIFETIME_S = 3600
+#: A token is treated as expired this long before its ``exp``: the public token manager's
+#: refresh margin, so a request never leaves with a token about to lapse in flight.
+TOKEN_REFRESH_MARGIN_S = 60
+#: The shortest lifetime accepted. It must exceed the margin, or a freshly minted token is
+#: already "expired" and opens nothing; twice the margin leaves a usable minute.
+MIN_TOKEN_LIFETIME_S = 2 * TOKEN_REFRESH_MARGIN_S
+if not TOKEN_REFRESH_MARGIN_S < MIN_TOKEN_LIFETIME_S <= MAX_TOKEN_LIFETIME_S:  # pragma: no cover - a constant
+    raise RuntimeError("token lifetime bounds are inconsistent with the refresh margin")
 
 _VAULT_URL = re.compile(r"^https://[a-z0-9][a-z0-9-]{1,22}[a-z0-9]\.vault\.azure\.net/?$")
 _ORG_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}[a-z0-9]$")
@@ -134,8 +142,8 @@ class PaymentSettings:
             out.append("AC_VISA_ORG_ID must be lower-case letters, digits and hyphens")
         if self.signer_key_name and not _KEY_NAME.fullmatch(self.signer_key_name):
             out.append("AC_VISA_SIGNER_KEY_NAME is not a Key Vault key name")
-        if not 60 <= self.token_lifetime_s <= MAX_TOKEN_LIFETIME_S:
-            out.append(f"AC_VISA_TOKEN_LIFETIME_S must be 60 to {MAX_TOKEN_LIFETIME_S}")
+        if not MIN_TOKEN_LIFETIME_S <= self.token_lifetime_s <= MAX_TOKEN_LIFETIME_S:
+            out.append(f"AC_VISA_TOKEN_LIFETIME_S must be {MIN_TOKEN_LIFETIME_S} to {MAX_TOKEN_LIFETIME_S}")
         if self.jwks_cert_sha256 and not _SHA256_HEX.fullmatch(self.jwks_cert_sha256):
             out.append("AC_VISA_JWKS_CERT_SHA256 is not a hex SHA-256")
         if not 1.0 <= self.call_timeout_s <= 120.0:

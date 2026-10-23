@@ -181,6 +181,50 @@ def test_an_authorized_payment_is_recorded_on_the_order_as_references_only(clien
     assert view["payment"] == {"provider": "fake_real_rail", "simulated": False, "status": "authorized"}
 
 
+class _HeldRail(FakeRail):
+    """Authorizes, but only when the test lets it: the window a cancelled turn falls in."""
+
+    def __init__(self) -> None:
+        super().__init__(status="authorized")
+        self.entered: asyncio.Event | None = None
+        self.release: asyncio.Event | None = None
+
+    async def execute(self, purchase: provider.Purchase) -> provider.PaymentOutcome:
+        assert self.entered is not None and self.release is not None
+        self.entered.set()
+        await self.release.wait()
+        return await super().execute(purchase)
+
+
+def test_a_turn_cancelled_mid_payment_cannot_separate_the_payment_from_its_order(client):
+    """The 23 October code review's scenario: the hold is redeemed and the payment is still
+    completing when the turn is cancelled — a closed browser, a stream deadline. The payment
+    and the order insert are one unit that finishes behind the cancelled turn, so an
+    authorized payment always has its order, which the read-only status check then finds."""
+    cart_id, confirmation_id, _ = _quote(client)
+    rail = _HeldRail()
+    provider.set_provider(rail)
+    _agree()
+
+    async def scenario() -> None:
+        rail.entered, rail.release = asyncio.Event(), asyncio.Event()
+        turn = asyncio.create_task(checkout.confirm_checkout(confirmation_id=confirmation_id, cart_id=cart_id))
+        await asyncio.wait_for(rail.entered.wait(), 5)
+        turn.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await turn
+        rail.release.set()
+        for _ in range(500):
+            if await store.read("orders", checkout.order_document_id(cart_id), USER):
+                return
+            await asyncio.sleep(0.01)
+
+    asyncio.run(scenario())
+    (order,) = _orders()
+    assert (order["cartId"], order["payment"]["status"]) == (cart_id, "authorized")
+    assert len(rail.executions) == 1
+
+
 @pytest.mark.parametrize("refusal", ["payment_assurance_required", "payment_contract_not_pinned",
                                      "payment_prerequisite_missing"])
 def test_a_rail_that_cannot_pay_keeps_the_approval_and_settles_the_step(client, refusal):
@@ -257,4 +301,51 @@ def test_the_ui_config_reports_the_rail_and_its_prerequisites_without_values(cli
     assert visa["implemented"] is True and visa["selected"] is False and visa["ready"] is False
     names = {item["name"] for item in visa["prerequisites"]}
     assert {"verified_sign_in", "signer_registration", "consumer_authentication", "vic_to_smartpay"} <= names
+    assert {"credential_reader", "ceremony_intake", "reversal_reporting"} <= names
     assert all(set(item) == {"name", "state", "owner", "detail"} for item in visa["prerequisites"])
+
+
+def _intake(client, **body) -> tuple[int, dict]:
+    sent = {"session_id": SESSION, "hold_id": "cnf-1", "intent": "create", "result": {}, **body}
+    response = client.post("/api/payments/assurance", json=sent, headers={CLIENT_USER_HEADER: USER})
+    return response.status_code, response.json()
+
+
+def test_the_assurance_intake_is_a_route_that_refuses_until_visa_can_be_verified(client, monkeypatch):
+    status, body = _intake(client)
+    assert (status, body["accepted"], body["code"]) == (409, False, "payment_rail_not_visa")
+    assert _intake(client, intent="approve")[0] == 422
+    monkeypatch.setenv("AC_PAYMENT_PROVIDER", "visa_sandbox")
+    provider.reset_provider()
+    status, body = _intake(client)
+    assert (status, body["code"]) == (409, "payment_identity_not_verified")
+    assert asyncio.run(store.query("payments", USER, limit=10)) == []
+
+
+def test_shutdown_waits_for_the_cancelled_vault_probe_before_closing_shared_credentials(clean_store, monkeypatch):
+    order: list[str] = []
+
+    async def slow_probe():
+        order.append("probe_started")
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.05)
+            order.append("probe_unwound")
+            raise
+
+    async def recording_shutdown():
+        order.append("shutdown")
+        return []
+
+    monkeypatch.setenv("AC_PAYMENT_KEY_VAULT_URL", "https://ac-test-kv.vault.azure.net/")
+    provider.reset_provider()
+    monkeypatch.setattr(api.payments, "observe", slow_probe)
+    monkeypatch.setattr(api.payments, "shutdown", recording_shutdown)
+    with TestClient(api.create_app()) as c:
+        c.get("/api/health")
+        for _ in range(200):
+            if order:
+                break
+            c.get("/api/health")
+    assert order == ["probe_started", "probe_unwound", "shutdown"]

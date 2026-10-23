@@ -34,6 +34,7 @@ import time
 import uuid
 import warnings
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -409,13 +410,21 @@ async def authorize(client: SandboxClient, payload: dict[str, Any]) -> ProviderA
 
 
 async def reverse(client: SandboxClient, transaction_id: str, *, reference: str, amount: str) -> ProviderAnswer:
+    if not TRANSACTION_ID.fullmatch(transaction_id or ""):
+        raise DestinationError("not a processor transaction id")
     payload = {"clientReferenceInformation": {"code": reference},
                "reversalInformation": {"amountDetails": {"totalAmount": amount}, "reason": "sandbox hold release"}}
     return await client.call("reverse", "POST", f"/pts/v2/payments/{transaction_id}/reversals", payload)
 
 
+#: What a processor transaction id may look like before it goes into a request path.
+TRANSACTION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
+
+
 async def retrieve(client: SandboxClient, transaction_id: str) -> ProviderAnswer:
     """Read-only."""
+    if not TRANSACTION_ID.fullmatch(transaction_id or ""):
+        raise DestinationError("not a processor transaction id")
     return await client.call("retrieve", "GET", f"/tss/v2/transactions/{transaction_id}")
 
 
@@ -428,6 +437,71 @@ async def search_by_reference(client: SandboxClient, reference: str) -> Provider
                "query": f"clientReferenceInformation.code:{reference}", "offset": 0, "limit": 20,
                "sort": "id:asc,submitTimeUtc:asc"}
     return await client.call("search", "POST", "/tss/v2/searches", payload)
+
+
+#: The Transaction Search application name of an authorization.
+AUTH_APPLICATION = "ics_auth"
+#: Applications that reverse, void, refund or settle an authorization. A record carrying
+#: any of them is not an open authorization of ours: this code never captures.
+_UNDOING_APPLICATIONS = frozenset({"ics_auth_reversal", "ics_void", "ics_credit", "ics_bill"})
+_UNDOING_WORDS = ("revers", "void", "refund", "credit", "captur", "settle")
+
+
+def _text(value: Any) -> str:
+    return str(value).strip() if isinstance(value, (str, int)) else ""
+
+
+def _amount(value: Any) -> Decimal | None:
+    try:
+        return Decimal(_text(value)) if _text(value) else None
+    except (ArithmeticError, ValueError):
+        return None
+
+
+def authorization_mismatches(
+    record: Any, *, reference: str, merchant_id: str, amount: str, currency: str,
+) -> list[str]:
+    """Why a Transaction Search or Retrieve record is *not* exactly our authorization.
+
+    Empty means every criterion held: the record names this attempt's exact reference and
+    our merchant; it is an authorization (``ics_auth``) that succeeded (``rCode`` 1 or
+    reason 100 on that application); its total and currency equal the purchase's; nothing
+    on it reverses, voids, refunds or captures it; and, where the processor reports the
+    authorized amount, it is the whole amount. A field the record does not carry fails its
+    criterion: absence is never agreement. Field names follow Cybersource's Transaction
+    Search and Details API.
+    """
+    if not isinstance(record, dict):
+        return ["not_a_record"]
+    out: list[str] = []
+    client_ref = record.get("clientReferenceInformation") if isinstance(record.get("clientReferenceInformation"), dict) else {}
+    if _text(client_ref.get("code")) != reference:
+        out.append("reference")
+    if not merchant_id or _text(record.get("merchantId")) != merchant_id:
+        out.append("merchant")
+    app_info = record.get("applicationInformation") if isinstance(record.get("applicationInformation"), dict) else {}
+    applications = [a for a in app_info.get("applications") or [] if isinstance(a, dict)]
+    names = {_text(a.get("name")).lower() for a in applications}
+    auths = [a for a in applications if _text(a.get("name")).lower() == AUTH_APPLICATION]
+    if not auths:
+        out.append("operation")
+    elif not any(_text(a.get("rCode")) == "1" or _text(a.get("reasonCode")) == "100" for a in auths):
+        out.append("authorization_not_successful")
+    status = _text(record.get("status")).lower()
+    if names & _UNDOING_APPLICATIONS or any(word in status for word in _UNDOING_WORDS):
+        out.append("reversed_voided_refunded_or_captured")
+    order = record.get("orderInformation") if isinstance(record.get("orderInformation"), dict) else {}
+    details = order.get("amountDetails") if isinstance(order.get("amountDetails"), dict) else {}
+    expected = _amount(amount)
+    total = _amount(details.get("totalAmount"))
+    if expected is None or total is None or total != expected:
+        out.append("amount")
+    if not currency or _text(details.get("currency")).upper() != currency.upper():
+        out.append("currency")
+    authorized = _amount(details.get("authorizedAmount"))
+    if authorized is not None and expected is not None and authorized != expected:
+        out.append("partial_authorization")
+    return out
 
 
 @dataclass(frozen=True)

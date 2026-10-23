@@ -35,7 +35,7 @@ from .jose import Signer, jwe_encrypt, jws_rs256
 from .jwks import EncryptionKey
 from .keyvault import SecretSource
 from .secret import SecretValue
-from .settings import MAX_TOKEN_LIFETIME_S
+from .settings import MAX_TOKEN_LIFETIME_S, MIN_TOKEN_LIFETIME_S, TOKEN_REFRESH_MARGIN_S
 
 DISCOVERY = "discovery"
 VIC = "vic"
@@ -122,7 +122,7 @@ class MintedToken:
     purpose: str
     kid: str
 
-    def expired(self, now: float | None = None, *, margin_s: int = 60) -> bool:
+    def expired(self, now: float | None = None, *, margin_s: int = TOKEN_REFRESH_MARGIN_S) -> bool:
         """True from ``margin_s`` before expiry, the toolkit's refresh margin."""
         return (now if now is not None else time.time()) >= self.expires_at - margin_s
 
@@ -151,8 +151,8 @@ async def mint(
     lifetime_s: int,
     now: float | None = None,
 ) -> MintedToken:
-    if not 60 <= lifetime_s <= MAX_TOKEN_LIFETIME_S:
-        raise TokenError(f"token lifetime must be 60 to {MAX_TOKEN_LIFETIME_S} seconds")
+    if not MIN_TOKEN_LIFETIME_S <= lifetime_s <= MAX_TOKEN_LIFETIME_S:
+        raise TokenError(f"token lifetime must be {MIN_TOKEN_LIFETIME_S} to {MAX_TOKEN_LIFETIME_S} seconds")
     payload: dict[str, object] = dict(claims(bundle, purpose))
     issued = int(now if now is not None else time.time())
     jti = f"jti-{uuid.uuid4()}"

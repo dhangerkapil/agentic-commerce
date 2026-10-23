@@ -657,7 +657,69 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
     # booking: two redemptions for one itinerary cannot both reach a provider. A payment
     # that did not complete is reported as what it is — declined, not sent, or unknown —
     # and no booking is written for it; an unknown one is never attempted again.
-    payment = await rail.execute(purchase)
+    #
+    # The payment and the booking insert are one unit that a cancelled turn cannot split.
+    # Once the hold is redeemed, a closed browser or a stream deadline must not leave a
+    # payment authorized with no booking written for it: the unit finishes behind the
+    # cancelled turn, and the read-only status check finds the booking it wrote. See
+    # ``payments.run_to_completion``.
+    reference = _reference()
+
+    async def pay_then_insert() -> tuple[payments.PaymentOutcome, dict[str, Any] | None, bool]:
+        paid = await rail.execute(purchase)
+        if not paid.committed:
+            return paid, None, False
+        now = datetime.now(timezone.utc).isoformat()
+        made = {
+            # Derived from the itinerary, so the store can refuse a second booking for it.
+            # See the module docstring, "One booking per itinerary".
+            "id": booking_document_id(itinerary_id),
+            "userId": store.current_user(),
+            "itineraryId": itinerary_id,
+            # The token that bought this booking, recorded because the token itself is gone
+            # by the time this is written. It is what lets a retry arriving after a lost
+            # response tell "my booking went through" from "someone else booked this trip",
+            # which are the same absence of a confirmation from the outside.
+            "confirmationId": str(confirmation_id),
+            "bookingReference": reference,
+            "status": "confirmed",
+            "totalUsd": total,
+            "currency": "USD",
+            "lineItems": priced["line_items"],
+            # The trip as it stood at the moment consent was redeemed, in the itinerary's own
+            # shape rather than the priced view above. Kept because the priced view is not
+            # enough to put a trip back: it is a projection, and an itinerary rebuilt from it
+            # would lose whatever the projection drops. This is what a recovery restores the
+            # itinerary's contents from — see ``_reconcile_itinerary``.
+            "itineraryContents": {
+                field: [dict(item) for item in (doc.get(field) or [])]
+                for field in _KIND_TO_FIELD.values()
+            },
+            "destination": doc.get("destination_city"),
+            "startDate": doc.get("start_date"),
+            "endDate": doc.get("end_date"),
+            "travellers": doc.get("travellers", 1),
+            "createdAt": now,
+            "sessionId": telemetry.current_context().session_id,
+            # What this redemption checked, written in the same insert as the booking, so the
+            # receipt shows this booking's evidence rather than a description of the policy.
+            "consentRecord": policy.consent_record(
+                confirmation, consent, authorised_usd=decision.extra.get("authorised_usd", total),
+                content_fingerprint=fingerprint, confirmation_id=str(confirmation_id),
+            ),
+            # How it was paid: the provider, its status and references. Never a credential.
+            "payment": paid.record(),
+            "simulated": True,
+        }
+        # Insert-if-absent, not upsert. Two redemptions that both got past the token
+        # check — two tokens, one itinerary — arrive here with the same derived id, and
+        # the store creates one document and refuses the other. ``upsert`` could not
+        # refuse anything: it would overwrite the first booking with the second and report
+        # success to both callers, so the traveller would be booked twice and the record
+        # of the first booking would be gone.
+        return paid, made, await store.create("bookings", made)
+
+    payment, made, created = await payments.run_to_completion(pay_then_insert())
     if not payment.committed:
         telemetry.guardrail_event(
             "payment_not_completed", action="blocked", detail=payment.status,
@@ -679,56 +741,9 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
             payment_provider=payment.provider,
         )
 
-    reference = _reference()
-    now = datetime.now(timezone.utc).isoformat()
-    booking = {
-        # Derived from the itinerary, so the store can refuse a second booking for it.
-        # See the module docstring, "One booking per itinerary".
-        "id": booking_document_id(itinerary_id),
-        "userId": store.current_user(),
-        "itineraryId": itinerary_id,
-        # The token that bought this booking, recorded because the token itself is gone
-        # by the time this is written. It is what lets a retry arriving after a lost
-        # response tell "my booking went through" from "someone else booked this trip",
-        # which are the same absence of a confirmation from the outside.
-        "confirmationId": str(confirmation_id),
-        "bookingReference": reference,
-        "status": "confirmed",
-        "totalUsd": total,
-        "currency": "USD",
-        "lineItems": priced["line_items"],
-        # The trip as it stood at the moment consent was redeemed, in the itinerary's own
-        # shape rather than the priced view above. Kept because the priced view is not
-        # enough to put a trip back: it is a projection, and an itinerary rebuilt from it
-        # would lose whatever the projection drops. This is what a recovery restores the
-        # itinerary's contents from — see ``_reconcile_itinerary``.
-        "itineraryContents": {
-            field: [dict(item) for item in (doc.get(field) or [])]
-            for field in _KIND_TO_FIELD.values()
-        },
-        "destination": doc.get("destination_city"),
-        "startDate": doc.get("start_date"),
-        "endDate": doc.get("end_date"),
-        "travellers": doc.get("travellers", 1),
-        "createdAt": now,
-        "sessionId": telemetry.current_context().session_id,
-        # What this redemption checked, written in the same insert as the booking, so the
-        # receipt shows this booking's evidence rather than a description of the policy.
-        "consentRecord": policy.consent_record(
-            confirmation, consent, authorised_usd=decision.extra.get("authorised_usd", total),
-            content_fingerprint=fingerprint, confirmation_id=str(confirmation_id),
-        ),
-        # How it was paid: the provider, its status and references. Never a credential.
-        "payment": payment.record(),
-        "simulated": True,
-    }
-    # Insert-if-absent, not upsert. Two redemptions that both got past the token check —
-    # two tokens, one itinerary — arrive here with the same derived id, and the store
-    # creates one document and refuses the other. ``upsert`` could not refuse anything:
-    # it would overwrite the first booking with the second and report success to both
-    # callers, so the traveller would be booked twice and the record of the first
-    # booking would be gone.
-    if not await store.create("bookings", booking):
+    booking: dict[str, Any] = made or {}
+    now = str(booking.get("createdAt") or "")
+    if not created:
         existing = await store.read("bookings", booking["id"]) or {}
         # Same repair as on the resume path, for the same reason: the trip is booked
         # whether or not *this* call is the one that booked it, and a refusal that left

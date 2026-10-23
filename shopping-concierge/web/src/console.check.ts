@@ -361,7 +361,7 @@ const noop = () => undefined
     order: { ...order, payment: { provider: 'simulated', simulated: true, status: 'simulated' } }, rail,
   }))
   expect('render: a simulated order says no payment was taken and the Visa rail is off',
-    simulatedReceipt.includes('simulated — no payment is taken') && simulatedReceipt.includes('waiting on 1 prerequisite.')
+    simulatedReceipt.includes('simulated — no payment is taken') && simulatedReceipt.includes('1 item remains before it can be used.')
     && !simulatedReceipt.includes('authorized'))
   const paidReceipt = markup(createElement(OrderPlaced, { order: { ...order, payment: authorized }, rail }))
   expect('render: a Visa-paid order says authorized and not captured, whatever the build now runs',
@@ -373,8 +373,8 @@ const noop = () => undefined
     markup(createElement(OrderBanner, { order: { ...order, payment: authorized } })).includes('Visa sandbox — authorized, not captured')
     && markup(createElement(OrderBanner, { order })).includes('sandbox — no payment taken'))
   const off = railControl(rail)
-  expect('trust: the simulated rail is off and names what the Visa rail waits on',
-    off.state === 'Simulated' && !off.on && off.text.includes('signer registration') && !off.text.includes('key vault'))
+  expect('trust: the simulated rail is off and names what the Visa rail waits on, by owner',
+    off.state === 'Simulated' && !off.on && off.text.includes('Visa: signer registration') && !off.text.includes('key vault'))
   const blocked = railControl({ ...rail, provider: 'visa_sandbox', simulated: false })
   expect('trust: a selected Visa rail that is not ready says every purchase is refused',
     blocked.state === 'Blocked' && !blocked.on && blocked.text.includes('refused before your approval is used'))

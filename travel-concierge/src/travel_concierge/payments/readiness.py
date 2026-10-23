@@ -12,8 +12,9 @@ Two levels, because they cost different things:
 
 Each prerequisite says who can satisfy it — ``engineering``, ``deployment``, ``visa`` or
 ``customer`` — and its state: ``ok``, ``missing``, ``unverified`` (required and not
-established from the evidence available, which is not the same as absent),
-``not_checked`` or ``unreachable``.
+established from the evidence available, which is not the same as absent), ``invalid``,
+``not_checked`` or ``unreachable``. Engineering this build has not finished is listed as
+engineering, not as something Visa owes.
 """
 
 from __future__ import annotations
@@ -45,7 +46,11 @@ def _observed_states() -> dict[str, str]:
         out["signer_key"] = "ok" if (seen.get("signer") or {}).get("present") else "missing"
         out["visa_project_credentials"] = "missing" if vault.get("visa_bundle_missing_for_vic") else "ok"
         present = set(vault.get("processor_secrets_present") or [])
-        out["processor_credentials"] = "ok" if len(present) == 3 else "missing"
+        loads = (seen.get("processor") or {}).get("loads")
+        # Present is not enough: "ok" means they loaded and parsed with this deployment's
+        # identity. It still says nothing about what the merchant account is enabled for.
+        out["processor_credentials"] = "ok" if len(present) == 3 and loads else (
+            "invalid" if len(present) == 3 and loads is False else "missing")
     jwks = seen.get("visa_jwks") or {}
     if jwks:
         out["visa_encryption_key"] = "ok" if jwks.get("valid") else "invalid"
@@ -58,7 +63,7 @@ def summary() -> dict[str, Any]:
 
     ps = payment_settings()
     pins = contract.pins()
-    pinned = all(t in pins for t in PURCHASE_TOOLS) and CREDENTIAL_FORMAT_PINNED
+    pinned = all(t in pins for t in PURCHASE_TOOLS)
     prerequisites = [
         _item("verified_sign_in", "ok" if identity.verifies_identity() else "missing", "deployment",
               "Real payment needs a signed-in customer; demo identities are refused."),
@@ -73,11 +78,19 @@ def summary() -> dict[str, Any]:
         _item("visa_project_credentials", "not_checked", "visa",
               "The VIC project's MLE Key-ID, API key pair, MLE material and client/app ids."),
         _item("tool_schemas_pinned", "ok" if pinned else "missing", "engineering",
-              "Visa's tool schemas, observed by authenticated discovery and reviewed."),
+              "Visa's tool schemas, observed by authenticated discovery and reviewed. Needs Visa's credentials first."),
+        _item("credential_reader", "ok" if CREDENTIAL_FORMAT_PINNED else "missing", "engineering",
+              "Reading an issued network token, written against an observed get-transaction-credentials answer."),
         _item("consumer_authentication", "ok" if ceremony_configured() else "missing", "visa",
-              "Visa's passkey experience for consumers, which needs the app's ICC/VPP settings."),
+              "Visa's passkey experience for consumers: the application's ICC/VPP settings, which Visa issues."),
+        _item("ceremony_intake", "ok" if ceremony_configured() else "missing", "engineering",
+              "Verifying the ceremony's result and binding it to the hold. The intake endpoint exists and "
+              "refuses; the verifier waits on an observed result."),
+        _item("reversal_reporting", "missing", "engineering",
+              "Reporting a reversal to Visa. What confirmations expects for one has not been observed, so a "
+              "reversal is recorded and its report owed."),
         _item("processor_credentials", "not_checked", "engineering",
-              "The existing Cybersource sandbox credentials, held in Key Vault."),
+              "The existing Cybersource sandbox credentials, held in Key Vault; ok means they load here."),
         _item("visa_encryption_key", "not_checked", "visa",
               "Visa's published token-encryption key, fetched and validated."),
         _item("vic_to_smartpay", "unverified", "visa",
@@ -132,7 +145,7 @@ async def probe(*, transport: Any = None, jwks_transport: Any = None) -> dict[st
     """Look at the vault, the signer and Visa's key. Names and outcomes only."""
     from .jwks import JwksError, encryption_key
     from .keyvault import KeyVaultClient, VaultError
-    from .processor import VAULT_SECRETS
+    from .processor import VAULT_SECRETS, CredentialError, load_vault
 
     ps = payment_settings()
     result: dict[str, Any] = {"summary": summary()}
@@ -148,6 +161,14 @@ async def probe(*, transport: Any = None, jwks_transport: Any = None) -> dict[st
                 "consumer_key_present": bool(org) and f"visa-{org}-consumer-key" in names,
                 "processor_secrets_present": [n for n in VAULT_SECRETS if n in names],
             }
+            if all(n in names for n in VAULT_SECRETS):
+                # Loaded and parsed, then dropped: only whether that worked is kept.
+                try:
+                    await load_vault(vault)
+                    result["processor"] = {"loads": True}
+                except Exception as exc:  # noqa: BLE001 - an outcome, never raised at startup
+                    known = isinstance(exc, (CredentialError, VaultError))
+                    result["processor"] = {"loads": False, "error": str(exc) if known else type(exc).__name__}
             if ps.signer_key_name:
                 kid, public = await vault.public_key(ps.signer_key_name)
                 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat

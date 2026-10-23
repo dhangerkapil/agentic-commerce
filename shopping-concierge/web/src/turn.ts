@@ -366,6 +366,7 @@ export const GUARD_TITLE: Record<string, string> = {
   payment_unavailable: 'Payment not available — approval kept',
   payment_not_completed: 'Payment did not complete — nothing ordered',
   payment_session_closed: 'Payment session with Visa closed',
+  payment_session_close_unconfirmed: 'Payment session with Visa not confirmed closed',
 }
 
 const BLOCK = new Set([
@@ -377,7 +378,7 @@ const BLOCK = new Set([
 const PEND = new Set([
   'input_signal', 'decision_abstained', 'order_state_contended',
   'conversation_thread_lost', 'conversation_not_durable', 'conversation_persist_failed',
-  'conversation_resume_failed', 'activity_persist_failed',
+  'conversation_resume_failed', 'activity_persist_failed', 'payment_session_close_unconfirmed',
 ])
 const PASS = new Set([
   'confirmation_withdrawn', 'review_injection_blocked', 'prompt_injection_in_tool_output',

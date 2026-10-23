@@ -197,6 +197,8 @@ class FakeMcp:
         self.list_failures = 0
         self.delete_status = 200
         self.delete_error: type[Exception] | None = None
+        #: An async handler for DELETE, for tests that hold the answer back.
+        self.delete_hook = None
         self.handlers: dict = {}
         self.posts: list[tuple[dict, dict]] = []
         self.deletes: list[dict] = []
@@ -206,6 +208,8 @@ class FakeMcp:
         headers = {k.lower(): v for k, v in request.headers.items()}
         if request.method == "DELETE":
             self.deletes.append(headers)
+            if self.delete_hook is not None:
+                return self.delete_hook(request)
             if self.delete_error is not None:
                 raise self.delete_error("simulated", request=request)
             return httpx.Response(self.delete_status)
@@ -327,12 +331,23 @@ async def test_a_missing_credential_is_refused_by_name_and_never_padded(keys):
     await ptoken.mint(bundle, signer, encryption, base_url=BASE, purpose=ptoken.DISCOVERY, lifetime_s=900)
 
 
-@pytest.mark.parametrize("lifetime", [0, 59, 3601, 86400])
-async def test_a_token_lives_at_most_an_hour(keys, lifetime):
+@pytest.mark.parametrize("lifetime", [0, 59, 60, 119, 3601, 86400])
+async def test_a_token_lives_two_minutes_to_an_hour(keys, lifetime):
     bundle = await ptoken.load_bundle(_vault(), ORG)
     with pytest.raises(ptoken.TokenError):
         await ptoken.mint(bundle, jose.LocalSigner(keys["signer"]), _encryption(keys),
                           base_url=BASE, purpose=ptoken.VIC, lifetime_s=lifetime)
+
+
+async def test_the_shortest_token_allowed_is_usable_when_it_is_issued(keys):
+    """Codex's offline probe: a 60-second token was accepted by the settings and expired by
+    the 60-second refresh margin the moment it was minted. The floor is now above the margin."""
+    assert psettings.MIN_TOKEN_LIFETIME_S > psettings.TOKEN_REFRESH_MARGIN_S
+    bundle = await ptoken.load_bundle(_vault(), ORG)
+    minted = await ptoken.mint(bundle, jose.LocalSigner(keys["signer"]), _encryption(keys), base_url=BASE,
+                               purpose=ptoken.VIC, lifetime_s=psettings.MIN_TOKEN_LIFETIME_S, now=1_900_000_000)
+    assert not minted.expired(1_900_000_000)
+    assert minted.expired(1_900_000_000 + psettings.MIN_TOKEN_LIFETIME_S - psettings.TOKEN_REFRESH_MARGIN_S)
 
 
 async def test_a_token_counts_as_expired_from_the_refresh_margin(keys):
@@ -471,6 +486,120 @@ async def test_initialize_is_attempted_exactly_once():
     assert fake.methods() == ["initialize"] and fake.deletes == []
 
 
+# Codex's offline transport probes (23 October), one test each: the DELETE is keyed on a
+# session id the server issued, not on how far opening got, and a close that could not be
+# confirmed is never later reported as "nothing was opened".
+
+class _BodyNeverArrives(httpx.AsyncByteStream):
+    def __init__(self, started: asyncio.Event) -> None:
+        self.started = started
+
+    async def __aiter__(self):
+        self.started.set()
+        await asyncio.Event().wait()
+        yield b""
+
+
+class _BodyLost(httpx.AsyncByteStream):
+    async def __aiter__(self):
+        raise httpx.ReadError("the body was lost in transit")
+        yield b""
+
+
+def _initialized(body: dict) -> httpx.Response:
+    return httpx.Response(200, headers={"mcp-session-id": "issued-1"}, json=_rpc(body, {
+        "protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "fake", "version": "0"}}))
+
+
+async def test_a_session_id_from_an_initialize_cancelled_after_its_headers_is_still_deleted():
+    seen: list[str] = []
+    started = asyncio.Event()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE":
+            seen.append("DELETE")
+            return httpx.Response(204)
+        seen.append(json.loads(request.content)["method"])
+        return httpx.Response(200, headers={"mcp-session-id": "issued-1", "content-type": "application/json"},
+                              stream=_BodyNeverArrives(started))
+
+    session = _session(handler)
+    opening = asyncio.create_task(session.open())
+    await asyncio.wait_for(started.wait(), 5)
+    opening.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await opening
+    closed = await session.close("open_failed")
+    assert seen == ["initialize", "DELETE"]
+    assert (closed.outcome, closed.reason, closed.remote_deletion_confirmed) == ("closed", "initialize_interrupted", True)
+
+
+async def test_a_delete_whose_caller_was_cancelled_is_never_reported_as_not_opened():
+    seen: list[str] = []
+    started = asyncio.Event()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE":
+            seen.append("DELETE")
+            started.set()
+            await asyncio.Event().wait()
+        body = json.loads(request.content)
+        seen.append(body["method"])
+        return _initialized(body) if body["method"] == "initialize" else httpx.Response(202)
+
+    session = _session(handler, timeout_s=0.5)
+    await session.open()
+    closing = asyncio.create_task(session.close("completion"))
+    await asyncio.wait_for(started.wait(), 5)
+    closing.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await closing
+    interim = session.close_result
+    assert (interim.outcome, interim.cancelled, interim.remote_session_possible) == ("close_unconfirmed", True, True)
+    # The second close waits for the same DELETE, within its bound; it sends no other.
+    again = await session.close("second_cleanup")
+    assert (again.outcome, again.remote_deletion_confirmed) == ("close_unconfirmed", False)
+    assert seen.count("DELETE") == 1
+    assert (await session.close("third")).outcome == "close_unconfirmed"
+
+
+async def test_an_initialize_whose_body_was_lost_after_its_session_id_is_deleted_once():
+    seen: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE":
+            seen.append("DELETE")
+            return httpx.Response(204)
+        body = json.loads(request.content)
+        seen.append(body["method"])
+        return httpx.Response(200, headers={"mcp-session-id": "issued-1", "content-type": "application/json"},
+                              stream=_BodyLost())
+
+    session = _session(handler)
+    with pytest.raises(mcp.McpError):
+        await session.open()
+    closed = await session.close("completion")
+    assert seen == ["initialize", "DELETE"]
+    assert closed.outcome == "closed"
+
+
+async def test_an_initialize_lost_before_any_session_id_is_unknown_not_unopened():
+    seen: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.method)
+        raise httpx.ReadError("lost after it was sent", request=request)
+
+    session = _session(handler)
+    with pytest.raises(mcp.McpError):
+        await session.open()
+    closed = await session.close("open_failed")
+    assert seen == ["POST"]
+    assert (closed.outcome, closed.remote_session_possible, closed.remote_deletion_confirmed) == (
+        "open_unknown", True, False)
+    assert (await session.close("again")).outcome == "open_unknown"
+
+
 async def test_an_unsupported_protocol_version_is_closed_and_never_used():
     fake = FakeMcp(protocol="1999-01-01")
     with pytest.raises(mcp.McpError):
@@ -517,10 +646,11 @@ async def test_a_401_is_not_executed_and_never_retried_even_for_a_read():
     (lambda request, body: httpx.Response(200, content=b"{not json", headers={"content-type": "application/json"}), "unknown"),
     (lambda request, body: httpx.Response(200, json=_rpc(body, error={"code": -32602, "message": "params"})), "not_executed"),
     (lambda request, body: httpx.Response(200, json=_rpc(body, error={"code": -32000, "message": "server"})), "unknown"),
-    (lambda request, body: _tool_ok(body, {"error": "refused"}, is_error=True), "failed"),
+    (lambda request, body: httpx.Response(200, json=_rpc(body, error={"code": -32603, "message": "internal"})), "unknown"),
+    (lambda request, body: _tool_ok(body, {"error": "refused"}, is_error=True), "tool_error"),
     (lambda request, body: _tool_ok(body, {"data": {}}, sse=True), "succeeded"),
 ], ids=["5xx", "read-timeout", "protocol-error", "connect-error", "unreadable", "rpc-invalid-params",
-        "rpc-server-error", "tool-error", "sse"])
+        "rpc-server-error", "rpc-internal-error", "tool-error", "sse"])
 async def test_a_mutating_call_is_sent_once_and_its_outcome_is_only_what_was_observed(handler, outcome):
     fake = FakeMcp()
     fake.handlers["get-transaction-credentials"] = handler
@@ -528,6 +658,22 @@ async def test_a_mutating_call_is_sent_once_and_its_outcome_is_only_what_was_obs
     await session.open()
     answer = await session.call_tool("get-transaction-credentials", {"a": 1}, mutating=True)
     assert answer.outcome() == outcome
+    assert answer.releases_duplicate_protection == (outcome == "not_executed")
+    assert len(fake.calls("get-transaction-credentials")) == 1
+    await session.close("completion")
+
+
+@pytest.mark.parametrize("status", [400, 403, 404, 408, 409, 422, 429])
+async def test_an_http_refusal_that_does_not_prove_non_execution_is_unknown(status):
+    """Codex's offline probe: every 4xx used to read as not executed, which releases the
+    protection against a repeat. Only a 401 is refused before anything runs; a 409, 422 or
+    429 may follow work the server already did, so the outcome stays unknown."""
+    fake = FakeMcp()
+    fake.handlers["get-transaction-credentials"] = lambda request, body: httpx.Response(status)
+    session = _session(fake)
+    await session.open()
+    answer = await session.call_tool("get-transaction-credentials", {"a": 1}, mutating=True)
+    assert (answer.outcome(), answer.releases_duplicate_protection) == ("unknown", False)
     assert len(fake.calls("get-transaction-credentials")) == 1
     await session.close("completion")
 
@@ -691,7 +837,7 @@ def _evidence(payer: principal.PaymentPrincipal, **changes) -> assurance.Assuran
         evidence_id="ev-1", owner=payer.owner(), hold_id="cnf-1", amount="120.00", currency="USD",
         merchant_name=MERCHANT, enrollment_ref="vts-token-ref-1", received_at=time.time(),
         expires_at=time.time() + 300, source=assurance.SOURCE_VISA_PASSKEY,
-        verification=[{"type": "passkey", "result": "as-returned-by-visa"}],
+        verification=[{"type": "passkey", "result": "as-returned-by-visa"}], intent=assurance.INTENT_CREATE,
     )
     fields.update(changes)
     return assurance.AssuranceEvidence(**fields)
@@ -702,13 +848,19 @@ def test_no_assurance_is_accepted_while_visas_ceremony_is_not_configured(tenant_
     sample = {"assuranceData": [{"verificationType": "DEVICE", "verificationEntity": "10", "methodResults": {}}]}
     payer = principal.bind(_identity(), SESSION)
     with pytest.raises(assurance.AssuranceError) as refused:
-        assurance.accept_ceremony(payer, hold={"id": "cnf-1"}, result=sample)
+        assurance.accept_ceremony(payer, hold={"id": "cnf-1"}, intent="create", result=sample)
     assert refused.value.code == "assurance_ceremony_not_configured"
     assert assurance.ceremony_configured() is False
     demo = principal.bind(_identity(verified=False), SESSION)
     with pytest.raises(assurance.AssuranceError) as refused:
-        assurance.accept_ceremony(demo, hold={"id": "cnf-1"}, result=sample)
+        assurance.accept_ceremony(demo, hold={"id": "cnf-1"}, intent="create", result=sample)
     assert refused.value.code == "payment_identity_not_verified"
+    for intent, instruction, code in [("approve", None, "assurance_wrong_intent"),
+                                      ("cancel", None, "assurance_wrong_instruction"),
+                                      ("cancel", {"instructionId": ""}, "assurance_wrong_instruction")]:
+        with pytest.raises(assurance.AssuranceError) as refused:
+            assurance.accept_ceremony(payer, hold={"id": "cnf-1"}, intent=intent, result=sample, instruction=instruction)
+        assert refused.value.code == code
 
 
 @pytest.mark.parametrize(("case", "code"), [
@@ -718,6 +870,9 @@ def test_no_assurance_is_accepted_while_visas_ceremony_is_not_configured(tenant_
     ("other_person", "assurance_wrong_owner"),
     ("other_conversation", "assurance_wrong_owner"),
     ("other_tenant", "assurance_wrong_owner"),
+    ("no_intent", "assurance_wrong_intent"),
+    ("cancel_intent", "assurance_wrong_intent"),
+    ("names_an_instruction", "assurance_wrong_intent"),
     ("other_hold", "assurance_wrong_hold"),
     ("other_amount", "assurance_wrong_amount"),
     ("other_currency", "assurance_wrong_amount"),
@@ -726,7 +881,7 @@ def test_no_assurance_is_accepted_while_visas_ceremony_is_not_configured(tenant_
     ("expired", "assurance_expired"),
     ("spent", "assurance_already_used"),
 ])
-def test_assurance_is_bound_to_consumer_hold_amount_merchant_card_and_time(tenant_env, case, code):
+def test_assurance_is_bound_to_consumer_intent_hold_amount_merchant_card_and_time(tenant_env, case, code):
     payer = principal.bind(_identity(), SESSION)
     owner = payer.owner()
     changes = {
@@ -736,6 +891,9 @@ def test_assurance_is_bound_to_consumer_hold_amount_merchant_card_and_time(tenan
         "other_person": {"owner": dict(owner, user="user-2")},
         "other_conversation": {"owner": dict(owner, session="conv-9")},
         "other_tenant": {"owner": dict(owner, tenant=OTHER_TENANT)},
+        "no_intent": {"intent": ""},
+        "cancel_intent": {"intent": assurance.INTENT_CANCEL},
+        "names_an_instruction": {"instruction_ref": "visa-instr-1"},
         "other_hold": {"hold_id": "cnf-2"},
         "other_amount": {"amount": "120.01"},
         "other_currency": {"currency": "EUR"},
@@ -758,22 +916,36 @@ def test_assurance_is_bound_to_consumer_hold_amount_merchant_card_and_time(tenan
     ).evidence_id == "ev-1"
 
 
-def test_changing_or_cancelling_needs_fresh_unspent_assurance(tenant_env):
+def _instruction_doc(payer: principal.PaymentPrincipal, *, created: float) -> dict:
+    return {"id": provider.instruction_doc_id("cnf-1"), "owner": payer.owner(), "holdId": "cnf-1",
+            "enrollmentRef": "vts-token-ref-1", "instructionId": "visa-instr-1", "createdAt": created,
+            "limits": {"amount": "120.00", "currency": "USD", "merchant": MERCHANT}}
+
+
+def test_cancelling_needs_fresh_unspent_assurance_given_for_exactly_that_instruction(tenant_env):
     payer = principal.bind(_identity(), SESSION)
     created = time.time()
+    instruction = _instruction_doc(payer, created=created)
+    fresh = dict(received_at=created + 1, intent=assurance.INTENT_CANCEL, instruction_ref="visa-instr-1")
 
-    def code(evidence) -> str:
+    def code(evidence, intent: str = assurance.INTENT_CANCEL) -> str:
         with pytest.raises(assurance.AssuranceError) as refused:
-            assurance.check_fresh_for_change(evidence, principal=payer, instruction_created_at=created)
+            assurance.check_fresh_for_change(evidence, principal=payer, instruction=instruction, intent=intent)
         return refused.value.code
 
     assert code(None) == "payment_assurance_required"
-    assert code(_evidence(payer, received_at=created - 1)) == "assurance_not_fresh"
-    assert code(_evidence(payer, received_at=created + 1, used_by="visa-instr-1")) == "assurance_not_fresh"
-    assert code(_evidence(payer, received_at=created + 1, owner=dict(payer.owner(), user="user-2"))) == "assurance_wrong_owner"
-    assert assurance.check_fresh_for_change(
-        _evidence(payer, received_at=created + 1), principal=payer, instruction_created_at=created,
-    )
+    assert code(_evidence(payer, **dict(fresh, intent=assurance.INTENT_CREATE))) == "assurance_wrong_intent"
+    assert code(_evidence(payer, **fresh), intent=assurance.INTENT_CREATE) == "assurance_wrong_intent"
+    assert code(_evidence(payer, **dict(fresh, instruction_ref=""))) == "assurance_wrong_instruction"
+    assert code(_evidence(payer, **dict(fresh, instruction_ref="visa-instr-2"))) == "assurance_wrong_instruction"
+    assert code(_evidence(payer, **dict(fresh, hold_id="cnf-2"))) == "assurance_wrong_hold"
+    assert code(_evidence(payer, **dict(fresh, enrollment_ref="vts-token-ref-2"))) == "assurance_wrong_card"
+    assert code(_evidence(payer, **dict(fresh, amount="99.00"))) == "assurance_wrong_amount"
+    assert code(_evidence(payer, **dict(fresh, merchant_name="Elsewhere"))) == "assurance_wrong_merchant"
+    assert code(_evidence(payer, **dict(fresh, received_at=created - 1))) == "assurance_not_fresh"
+    assert code(_evidence(payer, **dict(fresh, used_by="visa-instr-1"))) == "assurance_not_fresh"
+    assert code(_evidence(payer, **dict(fresh, owner=dict(payer.owner(), user="user-2")))) == "assurance_wrong_owner"
+    assert assurance.check_fresh_for_change(_evidence(payer, **fresh), principal=payer, instruction=instruction)
 
 
 # --------------------------------------------------------------------------------
@@ -855,6 +1027,45 @@ async def test_two_reopenings_cannot_both_win(payer, monkeypatch):
     assert refused.value.code == "payment_in_progress"
 
 
+async def test_an_authorization_is_never_downgraded_except_by_a_reversal(payer):
+    claim = await _claim(payer)
+    await ledger.settle(claim, state=ledger.AUTHORIZED, exposure="HELD", processorTransactionId="txn-1")
+    for later in (ledger.FAILED_SAFE, ledger.NOT_SENT, ledger.UNKNOWN, ledger.DECLINED):
+        await ledger.settle(claim, state=later, exposure="NONE")
+        record = await ledger.read(BUSINESS_REF, USER)
+        assert (record["state"], record["exposure"], record["downgradeRefused"]) == ("authorized", "HELD", later)
+    await ledger.settle(claim, state=ledger.REVERSED, exposure="NONE")
+    assert (await ledger.read(BUSINESS_REF, USER))["state"] == ledger.REVERSED
+
+
+@pytest.mark.parametrize("where", ["record", "history"])
+@pytest.mark.parametrize("authorize", [
+    {"state": "authorized", "exposure": "HELD"}, {"state": "dispatching"}, {"state": "unknown", "exposure": "POSSIBLE"},
+    {"state": "pending_review", "exposure": "HELD"},
+], ids=["authorized", "dispatching", "unknown", "held-for-review"])
+async def test_a_record_whose_authorization_may_hold_money_never_reopens_whatever_its_state_says(payer, where, authorize):
+    """A record an earlier build filed as ``failed_safe`` after its authorization was granted
+    — Codex's provider probe — must not let another authorization through."""
+    claim = await _claim(payer)
+    step = {"op": "authorize", "requestFingerprint": "f", "clientReference": BUSINESS_REF + "-a1", **authorize}
+    if where == "record":
+        claim.doc["steps"] = [step]
+    else:
+        claim.doc["history"] = [{"state": ledger.FAILED_SAFE, "steps": [step]}]
+    await ledger.settle(claim, state=ledger.FAILED_SAFE, exposure="NONE")
+    with pytest.raises(ledger.NoReplay) as refused:
+        await _claim(payer)
+    assert refused.value.code == "payment_outcome_unknown"
+
+
+async def test_single_use_evidence_is_spent_by_exactly_one_of_two_concurrent_callers(payer):
+    owner = payer.owner()
+    spent = await asyncio.gather(*[ledger.consume("assure-ev-1", user_id=USER, used_by=f"caller-{n}", owner=owner)
+                                   for n in range(2)])
+    assert sorted(spent) == [False, True]
+    assert await ledger.consume("assure-ev-1", user_id=USER, used_by="later", owner=owner) is False
+
+
 # --------------------------------------------------------------------------------
 # The provider end to end, against fakes
 # --------------------------------------------------------------------------------
@@ -865,6 +1076,10 @@ class FakeProcessor:
     def __init__(self) -> None:
         self.mode = "approve"
         self.search_hits: list[dict] = []
+        #: Transaction Details records, by transaction id.
+        self.transactions: dict[str, dict] = {}
+        #: ``reversed``, ``declined``, ``timeout`` or ``unreachable``.
+        self.reversal = "reversed"
         self.requests: list[dict] = []
         self.entered = asyncio.Event()
 
@@ -887,14 +1102,27 @@ class FakeProcessor:
                     "id": "txn-2", "status": "DECLINED", "errorInformation": {"reason": "INSUFFICIENT_FUND"},
                     "processorInformation": {"responseCode": "51"},
                 })
+            if self.mode == "review":
+                return httpx.Response(201, json={"id": "txn-1", "status": "AUTHORIZED_PENDING_REVIEW"})
             return httpx.Response(201, headers={"v-c-correlation-id": "corr-1"}, json={
                 "id": "txn-1", "status": "AUTHORIZED",
                 "orderInformation": {"amountDetails": {"authorizedAmount": "120.00", "currency": "USD"}},
                 "processorInformation": {"responseCode": "00", "approvalCode": "831000",
                                          "networkTransactionId": "016153570198200"},
             })
+        if request.url.path.endswith("/reversals"):
+            if self.reversal == "timeout":
+                raise httpx.ReadTimeout("simulated", request=request)
+            if self.reversal == "unreachable":
+                raise httpx.ConnectError("simulated", request=request)
+            if self.reversal == "declined":
+                return httpx.Response(201, json={"id": "rev-1", "status": "DECLINED"})
+            return httpx.Response(201, json={"id": "rev-1", "status": "REVERSED"})
         if request.url.path == "/tss/v2/searches":
             return httpx.Response(201, json={"_embedded": {"transactionSummaries": self.search_hits}})
+        if request.url.path.startswith("/tss/v2/transactions/"):
+            found = self.transactions.get(request.url.path.rsplit("/", 1)[-1])
+            return httpx.Response(200, json=found) if found else httpx.Response(404)
         return httpx.Response(404)
 
 
@@ -1027,7 +1255,7 @@ async def test_an_approved_purchase_is_issued_authorized_reported_and_its_sessio
     assert body["processingInformation"]["capture"] is False
     card = body["paymentInformation"]["tokenizedCard"]
     assert (card["number"], card["cryptogram"], card["type"], card["transactionType"]) == (TOKEN_NUMBER, CRYPTOGRAM, "001", "1")
-    assert body["clientReferenceInformation"]["code"] == BUSINESS_REF
+    assert body["clientReferenceInformation"]["code"] == refs["transactionReference"] == BUSINESS_REF + "-a1"
     assert body["orderInformation"]["amountDetails"] == {"totalAmount": "120.00", "currency": "USD"}
     jwt_header, jwt_claims = jose.verify_jws_rs256(
         auth["headers"]["authorization"].removeprefix("Bearer "), rail.keys["cybs_sign"].public_key())
@@ -1043,7 +1271,8 @@ async def test_an_approved_purchase_is_issued_authorized_reported_and_its_sessio
 
     # The ledger: every step written before it was sent, in order.
     record = await ledger.read(BUSINESS_REF, USER)
-    assert (record["state"], record["exposure"], record["attempt"]) == ("authorized", "HELD", 1)
+    assert (record["state"], record["exposure"], record["attempt"], record["report"]) == ("authorized", "HELD", 1, "reported")
+    assert record["processorTransactionId"] == "txn-1"
     assert [(s["op"], s["state"]) for s in record["steps"]] == [
         ("issue_credentials", "succeeded"), ("authorize", "authorized"), ("report", "succeeded")]
     assert all(s["requestFingerprint"] and s["startedAt"] <= s["endedAt"] for s in record["steps"])
@@ -1097,6 +1326,171 @@ async def test_a_lost_authorization_is_unknown_and_nothing_is_ever_sent_for_it_a
     assert [r["id"] for r in await ledger.unresolved(USER)] == [record["id"]]
 
 
+def _fail_when(monkeypatch, target, name: str, when) -> None:
+    """Make ``target.name`` raise whenever ``when`` says so for its arguments."""
+    real = getattr(target, name)
+
+    async def failing(*args, **kwargs):
+        if when(*args, **kwargs):
+            raise RuntimeError(f"injected failure in {name}")
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(target, name, failing)
+
+
+AFTER_AUTHORIZATION = [
+    "processor_close_raises", "authorize_answer_not_recorded", "money_state_not_recorded", "report_step_not_recorded",
+    "report_lost", "report_tool_error", "report_not_executed", "report_state_not_recorded", "report_raises",
+    "close_raises", "delete_lost", "audit_not_recorded", "telemetry_fails",
+]
+
+
+@pytest.mark.parametrize("failure", AFTER_AUTHORIZATION)
+async def test_a_granted_authorization_survives_whatever_fails_after_it(rail, monkeypatch, failure):
+    """Codex's provider probe (P1): a failure after the processor granted the authorization
+    — before, during or after reporting, writing the record, auditing or cleanup — filed it
+    as ``failed_safe``/``NONE`` and let the purchase be attempted again. The money is held:
+    the outcome stays ``authorized``/``HELD`` with its processor reference, the order is
+    written, and no second authorization can follow."""
+    payer = rail.bind()
+    await rail.instruct(payer)
+    report = "reported"
+    if failure == "processor_close_raises":
+        _fail_when(monkeypatch, processor.SandboxClient, "aclose", lambda *_, **__: True)
+    elif failure == "authorize_answer_not_recorded":
+        _fail_when(monkeypatch, ledger, "end_step", lambda claim, index, **_: claim.doc["steps"][index]["op"] == "authorize")
+    elif failure == "money_state_not_recorded":
+        _fail_when(monkeypatch, ledger, "settle", lambda claim, *, state, exposure, **_: state == ledger.AUTHORIZED)
+    elif failure == "report_step_not_recorded":
+        _fail_when(monkeypatch, ledger, "begin_step", lambda claim, op, **_: op == "report")
+        report = "not_reported"
+    elif failure == "report_lost":
+        rail.mcp.handlers["confirmations"] = _raise(httpx.ReadTimeout)
+        report = "report_unknown"
+    elif failure == "report_tool_error":
+        rail.mcp.handlers["confirmations"] = lambda request, body: _tool_ok(body, {"error": "x"}, is_error=True)
+        report = "report_tool_error"
+    elif failure == "report_not_executed":
+        rail.mcp.handlers["confirmations"] = lambda request, body: httpx.Response(401)
+        report = "not_reported"
+    elif failure == "report_state_not_recorded":
+        _fail_when(monkeypatch, ledger, "record_report", lambda *_, **__: True)
+    elif failure == "report_raises":
+        _fail_when(monkeypatch, provider.VisaSandboxProvider, "_report", lambda *_, **__: True)
+        report = None
+    elif failure == "close_raises":
+        _fail_when(monkeypatch, mcp.McpSession, "close", lambda *_, **__: True)
+    elif failure == "delete_lost":
+        rail.mcp.delete_error = httpx.ReadTimeout
+    elif failure == "audit_not_recorded":
+        _fail_when(monkeypatch, ledger, "save_record", lambda doc: doc.get("kind") == "mcp_session")
+    elif failure == "telemetry_fails":
+        def broken(*_, **__):
+            raise RuntimeError("telemetry is down")
+        monkeypatch.setattr(telemetry, "guardrail_event", broken)
+
+    outcome = await rail.provider.execute(_purchase())
+
+    assert (outcome.status, outcome.exposure, outcome.committed) == ("authorized", "HELD", True)
+    assert outcome.references["processorTransactionId"] == "txn-1"
+    assert outcome.references.get("report") == report
+    assert [r["path"] for r in rail.processor.requests] == ["/pts/v2/payments"]
+    with pytest.raises(ledger.NoReplay) as refused:
+        await _claim(payer)
+    assert refused.value.code in ("payment_already_authorized", "payment_outcome_unknown")
+    if failure in ("report_step_not_recorded",):
+        assert rail.mcp.calls("confirmations") == []
+
+
+async def test_a_payment_left_to_finish_behind_a_cancelled_caller_is_recorded_reported_and_closed(rail):
+    """The code review's scenario at the provider: the caller is cancelled while the outcome
+    report is in flight, after the processor authorized. Run through ``run_to_completion``,
+    as checkout and booking run it, the attempt finishes behind the caller: the authorization
+    is recorded, reported once, and its session DELETEd."""
+    payer = rail.bind()
+    await rail.instruct(payer)
+    reporting, release = asyncio.Event(), asyncio.Event()
+
+    async def held_report(request: httpx.Request, body: dict) -> httpx.Response:
+        reporting.set()
+        await release.wait()
+        return _tool_ok(body, {"data": {"status": "RECEIVED"}})
+
+    rail.mcp.handlers["confirmations"] = held_report
+    caller = asyncio.ensure_future(provider.run_to_completion(rail.provider.execute(_purchase())))
+    await asyncio.wait_for(reporting.wait(), 5)
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+    release.set()
+    for _ in range(500):
+        if [d for d in await _stored() if d.get("kind") == "mcp_session"]:
+            break
+        await asyncio.sleep(0.01)
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert (record["state"], record["exposure"], record["report"]) == ("authorized", "HELD", "reported")
+    assert record["processorTransactionId"] == "txn-1"
+    assert len(rail.mcp.calls("confirmations")) == 1 and len(rail.mcp.deletes) == 1
+    assert [r["path"] for r in rail.processor.requests] == ["/pts/v2/payments"]
+
+
+async def test_shutdown_lets_a_payment_left_behind_a_cancelled_turn_finish_first(rail):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    reporting, release = asyncio.Event(), asyncio.Event()
+
+    async def held_report(request: httpx.Request, body: dict) -> httpx.Response:
+        reporting.set()
+        await release.wait()
+        return _tool_ok(body, {"data": {"status": "RECEIVED"}})
+
+    rail.mcp.handlers["confirmations"] = held_report
+    provider.set_provider(rail.provider)
+    caller = asyncio.ensure_future(provider.run_to_completion(rail.provider.execute(_purchase())))
+    await asyncio.wait_for(reporting.wait(), 5)
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+    asyncio.get_running_loop().call_later(0.2, release.set)
+    closed = await provider.shutdown()
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert (record["state"], record["report"]) == ("authorized", "reported")
+    # The attempt closed its own session before shutdown went looking for open ones.
+    assert closed == [] and len(rail.mcp.deletes) == 1
+    assert not [t for t in provider._running if not t.done()]
+
+
+@pytest.mark.parametrize(("state", "steps", "expected"), [
+    (ledger.DISPATCHING, [("issue_credentials", "succeeded", ""), ("authorize", "authorized", "HELD")],
+     (ledger.AUTHORIZED, "HELD")),
+    (ledger.DISPATCHING, [("issue_credentials", "succeeded", ""), ("authorize", "authorized", "HELD"),
+                          ("report", "not_executed", "")], (ledger.AUTHORIZED, "HELD")),
+    (ledger.DISPATCHING, [("issue_credentials", "succeeded", ""), ("authorize", "authorized", "HELD"),
+                          ("report", "unknown", "")], (ledger.AUTHORIZED, "HELD")),
+    (ledger.AUTHORIZED, [("issue_credentials", "succeeded", ""), ("authorize", "authorized", "HELD"),
+                         ("report", "dispatching", "")], (ledger.AUTHORIZED, "HELD")),
+    (ledger.DISPATCHING, [("issue_credentials", "succeeded", ""), ("authorize", "pending_review", "HELD")],
+     (ledger.UNKNOWN, "HELD")),
+    (ledger.DISPATCHING, [("issue_credentials", "succeeded", ""), ("authorize", "dispatching", "")],
+     (ledger.UNKNOWN, "POSSIBLE")),
+    (ledger.DISPATCHING, [("issue_credentials", "succeeded", ""), ("authorize", "rejected", "NOT_AUTHORIZED")],
+     (ledger.DECLINED, "NOT_AUTHORIZED")),
+    (ledger.DISPATCHING, [("issue_credentials", "succeeded", ""), ("authorize", "not_sent", "NONE")],
+     (ledger.FAILED_SAFE, "NONE")),
+    (ledger.DISPATCHING, [("issue_credentials", "tool_error", "")], (ledger.UNKNOWN, "NONE")),
+    (ledger.DISPATCHING, [("issue_credentials", "dispatching", "")], (ledger.UNKNOWN, "NONE")),
+    (ledger.DISPATCHING, [("issue_credentials", "not_executed", "")], (ledger.NOT_SENT, "NONE")),
+    (ledger.DISPATCHING, [], (ledger.NOT_SENT, "NONE")),
+    (ledger.DISPATCHING, [("issue_credentials", "succeeded", "")], (ledger.FAILED_SAFE, "NONE")),
+], ids=["authorized-before-report", "authorized-report-not-executed", "authorized-report-unknown",
+        "authorized-settled", "held-for-review", "authorization-unanswered", "authorization-refused",
+        "authorization-not-sent", "credential-tool-error", "credential-unanswered", "credential-not-executed",
+        "nothing-sent", "credential-issued-unused"])
+def test_an_interrupted_attempt_is_read_from_what_its_steps_prove(state, steps, expected):
+    doc = {"state": state, "steps": [{"op": op, "state": s, **({"exposure": e} if e else {})} for op, s, e in steps]}
+    assert provider.VisaSandboxProvider._state_after_error(ledger.Claim(doc)) == expected
+
+
 async def test_a_credential_request_with_no_answer_is_unknown_and_never_used_or_repeated(rail):
     payer = rail.bind()
     await rail.instruct(payer)
@@ -1121,13 +1515,38 @@ async def test_a_credential_request_refused_at_authentication_was_not_executed(r
     assert (await ledger.read(BUSINESS_REF, USER))["state"] == "not_sent"
 
 
-async def test_a_credential_visa_refused_is_failed_safe(rail):
+@pytest.mark.parametrize(("answer", "code"), [
+    (lambda request, body: _tool_ok(body, {"error": "not entitled"}, is_error=True), "credential_tool_error"),
+    (lambda request, body: httpx.Response(400), "credential_outcome_unknown"),
+    (lambda request, body: httpx.Response(403), "credential_outcome_unknown"),
+    (lambda request, body: httpx.Response(404), "credential_outcome_unknown"),
+    (lambda request, body: httpx.Response(408), "credential_outcome_unknown"),
+    (lambda request, body: httpx.Response(409), "credential_outcome_unknown"),
+    (lambda request, body: httpx.Response(422), "credential_outcome_unknown"),
+    (lambda request, body: httpx.Response(429), "credential_outcome_unknown"),
+], ids=["tool-error", "400", "403", "404", "408", "409", "422", "429"])
+async def test_a_credential_answer_that_does_not_prove_non_execution_is_never_replayed_or_reopened(rail, answer, code):
+    """Codex's provider probe: a tool error read as ``failed`` and a generic 4xx as not
+    executed, and both let the purchase be attempted again. Either may follow a credential
+    that was issued, so both are unknown: nothing is authorized, and nothing is sent again."""
     payer = rail.bind()
     await rail.instruct(payer)
-    rail.issue = lambda request, body: _tool_ok(body, {"error": "not entitled"}, is_error=True)
+    rail.issue = answer
     outcome = await rail.provider.execute(_purchase())
-    assert (outcome.status, outcome.code) == ("failed_safe", "credential_refused")
+    assert (outcome.status, outcome.exposure, outcome.code, outcome.committed) == ("unknown", "NONE", code, False)
     assert rail.processor.requests == []
+    assert len(rail.mcp.calls("get-transaction-credentials")) == 1
+    assert (await store.read("payments", provider.instruction_doc_id("cnf-1"), USER))["state"] == "in_doubt"
+    assert (await ledger.read(BUSINESS_REF, USER))["state"] == ledger.UNKNOWN
+    before = rail.sent()
+
+    # Zero reopen: a fresh approval and instruction for the same purchase sends nothing.
+    await rail.instruct(payer, hold="cnf-2")
+    again = await rail.provider.execute(_purchase(hold="cnf-2"))
+    assert (again.status, again.code) == ("not_sent", "payment_outcome_unknown")
+    with pytest.raises(ledger.NoReplay):
+        await _claim(payer)
+    assert rail.sent() == before
 
 
 async def test_an_issued_credential_in_an_unreviewed_format_is_never_used(keys, rail):
@@ -1177,6 +1596,61 @@ async def test_a_session_left_open_is_deleted_at_shutdown(rail):
     closed = await provider.shutdown()
     assert [(c.outcome, c.reason) for c in closed] == [("closed", "shutdown")]
     assert len(rail.mcp.deletes) == 1 and session.state == "closed"
+    closes = [d for d in await _stored() if d.get("kind") == "mcp_session"]
+    assert [(c["userId"], c["closeOutcome"]) for c in closes] == [(USER, "closed")]
+
+
+async def test_a_close_whose_caller_was_cancelled_is_awaited_at_shutdown_and_never_resent(rail):
+    payer = rail.bind()
+    session = await rail.provider._open_session(payer, purpose=ptoken.VIC)
+    release = asyncio.Event()
+    started = asyncio.Event()
+
+    async def held_back(request: httpx.Request) -> httpx.Response:
+        started.set()
+        await release.wait()
+        return httpx.Response(200)
+
+    rail.mcp.delete_hook = held_back
+    closing = asyncio.create_task(rail.provider._close(session, payer, "completion"))
+    await asyncio.wait_for(started.wait(), 5)
+    closing.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await closing
+    interim = [d for d in await _stored() if d.get("kind") == "mcp_session"]
+    assert [(c["closeOutcome"], c["closeCancelled"], c["remoteSessionPossible"]) for c in interim] == [
+        ("close_unconfirmed", True, True)]
+    assert "payment_session_closed" not in _telemetry_text()
+
+    provider.set_provider(rail.provider)
+    release.set()
+    closed = await provider.shutdown()
+    assert [(c.outcome, c.reason) for c in closed] == [("closed", "completion")]
+    assert len(rail.mcp.deletes) == 1
+    final = [d for d in await _stored() if d.get("kind") == "mcp_session"]
+    assert [(c["userId"], c["closeOutcome"], c["remoteDeletionConfirmed"]) for c in final] == [(USER, "closed", True)]
+
+
+@pytest.mark.parametrize(("delete", "event"), [
+    (200, "payment_session_closed"), (404, "payment_session_close_unconfirmed"),
+    (405, "payment_session_close_unconfirmed"), (500, "payment_session_close_unconfirmed"),
+    (httpx.ReadTimeout, "payment_session_close_unconfirmed"),
+])
+async def test_the_session_is_said_to_be_closed_only_when_visa_acknowledged_the_delete(rail, delete, event):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    if isinstance(delete, int):
+        rail.mcp.delete_status = delete
+    else:
+        rail.mcp.delete_error = delete
+    outcome = await rail.provider.execute(_purchase())
+    assert outcome.status == "authorized"
+    written = _telemetry_text()
+    assert event in written
+    if event != "payment_session_closed":
+        assert "payment_session_closed" not in written
+    (close,) = [d for d in await _stored() if d.get("kind") == "mcp_session"]
+    assert close["remoteDeletionConfirmed"] is (event == "payment_session_closed")
 
 
 async def test_a_session_whose_token_ran_out_is_closed_as_expired(rail):
@@ -1262,25 +1736,347 @@ async def test_preflight_refuses_by_name_before_anything_is_sent(keys, rail, cas
         assert refused.value.extra["missing"] == ["consumer-key"]
 
 
-async def test_an_unknown_authorization_settles_only_on_one_positive_processor_record(rail):
+ATTEMPT_REF = BUSINESS_REF + "-a1"
+
+
+def _our_authorization(**changes) -> dict:
+    """A Transaction Search/Details record that is exactly this attempt's authorization."""
+    record = {
+        "id": "txn-a", "merchantId": "testmerchant", "status": "TRANSMITTED",
+        "clientReferenceInformation": {"code": ATTEMPT_REF},
+        "applicationInformation": {"reasonCode": "100", "applications": [
+            {"name": "ics_auth", "rCode": "1", "reasonCode": "100", "rFlag": "SOK"}]},
+        "orderInformation": {"amountDetails": {"totalAmount": "120.00", "currency": "USD", "authorizedAmount": "120.00"}},
+    }
+    record.update(changes)
+    return record
+
+
+#: Codex's offline fixture: a reason-code-100 record that is somebody else's EUR refund.
+UNRELATED_EUR_REFUND = {
+    "id": "txn-r", "merchantId": "testmerchant", "clientReferenceInformation": {"code": "different-reference"},
+    "applicationInformation": {"reasonCode": "100", "applications": [{"name": "ics_credit", "rCode": "1"}]},
+    "orderInformation": {"amountDetails": {"totalAmount": "1.00", "currency": "EUR"}},
+}
+
+
+@pytest.mark.parametrize(("hits", "reason"), [
+    ([], "no_exact_match"),
+    ([UNRELATED_EUR_REFUND], "no_exact_match"),
+    ([{"id": "txn-a", "applicationInformation": {"reasonCode": "100"}}], "no_exact_match"),
+    ([_our_authorization(merchantId="someone-else")], "no_exact_match"),
+    ([_our_authorization(clientReferenceInformation={"code": BUSINESS_REF})], "no_exact_match"),
+    ([_our_authorization(orderInformation={"amountDetails": {"totalAmount": "120.01", "currency": "USD"}})], "no_exact_match"),
+    ([_our_authorization(orderInformation={"amountDetails": {"totalAmount": "120.00", "currency": "EUR"}})], "no_exact_match"),
+    ([_our_authorization(orderInformation={"amountDetails": {"totalAmount": "120.00", "currency": "USD",
+                                                              "authorizedAmount": "60.00"}})], "no_exact_match"),
+    ([_our_authorization(applicationInformation={"applications": [
+        {"name": "ics_auth", "rCode": "1"}, {"name": "ics_auth_reversal", "rCode": "1"}]})], "no_exact_match"),
+    ([_our_authorization(applicationInformation={"applications": [{"name": "ics_auth", "rCode": "0", "reasonCode": "481"}]})],
+     "no_exact_match"),
+    ([_our_authorization(status="VOIDED")], "no_exact_match"),
+    ([_our_authorization(), _our_authorization(id="txn-b")], "multiple_matches"),
+], ids=["none", "unrelated-eur-refund", "reason-code-only", "other-merchant", "business-ref-not-attempt-ref",
+        "other-amount", "other-currency", "partial", "reversed", "declined", "voided", "two-matches"])
+async def test_a_lost_authorization_stays_unresolved_unless_exactly_one_record_matches_it(rail, hits, reason):
     payer = rail.bind()
     await rail.instruct(payer)
     rail.processor.mode = "timeout"
     await rail.provider.execute(_purchase())
     before = len(rail.processor.requests)
-
-    rail.processor.search_hits = []
-    assert (await rail.provider.reconcile(BUSINESS_REF))["reason"] == "no_single_match"
-    rail.processor.search_hits = [{"id": "txn-a", "applicationInformation": {"reasonCode": "100"}}] * 2
-    assert (await rail.provider.reconcile(BUSINESS_REF))["reason"] == "no_single_match"
-    assert (await ledger.read(BUSINESS_REF, USER))["state"] == "unknown"
-
-    rail.processor.search_hits = [{"id": "txn-a", "applicationInformation": {"reasonCode": "100"}}]
-    assert await rail.provider.reconcile(BUSINESS_REF) == {"reconciled": True, "state": "authorized"}
+    rail.processor.search_hits = hits
+    looked = await rail.provider.reconcile(BUSINESS_REF)
+    assert (looked["reconciled"], looked["reason"]) == (False, reason)
     record = await ledger.read(BUSINESS_REF, USER)
-    assert record["state"] == "authorized" and record["reconciliation"][-1]["transactionId"] == "txn-a"
-    # Reconciliation only ever searched; it never authorized anything.
+    assert (record["state"], record["exposure"]) == ("unknown", "POSSIBLE")
+    assert record["reconciliation"][-1]["reference"] == ATTEMPT_REF
+    # Read-only: it searched, by this attempt's exact reference, and sent nothing else.
+    searched = rail.processor.requests[before:]
+    assert {(r["method"], r["path"]) for r in searched} == {("POST", "/tss/v2/searches")}
+    assert all(r["body"]["query"] == f"clientReferenceInformation.code:{ATTEMPT_REF}" for r in searched)
+    with pytest.raises(ledger.NoReplay):
+        await _claim(payer)
+
+
+async def test_a_lost_authorization_settles_on_exactly_one_record_that_matches_in_every_respect(rail):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.processor.mode = "timeout"
+    await rail.provider.execute(_purchase())
+    rail.processor.search_hits = [UNRELATED_EUR_REFUND, _our_authorization()]
+    settled = await rail.provider.reconcile(BUSINESS_REF)
+    assert settled == {"reconciled": True, "state": "authorized", "transactionId": "txn-a", "source": "search"}
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert (record["state"], record["exposure"], record["processorTransactionId"]) == ("authorized", "HELD", "txn-a")
+    # Known now, and so owed to Visa: it was never reported while it was unknown.
+    assert record["report"] == "pending"
+    assert [r["id"] for r in await ledger.unreported(USER)] == [record["id"]]
+    note = record["reconciliation"][-1]
+    assert (note["settled"], note["candidates"], note["matches"]) == (True, 2, 1)
+    assert note["rejected"][0]["transactionId"] == "txn-r" and "reference" in note["rejected"][0]["mismatches"]
+    assert (await rail.provider.reconcile(BUSINESS_REF))["reason"] == "not_unknown"
+
+
+async def test_a_known_transaction_is_retrieved_rather_than_searched_for(rail):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.processor.mode = "review"
+    held = await rail.provider.execute(_purchase())
+    assert (held.status, held.exposure, held.references["processorTransactionId"]) == ("unknown", "HELD", "txn-1")
+    before = len(rail.processor.requests)
+
+    # The retrieved record is still under review, not an authorization that succeeded.
+    rail.processor.transactions["txn-1"] = _our_authorization(id="txn-1", applicationInformation={
+        "applications": [{"name": "ics_auth", "rCode": "-1", "reasonCode": "480"}]})
+    looked = await rail.provider.reconcile(BUSINESS_REF)
+    assert (looked["reconciled"], looked["reason"]) == (False, "no_exact_match")
+    assert looked["rejected"][0]["mismatches"] == ["authorization_not_successful"]
+
+    rail.processor.transactions["txn-1"] = _our_authorization(id="txn-1")
+    assert (await rail.provider.reconcile(BUSINESS_REF))["source"] == "retrieve"
+    assert (await ledger.read(BUSINESS_REF, USER))["state"] == "authorized"
+    assert {(r["method"], r["path"]) for r in rail.processor.requests[before:]} == {("GET", "/tss/v2/transactions/txn-1")}
+
+
+async def test_a_stored_transaction_id_that_is_not_one_is_searched_for_and_never_put_in_a_path(rail):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.processor.mode = "timeout"
+    await rail.provider.execute(_purchase())
+    record = await ledger.read(BUSINESS_REF, USER)
+    record["steps"][-1]["processorTransactionId"] = "../tss/v2/searches"
+    await store.upsert("payments", {k: v for k, v in record.items() if not k.startswith("_")})
+    before = len(rail.processor.requests)
+    rail.processor.search_hits = [_our_authorization()]
+    assert (await rail.provider.reconcile(BUSINESS_REF))["source"] == "search"
     assert {(r["method"], r["path"]) for r in rail.processor.requests[before:]} == {("POST", "/tss/v2/searches")}
+
+
+async def test_an_unknown_credential_with_no_authorization_is_never_settled_from_processor_records(rail):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.issue = _raise(httpx.ReadTimeout)
+    await rail.provider.execute(_purchase())
+    rail.processor.search_hits = [_our_authorization()]
+    assert (await rail.provider.reconcile(BUSINESS_REF))["reason"] == "no_authorization_attempted"
+    assert rail.processor.requests == []
+
+
+# --------------------------------------------------------------------------------
+# Lifecycle: an owned reversal, settled only on the processor's word
+# --------------------------------------------------------------------------------
+
+async def test_an_authorization_is_reversed_once_and_only_on_the_processors_word(rail):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    assert (await rail.provider.execute(_purchase())).status == "authorized"
+    before = len(rail.processor.requests)
+    released = await rail.provider.reverse(BUSINESS_REF)
+    assert released == {"reversed": True, "state": "reversed", "report": "not_implemented"}
+    (sent,) = rail.processor.requests[before:]
+    assert (sent["method"], sent["path"]) == ("POST", "/pts/v2/payments/txn-1/reversals")
+    assert sent["body"]["clientReferenceInformation"]["code"] == ATTEMPT_REF
+    assert sent["body"]["reversalInformation"]["amountDetails"]["totalAmount"] == "120.00"
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert (record["state"], record["exposure"], record["reversalReport"]) == ("reversed", "NONE", "not_implemented")
+    assert (await rail.provider.reverse(BUSINESS_REF))["reason"] == "not_authorized"
+    # Only now may the purchase be attempted again.
+    assert (await _claim(payer)).attempt == 2
+
+
+@pytest.mark.parametrize(("answer", "reason", "then"), [
+    ("timeout", "reversal_unresolved", "reversal_outcome_unknown"),
+    ("declined", "reversal_unresolved", "reversal_outcome_unknown"),
+    ("unreachable", "reversal_not_sent", "reversed"),
+])
+async def test_a_reversal_without_the_processors_word_leaves_the_money_held(rail, answer, reason, then):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    await rail.provider.execute(_purchase())
+    rail.processor.reversal = answer
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": reason}
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert (record["state"], record["exposure"]) == ("authorized", "HELD")
+    with pytest.raises(ledger.NoReplay):
+        await _claim(payer)
+    sent = len(rail.processor.requests)
+    rail.processor.reversal = "reversed"
+    again = await rail.provider.reverse(BUSINESS_REF)
+    if then == "reversed":
+        # Proved never sent, so one more try is allowed, and the processor's answer settles it.
+        assert again["reversed"] is True and len(rail.processor.requests) == sent + 1
+    else:
+        assert again == {"reversed": False, "reason": then} and len(rail.processor.requests) == sent
+
+
+# --------------------------------------------------------------------------------
+# Instructions: created and cancelled once, from evidence spent before anything is sent
+# --------------------------------------------------------------------------------
+
+CANCEL_TOOL = {"name": "cancel-purchase-instruction",
+               "inputSchema": {"type": "object", "properties": {"instructionId": {"type": "string"}}}}
+ALL_PINS = {t["name"]: contract.fingerprint(t["inputSchema"]) for t in TOOLS + [CANCEL_TOOL]
+            if t["name"] in provider.PURCHASE_TOOLS + provider.INSTRUCTION_TOOLS + provider.CANCEL_TOOLS}
+
+
+def _instruction_rail(keys) -> Rail:
+    subject = Rail(keys, contract_pins=lambda: ALL_PINS)
+    subject.mcp.tools.append(CANCEL_TOOL)
+    subject.mcp.handlers["initiate-purchase-instruction"] = lambda request, body: _tool_ok(
+        body, {"data": {"instructionId": "visa-instr-9"}})
+    subject.mcp.handlers["cancel-purchase-instruction"] = lambda request, body: _tool_ok(
+        body, {"data": {"status": "CANCELLED"}})
+    return subject
+
+
+async def _enrol(subject: Rail, payer: principal.PaymentPrincipal) -> None:
+    consumer = await subject.provider._consumer(payer)
+    await store.upsert("payments", {"id": provider.enrollment_doc_id(consumer), "userId": payer.user_id,
+                                    "kind": "enrollment", "owner": payer.owner(), "enrollmentRef": "vts-token-ref-1"})
+
+
+def _hold(hold: str = "cnf-1") -> dict:
+    return {"id": hold, "userId": USER, "sessionId": SESSION, "totalUsd": 120.0, "expiresAt": time.time() + 600}
+
+
+async def test_an_instruction_is_created_once_from_evidence_spent_before_it_is_sent(keys, rail):
+    subject = _instruction_rail(keys)
+    payer = subject.bind()
+    await _enrol(subject, payer)
+    evidence = _evidence(payer)
+    results = await asyncio.gather(*[subject.provider.create_instruction(hold=_hold(), evidence=evidence)
+                                     for _ in range(2)], return_exceptions=True)
+    created = [r for r in results if isinstance(r, dict)]
+    refused = [r for r in results if isinstance(r, assurance.AssuranceError)]
+    assert len(created) == 1 and (created[0]["state"], created[0]["instructionId"]) == ("active", "visa-instr-9")
+    assert [r.code for r in refused] == ["assurance_already_used"]
+    (sent,) = subject.mcp.calls("initiate-purchase-instruction")
+    asked = sent["params"]["arguments"]
+    assert asked["assuranceData"] == evidence.verification and asked["tokenId"] == "vts-token-ref-1"
+    assert asked["mandates"][0]["declineThreshold"] == {"amount": "120.00", "currencyCode": "USD"}
+    spent = [d for d in await _stored() if d.get("kind") == "spent"]
+    assert [(d["record"], d["usedBy"]) for d in spent] == [("assure-ev-1", provider.instruction_doc_id("cnf-1"))]
+
+
+@pytest.mark.parametrize(("answer", "state"), [
+    (lambda request, body: _tool_ok(body, {"error": "x"}, is_error=True), "unknown"),
+    (lambda request, body: httpx.Response(409), "unknown"),
+    (lambda request, body: httpx.Response(422), "unknown"),
+    (_raise(httpx.ReadTimeout), "unknown"),
+    (lambda request, body: _tool_ok(body, {"data": {}}), "unknown"),
+    (lambda request, body: httpx.Response(401), "not_sent"),
+], ids=["tool-error", "409", "422", "lost", "no-instruction-id", "401"])
+async def test_an_instruction_is_active_only_on_proof_and_its_hold_never_gets_a_second(keys, rail,
+                                                                                       answer, state):
+    subject = _instruction_rail(keys)
+    payer = subject.bind()
+    await _enrol(subject, payer)
+    subject.mcp.handlers["initiate-purchase-instruction"] = answer
+    doc = await subject.provider.create_instruction(hold=_hold(), evidence=_evidence(payer))
+    assert doc["state"] == state
+    with pytest.raises(ledger.NoReplay) as refused:
+        await subject.provider.create_instruction(hold=_hold(), evidence=_evidence(payer, evidence_id="ev-2"))
+    assert refused.value.code == "instruction_exists"
+    assert len(subject.mcp.calls("initiate-purchase-instruction")) == 1
+    assert await subject.provider._instruction(payer, _purchase()) is None
+
+
+def _cancel_evidence(payer: principal.PaymentPrincipal, evidence_id: str = "ev-c1") -> assurance.AssuranceEvidence:
+    return _evidence(payer, evidence_id=evidence_id, intent=assurance.INTENT_CANCEL, instruction_ref="visa-instr-1",
+                     received_at=time.time() + 1, expires_at=time.time() + 300)
+
+
+async def test_two_cancellations_of_one_instruction_cannot_both_be_sent(keys, rail):
+    subject = _instruction_rail(keys)
+    payer = subject.bind()
+    await subject.instruct(payer)
+    results = await asyncio.gather(
+        subject.provider.cancel_instruction(hold_id="cnf-1", evidence=_cancel_evidence(payer, "ev-c1")),
+        subject.provider.cancel_instruction(hold_id="cnf-1", evidence=_cancel_evidence(payer, "ev-c2")),
+        return_exceptions=True)
+    done = [r for r in results if isinstance(r, dict)]
+    refused = [r for r in results if isinstance(r, ledger.NoReplay)]
+    assert len(done) == 1 and done[0]["state"] == "cancelled"
+    assert len(refused) == 1 and refused[0].code in ("instruction_changed", "instruction_not_active")
+    assert len(subject.mcp.calls("cancel-purchase-instruction")) == 1
+
+
+@pytest.mark.parametrize(("answer", "state"), [
+    (lambda request, body: _tool_ok(body, {"data": {"status": "CANCELLED"}}), "cancelled"),
+    (lambda request, body: _tool_ok(body, {"error": "x"}, is_error=True), "cancel_unknown"),
+    (lambda request, body: httpx.Response(422), "cancel_unknown"),
+    (_raise(httpx.ReadTimeout), "cancel_unknown"),
+    (lambda request, body: httpx.Response(401), "active"),
+], ids=["cancelled", "tool-error", "422", "lost", "401"])
+async def test_a_cancellation_is_settled_only_by_what_its_answer_proves(keys, rail, answer, state):
+    subject = _instruction_rail(keys)
+    payer = subject.bind()
+    await subject.instruct(payer)
+    subject.mcp.handlers["cancel-purchase-instruction"] = answer
+    evidence = _cancel_evidence(payer)
+    doc = await subject.provider.cancel_instruction(hold_id="cnf-1", evidence=evidence)
+    assert doc["state"] == state
+    assert (await subject.provider._instruction(payer, _purchase()) is not None) == (state == "active")
+    # The evidence is spent whatever the answer; the same evidence cannot be offered again.
+    if state == "active":
+        with pytest.raises(assurance.AssuranceError) as refused:
+            await subject.provider.cancel_instruction(hold_id="cnf-1", evidence=evidence)
+        assert refused.value.code == "assurance_already_used"
+    assert len(subject.mcp.calls("cancel-purchase-instruction")) == 1
+
+
+async def test_the_assurance_intake_refuses_by_name_and_stores_nothing(rail):
+    provider.set_provider(rail.provider)
+    payer = rail.bind()
+    await store.upsert("confirmations", _hold())
+    await store.upsert("confirmations", dict(_hold("cnf-2"), sessionId="conv-9"))
+    await store.upsert("confirmations", dict(_hold("cnf-3"), expiresAt=time.time() - 1))
+    sample = {"assuranceData": [{"verificationType": "DEVICE", "verificationEntity": "10"}]}
+
+    async def intake(hold_id: str = "cnf-1", intent: str = "create", result: dict = sample) -> str:
+        answer = await provider.intake_assurance(hold_id=hold_id, intent=intent, result=result)
+        assert answer["accepted"] is False
+        return answer["code"]
+
+    # A live hold of this caller's, in this conversation: refused only because Visa's
+    # ceremony cannot be verified by this deployment.
+    assert await intake() == "assurance_ceremony_not_configured"
+    assert await intake(hold_id="cnf-9") == "hold_not_found"
+    assert await intake(hold_id="cnf-2") == "hold_not_found"
+    assert await intake(hold_id="cnf-3") == "hold_expired"
+    assert await intake(intent="approve") == "assurance_wrong_intent"
+    assert await intake(intent="cancel") == "assurance_wrong_instruction"
+    assert await intake(result={"blob": "x" * 20_000}) == "assurance_result_too_large"
+    rail.bind(verified=False)
+    assert await intake() == "payment_identity_not_verified"
+    provider.set_provider(provider.SimulatedProvider())
+    assert await intake() == "payment_rail_not_visa"
+    assert [d for d in await _stored() if d.get("kind") in ("assurance", "spent", "instruction")] == []
+    assert rail.sent() == (0, 0)
+
+
+async def test_the_intake_hands_verified_evidence_to_the_instruction_it_was_given_for(keys, rail,
+                                                                                    monkeypatch):
+    """Stands in for the verifier that does not exist yet, to show what the boundary does
+    with evidence once one does: it is bound to the server's hold and spent on one request."""
+    subject = _instruction_rail(keys)
+    provider.set_provider(subject.provider)
+    payer = subject.bind()
+    await _enrol(subject, payer)
+    await store.upsert("confirmations", _hold())
+    seen: dict = {}
+
+    def verified(principal_, *, hold, intent, result, instruction=None, now=None):
+        seen.update(hold=hold["id"], amount=hold["totalUsd"], intent=intent)
+        return _evidence(payer)
+
+    monkeypatch.setattr(assurance, "accept_ceremony", verified)
+    answer = await provider.intake_assurance(hold_id="cnf-1", intent="create", result={"from": "visa"})
+    assert answer == {"accepted": True, "intent": "create", "instruction": {"state": "active"}}
+    assert seen == {"hold": "cnf-1", "amount": 120.0, "intent": "create"}
+    again = await provider.intake_assurance(hold_id="cnf-1", intent="create", result={"from": "visa"})
+    assert (again["accepted"], again["code"]) == (False, "assurance_already_used")
+    assert len(subject.mcp.calls("initiate-purchase-instruction")) == 1
 
 
 # --------------------------------------------------------------------------------
@@ -1383,6 +2179,14 @@ async def test_the_default_rail_is_simulated_moves_no_money_and_writes_no_ledger
         summary["visa_sandbox"]["blocked_by"])
 
 
+def test_unfinished_engineering_is_listed_as_engineering_not_as_something_visa_owes():
+    owners = {p["name"]: (p["owner"], p["state"]) for p in readiness.summary()["visa_sandbox"]["prerequisites"]}
+    for name in ("credential_reader", "ceremony_intake", "reversal_reporting"):
+        assert owners[name] == ("engineering", "missing"), name
+    assert owners["consumer_authentication"] == ("visa", "missing")
+    assert owners["tool_schemas_pinned"][0] == "engineering"
+
+
 async def test_an_unrecognised_provider_refuses_every_purchase(monkeypatch):
     monkeypatch.setenv("AC_PAYMENT_PROVIDER", "visa_production")
     provider.reset_provider()
@@ -1427,13 +2231,19 @@ def test_what_the_deployment_saw_replaces_what_its_configuration_claims(monkeypa
             "vault_url": vault_url, "observed_at": "2026-10-23T06:00:00+00:00",
             "vault": {"reachable": True, "visa_bundle_missing_for_vic": ["mle-key-id"],
                       "processor_secrets_present": ["a", "b", "c"]},
-            "signer": {"present": True}, "visa_jwks": {"valid": True},
+            "signer": {"present": True}, "visa_jwks": {"valid": True}, "processor": {"loads": True},
         }
         seen = readiness.summary()
         states = _states(seen)
         assert (states["key_vault"], states["signer_key"], states["processor_credentials"]) == ("ok", "ok", "ok")
         assert (states["visa_project_credentials"], states["visa_encryption_key"]) == ("missing", "ok")
         assert seen["visa_sandbox"]["observed_at"] == "2026-10-23T06:00:00+00:00"
+
+        # Present by name is not enough: the credentials have to load here.
+        readiness._observed["processor"] = {"loads": False, "error": "the signing certificate does not match its key"}
+        assert _states(readiness.summary())["processor_credentials"] == "invalid"
+        del readiness._observed["processor"]
+        assert _states(readiness.summary())["processor_credentials"] == "missing"
 
         readiness._observed["vault"] = {"reachable": False}
         assert _states(readiness.summary())["key_vault"] == "unreachable"
@@ -1470,6 +2280,8 @@ async def test_an_observation_keeps_names_and_outcomes_and_survives_a_failing_pr
     ("AC_VISA_ORG_ID", "Contoso Ltd"),
     ("AC_VISA_SIGNER_KEY_NAME", "has spaces"),
     ("AC_VISA_TOKEN_LIFETIME_S", "7200"),
+    ("AC_VISA_TOKEN_LIFETIME_S", "60"),
+    ("AC_VISA_TOKEN_LIFETIME_S", "119"),
     ("AC_PAYMENT_CALL_TIMEOUT_S", "0"),
     ("AC_VISA_JWKS_CERT_SHA256", "not-a-digest"),
     ("AC_PAYMENT_MERCHANT_COUNTRY", "USA"),
