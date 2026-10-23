@@ -142,6 +142,19 @@ def test_through_the_api_a_demo_session_cannot_reach_a_real_payment(client, monk
     assert len(asyncio.run(store.query("confirmations", USER, limit=10))) == 1, "the approval was spent"
 
 
+def test_through_the_api_the_turns_receipt_carries_the_payment_record(client):
+    """The receipt is drawn from the turn's own order, before any reload: it must say how it was paid."""
+    provider.set_provider(FakeRail(status="authorized"))
+    _chat(client, NEED)
+    _chat(client, ADD)
+    assert _chat(client, "check out")["pending_confirmation"]
+    body = _chat(client, "yes, place the order")
+    assert body["order"]["confirmed"] is True
+    assert body["order"]["payment"] == {"provider": "fake_real_rail", "simulated": False, "status": "authorized"}
+    restored = client.get(f"/api/session/{SESSION}", headers={CLIENT_USER_HEADER: USER}).json()
+    assert restored["order"]["payment"] == body["order"]["payment"]
+
+
 def test_the_rail_is_asked_about_exactly_the_purchase_the_shopper_approved(client):
     cart_id, confirmation_id, total = _quote(client)
     rail = FakeRail()
