@@ -58,13 +58,23 @@ export default function App() {
   /** Bumped to run the boot sequence again — what *Try again* is wired to. */
   const [attempt, setAttempt] = useState(0)
   /**
-   * An approval this tab sent and never learned the outcome of, read before anything
-   * renders. While there is one, the tab stays on its conversation and opens locked.
+   * What this tab's storage held about an unresolved approval, read before anything
+   * renders. An approval of this shopper's pins the tab to its conversation and opens it
+   * locked; a record that cannot be read also opens it locked, on the tab's own session.
    */
-  const [pendingAtLoad] = useState(() => recovery.readPending(sessionStorage, api.userId()))
+  const [loadedAtLoad] = useState(() => recovery.loadPending(sessionStorage, api.userId()))
+  const pendingAtLoad = loadedAtLoad.kind === 'mine' ? loadedAtLoad.pending : null
   const [session, setSession] = useState(
     () => (pendingAtLoad ? api.adoptSession(pendingAtLoad.session) : api.sessionId()),
   )
+  /**
+   * The unresolved approval as this page knows it. Storage is its copy for the next load;
+   * this is the one the page acts on, so a storage write that fails after the approval has
+   * gone out cannot lift the lock while the page is open.
+   */
+  const pending = useRef<recovery.PendingApproval | null>(pendingAtLoad)
+  /** The tab holds a record it cannot read. Only a later readable record clears this. */
+  const recordUnreadable = useRef(loadedAtLoad.kind === 'unreadable')
   /**
    * The session whose saved state has been read back, or that is new and has none. Until it
    * matches `session` nothing is offered and nothing can be sent, so a prompt cannot race
@@ -110,22 +120,40 @@ export default function App() {
    * reload opens on the same unresolved state rather than on nothing.
    */
   const [outcome, setOutcomeState] = useState<OutcomeState | null>(
-    () => (pendingAtLoad ? recovery.restoredState(pendingAtLoad) : null),
+    () => (pendingAtLoad ? recovery.restoredState(pendingAtLoad) : loadedAtLoad.kind === 'unreadable' ? 'record_unreadable' : null),
   )
-  const [outcomeDetail, setOutcomeDetail] = useState(() => (pendingAtLoad ? recovery.restoredDetail(pendingAtLoad) : ''))
+  const [outcomeDetail, setOutcomeDetail] = useState(() => (
+    pendingAtLoad ? recovery.restoredDetail(pendingAtLoad) : loadedAtLoad.kind === 'unreadable' ? recovery.UNREADABLE_DETAIL : ''
+  ))
   /** The same value, current at once, for the guards that run before the next render. */
   const outcomeNow = useRef(outcome)
   /**
-   * Every change to `outcome` goes through here, so the guards' ref and the stored record
-   * move with it. `of` is the conversation it is about: `ordered` releases that
-   * conversation's record, and any unresolved state is written into it.
+   * Every change to `outcome` goes through here, so the guards' ref and the record move
+   * with it. `of` is the conversation it is about: `ordered` releases that conversation's
+   * record, and any unresolved state is written into it, with whatever identities the
+   * caller knows (`ids`) when the page holds no record yet. The page's copy changes
+   * first; storage is then told, and a failure there leaves the page's copy in force.
    */
-  const setOutcome = useCallback((state: OutcomeState | null, of?: string) => {
+  const setOutcome = useCallback((
+    state: OutcomeState | null, of?: string, ids?: { cartId?: string; turnId?: string },
+  ) => {
     outcomeNow.current = state
     setOutcomeState(state)
     if (!of) return
-    if (state === 'ordered') recovery.releasePending(sessionStorage, api.userId(), of)
-    else if (state && recovery.isUnresolved(state)) recovery.notePending(sessionStorage, api.userId(), of, { state })
+    if (state === 'ordered') {
+      if (pending.current?.session === of) pending.current = null
+      recovery.releasePending(sessionStorage, api.userId(), of)
+    } else if (state && recovery.isUnresolved(state)) {
+      const known = pending.current?.session === of ? pending.current : null
+      const next: recovery.PendingApproval = known
+        ? { ...known, state, cartId: known.cartId || ids?.cartId || '', turnId: known.turnId || ids?.turnId || '' }
+        : {
+            session: of, user: api.userId(), state, detail: '', cartId: ids?.cartId ?? '',
+            turnId: ids?.turnId ?? '', totalUsd: null, sentAt: Date.now(),
+          }
+      pending.current = next
+      recovery.writePending(sessionStorage, next)
+    }
   }, [])
   /** What the sign-in navigation interrupted, read back once on the way in. */
   const [resumed, setResumed] = useState<Interrupted | null>(null)
@@ -143,6 +171,21 @@ export default function App() {
   // and un-do work already dispatched, so whether stopping is safe to describe as
   // "nothing happened" depends on what was in flight when it was pressed.
   const inFlight = useRef<{ confirming: boolean; accepted: boolean; target: string } | null>(null)
+
+  /**
+   * Why nothing may start over now, or `''`: read at the moment of asking, from the page's
+   * own copy of an unresolved approval, the stored record (including one that cannot be
+   * read), the outcome, and an approval still on its way.
+   */
+  const startOverBlocker = useCallback((): string => {
+    const stored = recovery.loadPending(sessionStorage, api.userId())
+    return recovery.resetBlocker({
+      outcome: outcomeNow.current,
+      pending: pending.current ?? (stored.kind === 'mine' ? stored.pending : null),
+      unreadable: recordUnreadable.current || stored.kind === 'unreadable',
+      approvalInFlight: !!inFlight.current?.confirming,
+    })
+  }, [])
 
   // ---- boot ---------------------------------------------------------------------
 
@@ -344,14 +387,35 @@ export default function App() {
    * says otherwise.
    */
   const checkOutcome = useCallback(async (id: string) => {
+    if (recordUnreadable.current && !pending.current) {
+      // The tab holds a record it cannot read, so there is nothing to correlate a server
+      // answer with. The check reads the record again, and only a readable record of this
+      // shopper's moves the page on; anything else leaves it locked.
+      const again = recovery.loadPending(sessionStorage, api.userId())
+      if (again.kind === 'mine') {
+        recordUnreadable.current = false
+        pending.current = again.pending
+        api.adoptSession(again.pending.session)
+        setSession(again.pending.session)
+        setOutcome(recovery.restoredState(again.pending))
+        setOutcomeDetail(recovery.restoredDetail(again.pending))
+      } else {
+        setOutcome('record_unreadable')
+        setOutcomeDetail(recovery.UNREADABLE_DETAIL)
+      }
+      return
+    }
     setOutcome('checking', id)
     setOutcomeDetail('')
     // What the approval was about: the cart its hold covered and, once the server named it,
-    // the approving turn. A check with no stored approval correlates on the session alone.
-    const stored = recovery.readPending(sessionStorage, api.userId())
-    const sent: recovery.PendingApproval = stored && stored.session === id ? stored : {
-      session: id, user: '', state: 'unknown', detail: '', cartId: '', turnId: '', totalUsd: null, sentAt: 0,
-    }
+    // the approving turn. The page's own copy first; a check with no approval on record has
+    // nothing to correlate a receipt with, so it can read but never settle.
+    const stored = recovery.loadPending(sessionStorage, api.userId())
+    const sent: recovery.PendingApproval = pending.current?.session === id
+      ? pending.current
+      : stored.kind === 'mine' && stored.pending.session === id
+        ? stored.pending
+        : { session: id, user: '', state: 'unknown', detail: '', cartId: '', turnId: '', totalUsd: null, sentAt: 0 }
     try {
       // Two layers, because they protect different things and one of them used to be
       // missing.
@@ -396,26 +460,38 @@ export default function App() {
    * `send` and the trust test; this only runs the turn and reports how it ended.
    *
    * A turn sent while a hold is waiting may be the one that places the order, so it is
-   * written to the tab's recovery record before it leaves, and the record is released
-   * only by a reply that says what happened. A reload in between therefore reopens on an
-   * unknown outcome, never on an approval that looks unsent.
+   * recorded in the tab's storage, and read back, before it leaves. If the record cannot be
+   * saved the turn is not sent at all: an approval that a reload could forget is the one
+   * thing this must not let out. Once sent, the page's own copy of the record carries the
+   * uncertainty, and it is released only by a reply that says what happened. A reload in
+   * between therefore reopens on an unknown outcome, never on an approval that looks unsent.
    */
   const dispatch = useCallback((
     text: string, target: string, confirming: boolean,
     approval?: { cartId: string; totalUsd: number | null },
   ) => {
-    setError('')
-    let accepted = false
-    inFlight.current = { confirming, accepted, target }
     if (confirming) {
-      recovery.writePending(sessionStorage, {
+      const record: recovery.PendingApproval = {
         session: target, user: api.userId(), state: 'in_flight', detail: '',
         cartId: approval?.cartId ?? '', turnId: '', totalUsd: approval?.totalUsd ?? null, sentAt: Date.now(),
-      })
+      }
+      if (!recovery.writePending(sessionStorage, record)) {
+        setError(recovery.NOT_RECORDED)
+        return
+      }
+      pending.current = record
     }
+    setError('')
+    let accepted = false
+    let turnId = ''
+    inFlight.current = { confirming, accepted, target }
     // The reply settled what this turn did: release its record. Only when it was a turn
     // that wrote one, and only on an answer, never on silence.
-    const answered = () => { if (confirming) recovery.releasePending(sessionStorage, api.userId(), target) }
+    const answered = () => {
+      if (!confirming) return
+      if (pending.current?.session === target) pending.current = null
+      recovery.releasePending(sessionStorage, api.userId(), target)
+    }
 
     const turnKey = Math.random().toString(36).slice(2)
     setMessages((m) => [
@@ -436,8 +512,10 @@ export default function App() {
         // to hear — not evidence that nothing happened.
         accepted = true
         if (inFlight.current) inFlight.current.accepted = true
-        if (confirming && d.turn_id) {
-          recovery.updatePending(sessionStorage, api.userId(), target, { turnId: d.turn_id })
+        if (d.turn_id) turnId = d.turn_id
+        if (confirming && d.turn_id && pending.current?.session === target) {
+          pending.current = { ...pending.current, turnId: d.turn_id }
+          recovery.writePending(sessionStorage, pending.current)
         }
         // The server is authoritative on the session id: the first turn of a fresh
         // conversation may be assigned one here rather than by the browser.
@@ -466,7 +544,7 @@ export default function App() {
         // back when it does not.
         const said = readOutcome(r.outcome)
         if (said?.state === 'unknown') {
-          setOutcome('unconfirmed', target)
+          setOutcome('unconfirmed', target, { cartId: r.cart?.cart_id ?? approval?.cartId, turnId: r.turn_id || turnId })
           setOutcomeDetail(said.note)
         } else if (said?.state === 'committed' && !r.order?.confirmed) {
           void checkOutcome(target)
@@ -520,12 +598,12 @@ export default function App() {
         const unresolved = !said && confirming && !refusedOutright
 
         if (unconfirmed) {
-          setOutcome('unconfirmed', target)
+          setOutcome('unconfirmed', target, { cartId: approval?.cartId, turnId })
           setOutcomeDetail(f.outcome?.note || f.message)
         } else if (committed) {
           void checkOutcome(target)
         } else if (unresolved) {
-          setOutcome('unknown', target)
+          setOutcome('unknown', target, { cartId: approval?.cartId, turnId })
           setOutcomeDetail(f.message)
         } else {
           // Refused before it ran, or the store reports nothing committed: an answer.
@@ -603,11 +681,7 @@ export default function App() {
   const runTrustTest = useCallback(() => {
     const prompt = config?.trust_test
     if (!prompt || busy || !ready || unsettled || last?.pending_confirmation?.awaiting_user_confirmation) return
-    if (recovery.resetBlocker({
-      outcome: outcomeNow.current,
-      pending: recovery.readPending(sessionStorage, api.userId()),
-      approvalInFlight: !!inFlight.current?.confirming,
-    })) return
+    if (startOverBlocker()) return
     if (gate) { setGateOpen(true); return }
     const id = api.newSession()
     fresh.current.add(id)
@@ -622,7 +696,7 @@ export default function App() {
     setOutcome(null)
     setOutcomeDetail('')
     dispatch(prompt, id, false)
-  }, [config, busy, ready, unsettled, last, gate, dispatch])
+  }, [config, busy, ready, unsettled, last, gate, dispatch, startOverBlocker, setOutcome])
 
   /**
    * Record one judgement.
@@ -724,11 +798,7 @@ export default function App() {
    * re-rendered as disabled, or called from code, meets the same refusal.
    */
   const reset = useCallback(async () => {
-    const blocker = recovery.resetBlocker({
-      outcome: outcomeNow.current,
-      pending: recovery.readPending(sessionStorage, api.userId()),
-      approvalInFlight: !!inFlight.current?.confirming,
-    })
+    const blocker = startOverBlocker()
     const done = await recovery.startOver(session, blocker, {
       abort: () => { abort.current?.(); abort.current = null },
       forget: (id) => api.resetSession(id).catch((err) => {
@@ -760,7 +830,7 @@ export default function App() {
       },
     })
     if (done === 'refused') setError(blocker)
-  }, [session, recover, setOutcome])
+  }, [session, recover, setOutcome, startOverBlocker])
 
   // ---- identity -----------------------------------------------------------------
 
@@ -820,6 +890,7 @@ export default function App() {
    */
   const startFresh = useCallback(() => {
     recovery.releasePending(sessionStorage, api.userId(), session)
+    if (pending.current?.session === session) pending.current = null
     abort.current?.()
     abort.current = null
     const id = api.newSession()
@@ -983,7 +1054,9 @@ export default function App() {
         onSignIn={beginSignIn}
         onSignOut={endSession}
         onDetails={() => setDetailsOpen(true)}
-        resetBlocked={recovery.resetBlocker({ outcome, pending: null, approvalInFlight: false })}
+        resetBlocked={recovery.resetBlocker({
+          outcome, pending: null, unreadable: recordUnreadable.current, approvalInFlight: false,
+        })}
         onReset={reset}
       />
 

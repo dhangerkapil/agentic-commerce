@@ -15,7 +15,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from .. import inventory, offercache, pricing, store, telemetry
@@ -267,15 +267,18 @@ def _clock(value: Any) -> int | None:
     return int(hours) * 60 + int(minutes[:2])
 
 
-def _landing_minutes(doc: dict[str, Any], first_day: str) -> int | None:
-    """When the outbound flight lands on the trip's first day, if the trip says."""
-    landings = []
+def _arrival(doc: dict[str, Any], first_day: str) -> tuple[date, int] | None:
+    """When the outbound flight lands, as its date and minutes after midnight, if the
+    trip says. Counts flights that leave on the trip's first day; one that lands after
+    midnight lands on a later date, and that date is the arrival day."""
+    arrivals = []
     for flight in doc.get("flights", []):
         depart = _clock(flight.get("depart_time"))
         hours = flight.get("duration_hours")
         if flight.get("depart_date") == first_day and depart is not None and isinstance(hours, (int, float)):
-            landings.append(depart + round(float(hours) * 60))
-    return min(landings) if landings else None
+            total = depart + round(float(hours) * 60)
+            arrivals.append((date.fromisoformat(first_day) + timedelta(days=total // 1440), total % 1440))
+    return min(arrivals) if arrivals else None
 
 
 def plan_basis(doc: dict[str, Any]) -> str:
@@ -307,13 +310,15 @@ def lay_out_days(doc: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[s
     """Dated day rows for an itinerary, and the activities that did not fit. Pure.
 
     Slots activities into morning, afternoon and evening, respecting each one's
-    preferred slot, and leaving arrival and departure days lighter. On the arrival day
-    nothing starts before the outbound flight has landed, with an hour to spare, when
-    the flight's time is known; otherwise only the afternoon and evening are used.
+    preferred slot, and leaving arrival and departure days lighter. When the outbound
+    flight's time is known, the arrival day is the date it lands, which an overnight
+    flight moves past the first day: nothing is scheduled before that date, and on it
+    nothing starts before the landing with an hour to spare. Otherwise the first day is
+    the arrival day, with only its afternoon and evening used.
     """
     days = inventory.date_range(doc["start_date"], doc["end_date"])
     first = days[0].isoformat()
-    landing = _landing_minutes(doc, first)
+    arrival = _arrival(doc, first)
 
     # Full-day excursions are placed first. Left to last they never fit, because the
     # half-day activities will have put something in every day by then.
@@ -337,12 +342,24 @@ def lay_out_days(doc: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[s
             usable[iso], capacity[iso] = {"afternoon", "evening"}, 1
         else:
             usable[iso], capacity[iso] = set(_HALF_DAY_SLOTS), 2
-    if landing is not None:
-        # Nothing before the traveller has landed and had time to get anywhere; an early
-        # landing frees the arrival morning, a late one can leave the day empty.
-        usable[first] = {
-            slot for slot in _HALF_DAY_SLOTS if SLOT_START_MIN[slot] >= landing + LANDING_BUFFER_MIN
+    if arrival is not None:
+        # Nothing before the traveller has landed and had time to get anywhere. Days
+        # before the landing date are spent travelling. The landing date carries the
+        # arrival-day rules wherever it falls: an early landing frees its morning, a late
+        # one can leave it empty, and it stays lighter, so no full-day excursion fits it.
+        lands_on, lands_at = arrival
+        after_landing = {
+            slot for slot in _HALF_DAY_SLOTS if SLOT_START_MIN[slot] >= lands_at + LANDING_BUFFER_MIN
         }
+        for i, d in enumerate(days):
+            iso = d.isoformat()
+            if d < lands_on:
+                usable[iso], capacity[iso] = set(), 0
+            elif d == lands_on:
+                last = multi_day and i == len(days) - 1
+                usable[iso] = after_landing & ({"morning"} if last else set(_HALF_DAY_SLOTS))
+                if multi_day:
+                    capacity[iso] = 1
 
     plan: dict[str, list[dict[str, Any]]] = {d.isoformat(): [] for d in days}
     blocked: set[str] = set()
@@ -386,6 +403,12 @@ def lay_out_days(doc: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[s
 
     hotels = doc.get("hotels", [])
     flights = doc.get("flights", [])
+    # The day the traveller arrives: the landing date when it is known, otherwise the
+    # first day. A flight that lands after the trip's last day makes no day the arrival.
+    if arrival is None:
+        arrives: str | None = first
+    else:
+        arrives = arrival[0].isoformat() if arrival[0] <= days[-1] else None
     rows: list[dict[str, Any]] = []
     for i, d in enumerate(days):
         iso = d.isoformat()
@@ -400,7 +423,7 @@ def lay_out_days(doc: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[s
             ],
             "accommodation": hotels[0].get("title") if hotels else None,
         }
-        if i == 0 and flights:
+        if iso == arrives and flights:
             row["arrival"] = flights[0].get("title")
         if i == len(days) - 1 and flights:
             row["departure"] = "Return flight" if flights[0].get("return_date") else None

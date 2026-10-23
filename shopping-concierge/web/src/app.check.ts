@@ -57,7 +57,8 @@ const AUTH = {
 interface Call { method: string; path: string; body: string }
 const calls: Call[] = []
 let onSession: (id: string) => Response | Promise<Response> = () => json(404, { error: 'not found' })
-let onTurn: (body: { message: string; session_id: string }) => Response = () => json(500, { error: 'unexpected turn' })
+let onTurn: (body: { message: string; session_id: string }, signal?: AbortSignal | null) => Response =
+  () => json(500, { error: 'unexpected turn' })
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -65,6 +66,20 @@ function json(status: number, body: unknown): Response {
 
 function sse(frames: Array<[string, unknown]>): Response {
   const body = frames.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('')
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+}
+
+/** A stream that sends `frames` and then stays open until the request is aborted, as a real one does. */
+function openStream(frames: Array<[string, unknown]>, signal?: AbortSignal | null): Response {
+  const encoder = new TextEncoder()
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const [event, data] of frames) {
+        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+      }
+      signal?.addEventListener('abort', () => controller.error(new DOMException('The operation was aborted.', 'AbortError')))
+    },
+  })
   return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
 }
 
@@ -78,9 +93,31 @@ globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
   const m = /^\/api\/session\/([^/?]+)$/.exec(path)
   if (m && method === 'GET') return onSession(decodeURIComponent(m[1]))
   if (m && method === 'DELETE') return new Response(null, { status: 204 })
-  if (path === '/api/chat/stream' && method === 'POST') return onTurn(JSON.parse(String(init.body)))
+  if (path === '/api/chat/stream' && method === 'POST') return onTurn(JSON.parse(String(init.body)), init.signal)
   return json(404, { error: 'not found' })
 }) as typeof fetch
+
+// Storage faults, for the recovery record only: a full or refusing store, one that drops
+// writes without saying so, and one whose reads throw. happy-dom's Storage lets an own
+// property replace a method, which is how these are put in front of the real ones.
+const faults = { failWrites: false, dropWrites: false, failReads: false }
+const realSetItem = sessionStorage.setItem.bind(sessionStorage)
+const realGetItem = sessionStorage.getItem.bind(sessionStorage)
+Object.defineProperty(sessionStorage, 'setItem', {
+  configurable: true, writable: true,
+  value: (key: string, value: string) => {
+    if (key === RECOVERY_KEY && faults.failWrites) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    if (key === RECOVERY_KEY && faults.dropWrites) return
+    realSetItem(key, value)
+  },
+})
+Object.defineProperty(sessionStorage, 'getItem', {
+  configurable: true, writable: true,
+  value: (key: string) => {
+    if (key === RECOVERY_KEY && faults.failReads) throw new DOMException('The operation is insecure.', 'SecurityError')
+    return realGetItem(key)
+  },
+})
 
 const sent = (method: string, prefix: string) => calls.filter((c) => c.method === method && c.path.startsWith(prefix))
 const turnsSent = () => sent('POST', '/api/chat/stream')
@@ -136,7 +173,8 @@ function result(fields: Partial<TurnResult>): TurnResult {
 
 // ---- the page -------------------------------------------------------------------------
 
-const record = () => JSON.parse(sessionStorage.getItem(RECOVERY_KEY) ?? 'null') as { session?: string; state?: string } | null
+const record = () => JSON.parse(realGetItem(RECOVERY_KEY) ?? 'null') as
+  { session?: string; state?: string; turnId?: string; cartId?: string } | null
 
 async function settle(rounds = 8): Promise<void> {
   for (let i = 0; i < rounds; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
@@ -296,6 +334,177 @@ const UNRESOLVED = 'Your last approval is unresolved. Check what happened first:
     !!approve && !approve.disabled && !shows(page, 'It did go through') && turnsSent().length === 1)
   expect('prepare again: a definitive reply leaves nothing unresolved',
     record() === null && !resetButton(page)?.disabled)
+  await page.close()
+}
+
+{
+  // Approval with a store that refuses the record (full, or silently dropping the write):
+  // nothing goes out, the page says why, and the approval can be given again later.
+  for (const [fault, label] of [['failWrites', 'a full store'], ['dropWrites', 'a store that drops the write']] as const) {
+    newTab()
+    const S = 's-store00001'
+    sessionStorage.setItem(SESSION_KEY, S)
+    onSession = () => json(200, state({ cart: cart(CART, 'draft'), pending_confirmation: hold(false) }, S))
+    onTurn = () => json(500, { error: 'no turn should have been sent' })
+    const page = await open()
+    faults[fault] = true
+    await click(button(page, 'Approve purchase'))
+    faults[fault] = false
+    expect(`${label}: the approval is not sent`, turnsSent().length === 0, `${turnsSent().length} sent`)
+    expect(`${label}: the page says the record could not be saved and nothing was sent`,
+      shows(page, "couldn't save a record of that approval, so it was not sent"))
+    expect(`${label}: nothing is recorded and nothing is locked`,
+      record() === null && !resetButton(page)?.disabled && !page.el.querySelector('textarea')?.disabled)
+    const approve = button(page, 'Approve purchase')
+    expect(`${label}: the hold can still be approved once storage works`, !!approve && !approve.disabled)
+    await page.close()
+  }
+}
+
+{
+  // Approve → accepted → Stop → reload, with storage working throughout.
+  newTab()
+  const S = 's-stop000001'
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({ cart: cart(CART, 'draft'), pending_confirmation: hold(false) }, S))
+  onTurn = (body, signal) => openStream([['accepted', { session_id: body.session_id, turn_id: 'turn-stop1' }]], signal)
+  const page = await open()
+  await click(button(page, 'Approve purchase'))
+  expect('stop: the approval went out once, recorded first, with its approving turn',
+    turnsSent().length === 1 && record()?.session === S && record()?.cartId === CART && record()?.turnId === 'turn-stop1'
+    && record()?.state === 'in_flight', JSON.stringify(record()))
+  expect('stop: while it is out, New conversation is refused', !!resetButton(page)?.disabled)
+  await click(button(page, 'Stop'))
+  expect('stop: the outcome is unknown, the page locked, the record says so',
+    shows(page, 'The reply to your confirmation was lost') && record()?.state === 'unknown'
+    && !!resetButton(page)?.disabled && !!page.el.querySelector('textarea')?.disabled)
+  await page.close()
+
+  const again = await open()
+  expect('stop → reload: restored unknown on the same conversation, still locked',
+    shows(again, 'Restored after the page reloaded') && sessionStorage.getItem(SESSION_KEY) === S
+    && !!resetButton(again)?.disabled && !button(again, 'Approve purchase'))
+  onSession = () => json(200, state({ cart: cart(CART, 'ordered'), order: { ...order('ORD-LEGACY', ''), consent_record: null } }, S))
+  await click(button(again, 'Check what happened'))
+  expect('stop → reload → check: a receipt without its consent record does not settle it',
+    shows(again, 'Still not settled') && record() !== null && !!resetButton(again)?.disabled)
+  onSession = () => json(200, state({ cart: cart(CART, 'ordered'), order: order('ORD-STOP1', 'turn-stop1') }, S))
+  await click(button(again, 'Check again'))
+  expect('stop → reload → check: the receipt for this cart and this approving turn settles it',
+    shows(again, 'It did go through') && record() === null && !resetButton(again)?.disabled)
+  expect('stop: exactly one approval was ever sent', turnsSent().length === 1)
+  await again.close()
+}
+
+{
+  // Approve → accepted → an error frame from inside the turn → reload.
+  newTab()
+  const S = 's-error00001'
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({ cart: cart(CART, 'draft'), pending_confirmation: hold(false) }, S))
+  onTurn = (body) => sse([
+    ['accepted', { session_id: body.session_id, turn_id: 'turn-err1' }],
+    ['error', { error: 'The connection to the planner was reset.', code: 'stream_error' }],
+  ])
+  const page = await open()
+  await click(button(page, 'Approve purchase'))
+  expect('error: an error from inside the turn leaves it unknown, locked, recorded with its turn',
+    shows(page, 'The concierge took that confirmation and then the reply was lost') && record()?.state === 'unknown'
+    && record()?.turnId === 'turn-err1' && !!resetButton(page)?.disabled, JSON.stringify(record()))
+  await page.close()
+  const again = await open()
+  expect('error → reload: restored unknown and locked', shows(again, 'Restored after the page reloaded')
+    && !!resetButton(again)?.disabled && !!again.el.querySelector('textarea')?.disabled)
+  await again.close()
+}
+
+{
+  // Storage stops working after the approval has gone out: the page keeps its own copy, so
+  // it stays locked; the stored record from before the send still restores it after a reload.
+  newTab()
+  const S = 's-later00001'
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({ cart: cart(CART, 'draft'), pending_confirmation: hold(false) }, S))
+  onTurn = (body, signal) => {
+    faults.failWrites = true
+    return openStream([['accepted', { session_id: body.session_id, turn_id: 'turn-late1' }]], signal)
+  }
+  const page = await open()
+  await click(button(page, 'Approve purchase'))
+  await click(button(page, 'Stop'))
+  expect('storage fails after send: the page stays locked on its own copy',
+    shows(page, 'The reply to your confirmation was lost') && !!resetButton(page)?.disabled
+    && !!page.el.querySelector('textarea')?.disabled)
+  await click(resetButton(page))
+  expect('storage fails after send: New conversation still refused, nothing deleted or rotated',
+    sent('DELETE', '/api/session/').length === 0 && sessionStorage.getItem(SESSION_KEY) === S)
+  expect('storage fails after send: the stored record is the one written before the send',
+    record()?.state === 'in_flight' && record()?.turnId === '', JSON.stringify(record()))
+  await page.close()
+  faults.failWrites = false
+  const again = await open()
+  expect('storage fails after send → reload: restored unknown from that record, still locked',
+    shows(again, 'Restored after the page reloaded') && !!resetButton(again)?.disabled && turnsSent().length === 1)
+  await again.close()
+}
+
+{
+  // A record that cannot be read — malformed, or a read that throws — opens the tab locked.
+  for (const [how, prepare] of [
+    ['a malformed record', () => { realSetItem(RECOVERY_KEY, '{not json') }],
+    ['a record whose read throws', () => {
+      realSetItem(RECOVERY_KEY, JSON.stringify({ session: 's-hidden0001', user: USER, state: 'unknown' }))
+      faults.failReads = true
+    }],
+  ] as const) {
+    newTab()
+    const S = 's-unread0001'
+    sessionStorage.setItem(SESSION_KEY, S)
+    prepare()
+    onSession = () => json(200, state({ cart: cart(CART, 'draft'), pending_confirmation: hold(false) }, S))
+    onTurn = () => json(500, { error: 'no turn should have been sent' })
+    const page = await open()
+    const reset = resetButton(page)
+    expect(`${how}: the tab opens locked, saying the record can't be read`,
+      shows(page, "This tab's approval record can't be read") && !!reset?.disabled
+      && (reset?.title ?? '').includes("can't be read") && !!page.el.querySelector('textarea')?.disabled
+      && !button(page, 'Approve purchase'), reset?.title ?? 'no button')
+    const before = calls.length
+    await click(reset)
+    await click(button(page, 'Read the record again'))
+    expect(`${how}: neither New conversation nor the check sends anything, and it stays locked`,
+      calls.length === before && shows(page, "This tab's approval record can't be read") && !!resetButton(page)?.disabled,
+      calls.slice(before).map((c) => `${c.method} ${c.path}`).join(','))
+    if (how === 'a record whose read throws') {
+      faults.failReads = false
+      await click(button(page, 'Read the record again'))
+      expect(`${how}: once readable, the record's own conversation is restored, still unresolved`,
+        sessionStorage.getItem(SESSION_KEY) === 's-hidden0001' && shows(page, 'Restored after the page reloaded')
+        && !!resetButton(page)?.disabled)
+    }
+    expect(`${how}: no turn was sent`, turnsSent().length === 0)
+    faults.failReads = false
+    await page.close()
+  }
+}
+
+{
+  // A receipt that does not carry the identities the approval is known by never settles it.
+  newTab()
+  const S = 's-ident00001'
+  sessionStorage.setItem(SESSION_KEY, S)
+  realSetItem(RECOVERY_KEY, JSON.stringify({
+    session: S, user: USER, state: 'unknown', detail: '', cartId: CART, turnId: 'turn-ident1', totalUsd: 428.52, sentAt: 1,
+  }))
+  onSession = () => json(200, state({ cart: null, order: { ...order('ORD-LEGACY', ''), consent_record: null } }, S))
+  const page = await open()
+  await click(button(page, 'Check what happened'))
+  expect('identities: no cart in the answer and a legacy receipt leave it undetermined',
+    shows(page, 'Still not settled') && record() !== null)
+  onSession = () => json(200, state({ cart: cart(CART, 'ordered') }, S))
+  await click(button(page, 'Check again'))
+  expect('identities: an ordered cart with no receipt leaves it undetermined',
+    shows(page, 'Still not settled') && record() !== null && !!resetButton(page)?.disabled)
   await page.close()
 }
 

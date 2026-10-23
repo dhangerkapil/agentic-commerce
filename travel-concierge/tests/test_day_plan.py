@@ -18,6 +18,7 @@ import asyncio
 import copy
 import json
 import os
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -30,7 +31,7 @@ from travel_concierge.tools import booking
 from travel_concierge.tools import flights as t_flights
 from travel_concierge.tools import hotels as t_hotels
 from travel_concierge.tools import itinerary as t_itinerary
-from travel_concierge.tools.itinerary import _summarise, lay_out_days
+from travel_concierge.tools.itinerary import SLOT_START_MIN, _clock, _summarise, lay_out_days
 
 USER = "traveller-t1"
 SESSION = "s-t1"
@@ -266,6 +267,127 @@ def test_unknown_landing_time_keeps_the_arrival_morning_free():
     assert plan["2026-11-16"] == [("ac-late", "afternoon")]
     assert plan["2026-11-17"] == [("ac-early", "morning")]
     assert unplaced == []
+
+
+# --------------------------------------------------------------------------------
+# Overnight arrivals: the arrival day is the date the flight lands
+
+def test_an_overnight_flight_moves_the_arrival_rules_to_the_landing_date():
+    """16 Nov 22:00 plus 12 hours lands on 17 Nov at 10:00, so nothing starts before 11:00.
+
+    The first version cleared 16 November and left 17 November an ordinary day, so the
+    full-day excursion went there, starting at 09:00, an hour before the traveller landed.
+    """
+    acts = [_act("excursion", "full-day"), _act("tour", "morning"), _act("boat", "afternoon"),
+            _act("food", "evening")]
+    plan, unplaced = _placed(_doc("2026-11-16", "2026-11-19", depart="22:00", hours=12.0, activities=acts))
+    assert plan == {
+        "2026-11-16": [],                              # still in the air
+        "2026-11-17": [("ac-boat", "afternoon")],      # lands 10:00: lighter, nothing before 11:00
+        "2026-11-18": [("ac-excursion", "full-day")],  # the first whole free day
+        "2026-11-19": [("ac-tour", "morning")],        # the departure day keeps its one morning
+    }
+    assert unplaced == [{"offer_id": "ac-food", "title": "food", "slot": "evening",
+                         "reason": "no free evening slot in a 4-day trip"}]
+    rows = {r["date"]: r for r in lay_out_days(_doc("2026-11-16", "2026-11-19", depart="22:00", hours=12.0,
+                                                    activities=acts))[0]}
+    assert "arrival" not in rows["2026-11-16"] and rows["2026-11-17"]["arrival"] == "Flight"
+
+
+@pytest.mark.parametrize(("depart", "hours", "expected"), [
+    # Lands 17 Nov 10:00; the earliest start is 11:00, so the 09:00 morning is out.
+    ("22:00", 12.0, {"2026-11-16": [], "2026-11-17": [("ac-a-afternoon", "afternoon")],
+                     "2026-11-18": [("ac-a-morning", "morning")]}),
+    # Lands 17 Nov 08:00; 09:00 is exactly an hour later, so the morning is usable.
+    ("20:00", 12.0, {"2026-11-16": [], "2026-11-17": [("ac-a-morning", "morning")],
+                     "2026-11-18": []}),
+    # Lands 18 Nov 11:30, on the last day: its morning is already over.
+    ("23:30", 36.0, {"2026-11-16": [], "2026-11-17": [], "2026-11-18": []}),
+    # Lands 20 Nov, after the trip: no day is an arrival day and nothing is scheduled.
+    ("22:00", 60.0, {"2026-11-16": [], "2026-11-17": [], "2026-11-18": []}),
+])
+def test_overnight_landings_constrain_every_date_up_to_the_landing(depart, hours, expected):
+    """One activity per slot, on a three-day trip whose third day is the departure day."""
+    acts = [_act(f"a-{slot}", slot) for slot in ("morning", "afternoon", "evening")]
+    doc = _doc("2026-11-16", "2026-11-18", depart=depart, hours=hours, activities=acts)
+    plan, unplaced = _placed(doc)
+    assert plan == expected
+    placed = {offer for day in plan.values() for offer, _ in day}
+    assert {u["offer_id"] for u in unplaced} == {a["offer_id"] for a in acts} - placed
+    marked = [r["date"] for r in lay_out_days(doc)[0] if "arrival" in r]
+    lands = (datetime(2026, 11, 16) + timedelta(minutes=_clock(depart) + round(hours * 60))).date()
+    assert marked == ([lands.isoformat()] if lands <= date(2026, 11, 18) else [])
+
+
+#: The overnight trip's plan: the flight leaves 16 Nov at 22:00 and lands 17 Nov at 10:00.
+OVERNIGHT_PLAN = {
+    "2026-11-16": [],
+    "2026-11-17": [("ac-LIS-boat", "afternoon")],
+    "2026-11-18": [("ac-LIS-market", "morning"), ("ac-LIS-food-tour", "evening")],
+    "2026-11-19": [("ac-LIS-walking-tour", "morning")],
+    "2026-11-20": [],
+}
+OVERNIGHT_GOLDEN = GOLDEN.parent / "overnight-itinerary.json"
+
+
+async def _overnight_trip() -> str:
+    """The T1 stay and activities, reached by a 12-hour overnight flight.
+
+    The hotel and activities are real offers added through the tools. The flight is the one
+    seeded value: the simulator does not offer a 22:00, 12-hour departure into Lisbon, so a
+    real offer's terms are copied with that departure and duration.
+    """
+    _bind("turn-overnight-plan")
+    trip_id = (await t_itinerary.create_itinerary("LIS", "2026-11-16", "2026-11-20", travellers=1,
+                                                  origin="BCN"))["itinerary"]["itinerary_id"]
+    hotels = (await t_hotels.search_hotels("LIS", "2026-11-16", "2026-11-20", guests=1, limit=50))["hotels"]
+    acts = (await t_activities.search_activities("LIS", on_date="2026-11-16", limit=50))["activities"]
+    for offer in [
+        next(o for o in hotels if _stem(o["offer_id"]) == "ht-LIS-TR0-1116"),
+        *[next(o for o in acts if _stem(o["offer_id"]) == f"ac-LIS-{kind}")
+          for kind in ("boat", "market", "food-tour", "walking-tour")],
+    ]:
+        assert (await t_itinerary.add_to_itinerary(trip_id, offer["offer_id"])).get("added") is True
+    flights = (await t_flights.search_flights("BCN", "LIS", "2026-11-16", return_date="2026-11-20",
+                                              limit=50))["flights"]
+    real = next(o for o in flights if _stem(o["offer_id"]) == "fl-BCNLIS-1116-SK2")
+    doc = await store.read("itineraries", trip_id, USER)
+    doc["flights"] = [{
+        **real, "offer_id": "fl-SFOLIS-1116-XO1-overnight", "origin": "SFO",
+        "title": "Overnight flight San Francisco (SFO) to Lisbon (LIS)",
+        "depart_time": "22:00", "duration_hours": 12.0,
+    }]
+    await store.upsert("itineraries", doc)
+    _bind("turn-overnight-days")
+    assert (await t_itinerary.generate_day_plan(trip_id))["status"] == "ok"
+    return trip_id
+
+
+def test_an_overnight_arrival_reaches_the_api_planned_from_the_landing_date(client):
+    """Generator → tool → stored itinerary → ``GET /api/session`` → the overnight web fixture."""
+    asyncio.run(_overnight_trip())
+    seen = _read_session(client)
+    schedule = seen["schedule"]
+
+    assert schedule["status"] == "current"
+    assert _assignments(schedule) == OVERNIGHT_PLAN
+    assert schedule["unplaced"] == []
+    rows = {d["date"]: d for d in schedule["days"]}
+    assert "arrival" not in rows["2026-11-16"]
+    assert rows["2026-11-17"]["arrival"] == seen["flights"][0]["title"]
+    # Landed 10:00, so nothing on 17 November starts before 11:00.
+    assert all(SLOT_START_MIN[a["slot"]] >= 11 * 60 for a in rows["2026-11-17"]["activities"])
+    (flight,) = seen["flights"]
+    assert (flight["depart_date"], flight["depart_time"], flight["duration_hours"]) == ("2026-11-16", "22:00", 12.0)
+
+    payload = _normalised(seen)
+    payload["itinerary_id"] = "itn-overnight-fixture"
+    if os.environ.get("UPDATE_FIXTURES") == "1":
+        OVERNIGHT_GOLDEN.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+                                    newline="\n")
+    assert json.loads(OVERNIGHT_GOLDEN.read_text(encoding="utf-8")) == payload, (
+        "the overnight web fixture no longer matches the API; regenerate it with UPDATE_FIXTURES=1"
+    )
 
 
 def test_the_departure_day_takes_one_morning_and_the_rest_is_reported_unplaced():

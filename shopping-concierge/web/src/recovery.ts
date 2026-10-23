@@ -9,17 +9,22 @@
  * nothing. A missing receipt, an expired hold, a reload or a new conversation does not
  * settle whether an order was placed; only the stored order can.
  *
- * So the record is written to this tab's session storage the moment an approval is sent,
- * read back before the first render, and released only by a definitive reply or by the
- * order it would have produced. While it exists the tab stays on that conversation and
- * nothing can start over.
+ * So the record is written to this tab's session storage, and read back, before an approval
+ * is sent; if it cannot be, the approval is not sent. It is read back before the first
+ * render, and released only by a definitive reply or by the order it would have produced.
+ * While it exists the tab stays on that conversation and nothing can start over. A record
+ * that cannot be read is not taken to mean there is none: the tab stays locked instead. The
+ * page also keeps its own copy, so a storage failure after the approval has gone out does
+ * not lift the lock while the page is open.
  */
 
 import type { SessionState } from './api'
 import type { OutcomeState } from './components/Recovery'
 
 /** Every state in which an approval that was sent may still have placed an order. */
-const UNRESOLVED = new Set<OutcomeState>(['unknown', 'unconfirmed', 'checking', 'undetermined', 'unreadable'])
+const UNRESOLVED = new Set<OutcomeState>([
+  'unknown', 'unconfirmed', 'checking', 'undetermined', 'unreadable', 'record_unreadable',
+])
 
 export function isUnresolved(state: OutcomeState | null | undefined): boolean {
   return !!state && UNRESOLVED.has(state)
@@ -52,55 +57,82 @@ export interface Store {
   removeItem(key: string): void
 }
 
-/** The stored approval for this browser identity, or null. */
-export function readPending(store: Store, user: string): PendingApproval | null {
+/**
+ * What this tab's storage holds about an unresolved approval, as this browser identity sees
+ * it. `none` and `other` are the only answers that mean nothing of this identity's is
+ * unresolved here. A record that cannot be read could be this identity's, so `unreadable` is
+ * treated as unresolved and the tab stays locked: being unable to read the record is not
+ * evidence that there is nothing in it.
+ */
+export type Loaded =
+  | { kind: 'none' }
+  | { kind: 'mine'; pending: PendingApproval }
+  /** Another browser identity's record. Private to it, and not this identity's to inherit. */
+  | { kind: 'other' }
+  | { kind: 'unreadable'; reason: 'read_failed' | 'malformed' | 'no_owner' | 'no_conversation' }
+
+export function loadPending(store: Store, user: string): Loaded {
+  let raw: string | null
   try {
-    const raw = store.getItem(RECOVERY_KEY)
-    if (!raw) return null
-    const v = JSON.parse(raw) as Partial<PendingApproval>
-    if (!v || typeof v.session !== 'string' || !v.session || v.user !== user) return null
-    return {
-      session: v.session,
+    raw = store.getItem(RECOVERY_KEY)
+  } catch {
+    return { kind: 'unreadable', reason: 'read_failed' }
+  }
+  if (raw === null) return { kind: 'none' }
+  let v: unknown
+  try {
+    v = JSON.parse(raw)
+  } catch {
+    return { kind: 'unreadable', reason: 'malformed' }
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { kind: 'unreadable', reason: 'malformed' }
+  const r = v as Partial<PendingApproval>
+  if (typeof r.user !== 'string' || !r.user) return { kind: 'unreadable', reason: 'no_owner' }
+  if (r.user !== user) return { kind: 'other' }
+  if (typeof r.session !== 'string' || !r.session) return { kind: 'unreadable', reason: 'no_conversation' }
+  return {
+    kind: 'mine',
+    pending: {
+      session: r.session,
       user,
-      state: typeof v.state === 'string' ? v.state : 'in_flight',
-      detail: typeof v.detail === 'string' ? v.detail : '',
-      cartId: typeof v.cartId === 'string' ? v.cartId : '',
-      turnId: typeof v.turnId === 'string' ? v.turnId : '',
-      totalUsd: typeof v.totalUsd === 'number' ? v.totalUsd : null,
-      sentAt: typeof v.sentAt === 'number' ? v.sentAt : 0,
-    }
-  } catch {
-    return null
+      state: typeof r.state === 'string' ? r.state : 'in_flight',
+      detail: typeof r.detail === 'string' ? r.detail : '',
+      cartId: typeof r.cartId === 'string' ? r.cartId : '',
+      turnId: typeof r.turnId === 'string' ? r.turnId : '',
+      totalUsd: typeof r.totalUsd === 'number' ? r.totalUsd : null,
+      sentAt: typeof r.sentAt === 'number' ? r.sentAt : 0,
+    },
   }
 }
 
-export function writePending(store: Store, pending: PendingApproval): void {
+/**
+ * Write the record and read it back. True only when a reload of this tab will find exactly
+ * this record: an approval is sent only after this returns true, so a full or refused
+ * storage stops the approval rather than the record.
+ */
+export function writePending(store: Store, pending: PendingApproval): boolean {
+  const value = JSON.stringify(pending)
   try {
-    store.setItem(RECOVERY_KEY, JSON.stringify(pending))
+    store.setItem(RECOVERY_KEY, value)
+    return store.getItem(RECOVERY_KEY) === value
   } catch {
-    /* Storage denied: the in-memory lock still holds for this page. */
+    return false
   }
 }
 
-/** Update the stored approval for `session`, if there is one. */
-export function updatePending(store: Store, user: string, session: string, change: Partial<PendingApproval>): void {
-  const current = readPending(store, user)
-  if (current && current.session === session) writePending(store, { ...current, ...change })
-}
-
-/** Record an unresolved state for `session`, creating the record if the send left none. */
-export function notePending(store: Store, user: string, session: string, change: Partial<PendingApproval>): void {
-  const current = readPending(store, user)
-  writePending(store, current && current.session === session
-    ? { ...current, ...change }
-    : { session, user, state: 'unknown', detail: '', cartId: '', turnId: '', totalUsd: null, sentAt: Date.now(), ...change })
-}
-
-/** Drop the stored approval for `session`. Called only on a definitive answer. */
-export function releasePending(store: Store, user: string, session: string): void {
-  const current = readPending(store, user)
-  if (current && current.session === session) {
-    try { store.removeItem(RECOVERY_KEY) } catch { /* nothing more to do */ }
+/**
+ * Drop the stored record for `session`, on a definitive answer only. True when no record of
+ * it remains. A record of another conversation, another identity's record or an unreadable
+ * one is left exactly as it is.
+ */
+export function releasePending(store: Store, user: string, session: string): boolean {
+  const loaded = loadPending(store, user)
+  if (loaded.kind !== 'mine' || loaded.pending.session !== session) return true
+  try {
+    store.removeItem(RECOVERY_KEY)
+    return store.getItem(RECOVERY_KEY) === null
+  } catch {
+    return false
   }
 }
 
@@ -118,6 +150,14 @@ export function restoredDetail(pending: PendingApproval): string {
   return `Restored after the page reloaded: ${what}${at ? ` sent at ${at}` : ''} is still unresolved, and nothing has been sent since.`
 }
 
+/** What a tab with an unreadable record adds under its explanation, on load and after each re-read. */
+export const UNREADABLE_DETAIL = 'Reading the record again is the only check: it sends nothing, and only a '
+  + "readable record of this browser's can lift the lock."
+
+/** Why an approval cannot be sent: its record would not survive a reload of this tab. */
+export const NOT_RECORDED = "This browser couldn't save a record of that approval, so it was not sent. "
+  + 'Without the record, a reload could lose track of an order that went through. Nothing was sent.'
+
 /**
  * Why a new conversation cannot start now, or `''` when it can.
  *
@@ -128,9 +168,14 @@ export function restoredDetail(pending: PendingApproval): string {
 export function resetBlocker(args: {
   outcome: OutcomeState | null
   pending: PendingApproval | null
+  /** The tab holds a record it cannot read, which could be an unresolved approval. */
+  unreadable: boolean
   approvalInFlight: boolean
 }): string {
   if (args.approvalInFlight) return 'An approval is on its way to the concierge. Wait for its answer.'
+  if (args.unreadable) {
+    return "This tab's record of an earlier approval can't be read, so starting over here is not safe."
+  }
   if (isUnresolved(args.outcome) || args.pending) {
     return 'Your last approval is unresolved. Check what happened first: a new conversation would not undo it.'
   }
@@ -138,19 +183,23 @@ export function resetBlocker(args: {
 }
 
 /**
- * What a read-only check concludes. `ordered` only on the order this approval would have
- * produced: this conversation, the cart the hold covered, and, when the server named the
- * approving turn, the order recorded against that turn. Anything else — an open cart, an
- * expired or missing hold, no receipt — leaves it undetermined.
+ * What a read-only check concludes. `ordered` only on a receipt that positively matches the
+ * approval: this conversation, a confirmed stored order, and, for every identity the approval
+ * is known by, the same value in the answer — the cart the hold covered, and the turn the
+ * server recorded as approving it. A field the answer does not carry is not a match: an
+ * ordered cart with no receipt, a receipt without its consent record, or an answer with no
+ * cart all leave it undetermined, as do an open cart, an expired or missing hold and no
+ * receipt. An approval known by neither its cart nor its turn has nothing to match, so a
+ * receipt in the conversation — perhaps for an earlier order — does not settle it either.
  */
 export function conclude(pending: PendingApproval, s: SessionState): 'ordered' | 'undetermined' {
   if (s.session_id !== pending.session) return 'undetermined'
-  const cart = s.cart
-  if (pending.cartId && cart?.cart_id && cart.cart_id !== pending.cartId) return 'undetermined'
+  if (!pending.cartId && !pending.turnId) return 'undetermined'
   const order = s.order?.confirmed ? s.order : null
-  const approvedIn = order?.consent_record?.approved_turn_id
-  if (order && pending.turnId && approvedIn && approvedIn !== pending.turnId) return 'undetermined'
-  return order || cart?.cart_status === 'ordered' ? 'ordered' : 'undetermined'
+  if (!order) return 'undetermined'
+  if (pending.cartId && s.cart?.cart_id !== pending.cartId) return 'undetermined'
+  if (pending.turnId && order.consent_record?.approved_turn_id !== pending.turnId) return 'undetermined'
+  return 'ordered'
 }
 
 export interface ResetEffects {
