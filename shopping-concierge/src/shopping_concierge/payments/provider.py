@@ -478,8 +478,12 @@ class VisaSandboxProvider:
             )
         if existing and existing.get("state") == ledger.AUTHORIZED:
             raise PaymentRefusal(
-                "payment_already_authorized", "This purchase is already paid.",
-                "Tell the customer the purchase is already paid; nothing was charged again.",
+                "payment_already_authorized",
+                "An earlier payment for this purchase was authorized and is held (not captured). Nothing new "
+                "was sent.",
+                "Tell the customer the earlier payment is authorized and held, not captured, and not to confirm "
+                "again, approve again or start over; what it paid for is recorded from that payment's own "
+                "record, or followed up where it cannot be.",
             )
         try:
             await self.processor_credentials()

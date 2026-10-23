@@ -300,16 +300,17 @@ def _unpaid_error(payment: payments.PaymentOutcome) -> ToolError:
             return ToolError(
                 "payment_previous_attempt_authorized", payment.message,
                 "Tell the shopper an earlier payment for this cart was already authorized and is "
-                "held, not captured, and that nothing was charged again. They should not confirm "
-                "again or start a new checkout: the order is completed from that payment's own record.",
+                "held, not captured, and that nothing new was sent. They should not confirm again, "
+                "approve again or start a new checkout: the order is completed from that payment's own "
+                "record, or followed up where it cannot be.",
                 **detail,
             )
         return ToolError(
             "payment_previous_attempt_unresolved", payment.message,
             "Tell the shopper an earlier payment for this cart has no known outcome yet"
             + (" and may be holding money" if payment.may_hold_money else "")
-            + ", that nothing new was sent, and not to confirm again or start a new checkout; it is "
-            "reconciled from the provider's records, not repeated.",
+            + ", that nothing new was sent, and not to confirm again, approve again or start a new "
+            "checkout; it is reconciled from the provider's records, not repeated.",
             **detail,
         )
     if payment.status == "unknown" or payment.may_hold_money:
