@@ -32,7 +32,8 @@ detail is in the [appendix](#appendix-engineering-detail).
 > records injected into the tab; see the record for exactly what was and was not observed.
 > S1–S4 and T1, T3–T4 were observed in a browser with the corrected payment-rail wording on
 > the first corrected build (`018fd8d`). The next build (`e04b251`) was checked only through
-> **Trust controls → Explain**, with no journey. The trust-test card shows only on an empty
+> **Trust controls → Explain**, with no journey. The corrections committed after it
+> (`1a25adc`) are tested offline and not deployed. The trust-test card shows only on an empty
 > conversation (X1 starts with New conversation). The hosted agents were exercised
 > separately, without a UI.
 
@@ -348,6 +349,15 @@ verified.
 | — | Phase-1, Visa-phase and corrected builds | Not observed | <ul><li>Any Visa MCP request or Visa sandbox payment: the Visa rail is switched off, and its corrections are tested offline only (against simulated endpoints and the reviewer's reproductions).</li><li>The recovery (`POST /api/payments/recover`) and owed-report (`POST /api/payments/report`) routes on a live deployment: offline tests only.</li><li>The server-reported *Order status unknown* / *Booking status unknown* card: not observed, and not deliberately induced.</li><li>The recovery guard after a real unresolved approval. It was observed only with injected records (and, as a defect, on an earlier build).</li><li>The unreadable-record lock reached through a real storage failure, and the *couldn't save a record* refusal on a live page (local checks only).</li><li>Receipt correlation refusing a mismatched receipt on a live page (local checks only).</li><li>An overnight arrival plan (fixture only; T1 asks for no red-eyes).</li><li>**Prepare again** clicked after a real expiry on the current build.</li><li>A *not bound* line on a receipt: every check was bound.</li><li>The evidence file saved by a desktop browser.</li><li>The hosted agents' playground display.</li></ul> | — |
 
 ### Deployed 2026-10-23 corrected build, current
+
+**Committed, not deployed: `1a25adc`.** The corrections for the 19:08Z review (docs/13) are
+committed and tested offline: full suites Shopping 1,602 passed, 5 failed, 3 skipped; Travel
+1,515 passed, 5 failed, 2 skipped, the five in each being the known baseline below. Deploying
+them needs the user's approval, which was not available when they were committed, so the
+deployed build is still `e04b251`, described next. The demo click path does not exercise them:
+they change the Visa rail, which is switched off, and, on the simulated rail, only what an
+order or booking insert that keeps failing reports (one more read now decides whether it was
+written).
 
 - All four components were built from commit `e04b251`, the residual corrections that follow
   the 16:51Z review, and deployed one after the other with `azd deploy` between 18:46 and
