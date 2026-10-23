@@ -991,7 +991,9 @@ export default function App() {
     : !ready
       ? 'Restoring your conversation…'
       : unsettled
-        ? 'Paused until we know what happened to your last confirmation.'
+        ? outcome === 'record_unreadable'
+          ? "Paused until this tab's approval record can be read."
+          : 'Paused until we know what happened to your last confirmation.'
         : awaiting
           ? 'Answer the pending approval first.'
           : gate
@@ -1153,6 +1155,7 @@ export default function App() {
               busy={busy}
               awaitingConfirmation={awaiting}
               locked={unsettled}
+              unreadable={outcome === 'record_unreadable'}
               restoring={!ready}
               onSend={send}
               onStop={stop}

@@ -378,6 +378,9 @@ const UNRESOLVED = 'Your last approval is unresolved. Check what happened first:
   expect('stop: the outcome is unknown, the page locked, the record says so',
     shows(page, 'The reply to your confirmation was lost') && record()?.state === 'unknown'
     && !!resetButton(page)?.disabled && !!page.el.querySelector('textarea')?.disabled)
+  expect('stop: the paused wording is the outcome check, not the unreadable record',
+    shows(page, 'it only reads your cart back') && shows(page, 'holding this confirmation')
+    && !shows(page, "can't read its record"))
   await page.close()
 
   const again = await open()
@@ -472,6 +475,10 @@ const UNRESOLVED = 'Your last approval is unresolved. Check what happened first:
   const page = await open()
   expect('starters: none are offered on an empty conversation while the record is unreadable',
     shows(page, "This tab's approval record can't be read") && !page.el.querySelector('button.starter'))
+  expect('unreadable: the paused wording is about the record, not a confirmation known to be outstanding',
+    shows(page, "this tab can't read its record of an earlier approval") && !shows(page, 'reads your cart back')
+    && !shows(page, 'holding this confirmation')
+    && page.el.querySelector('textarea')?.placeholder === "Paused until this tab's approval record can be read…")
   expect('starters: nothing was sent from the locked empty conversation', turnsSent().length === 0)
   await page.close()
 }

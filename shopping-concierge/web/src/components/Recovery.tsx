@@ -206,8 +206,11 @@ export function OutcomeUnknown({
         wording that is reliably only a question, so the conversation is paused whole.
       */}
       <p className="auth-gate-meta">
-        The conversation is paused meanwhile: anything typed there reaches the concierge
-        that is holding this confirmation. Checking is a read and orders nothing.
+        {state === 'record_unreadable'
+          ? 'The conversation is paused meanwhile: if an earlier approval is still unresolved, '
+            + 'anything typed there would reach the concierge holding it. Reading the record sends nothing.'
+          : 'The conversation is paused meanwhile: anything typed there reaches the concierge '
+            + 'that is holding this confirmation. Checking is a read and orders nothing.'}
       </p>
     </div>
   )

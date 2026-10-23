@@ -998,7 +998,9 @@ export default function App() {
     : !ready
       ? 'Restoring your conversation…'
       : unsettled
-        ? 'Paused until we know what happened to your last confirmation.'
+        ? outcome === 'record_unreadable'
+          ? "Paused until this tab's approval record can be read."
+          : 'Paused until we know what happened to your last confirmation.'
         : awaiting
           ? 'Answer the pending approval first.'
           : gate
@@ -1143,7 +1145,7 @@ export default function App() {
                 obvious one open: typing the same sentence here. `send` refuses it either
                 way, but a control that silently eats the message is its own kind of lie,
                 so the composer says why it is paused. */}
-            <Composer busy={busy} locked={unsettled} restoring={!ready} onSend={send} onStop={stop} />
+            <Composer busy={busy} locked={unsettled} unreadable={outcome === 'record_unreadable'} restoring={!ready} onSend={send} onStop={stop} />
           </div>
         </section>
 
