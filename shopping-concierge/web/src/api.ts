@@ -8,7 +8,7 @@
 
 import type {
   Config, ActivityEvent, TurnResult, Cart, Product, FeedbackMetric, FeedbackReceipt,
-  DurableOutcome, Order, PendingConfirmation,
+  DurableOutcome, Order, PendingConfirmation, RestoredPayment,
 } from './types'
 import { readOutcome } from './turn'
 
@@ -217,6 +217,8 @@ export interface SessionState {
   pending_confirmation?: PendingConfirmation | null
   /** The stored order for this cart, with the record written onto it. Absent on older builds. */
   order?: Order | null
+  /** A payment the server holds a record of for this cart, with no order written for it. */
+  payment?: RestoredPayment | null
   simulated: boolean
 }
 
@@ -256,6 +258,48 @@ export async function getSession(id: string): Promise<SessionState> {
 
 export async function resetSession(id: string): Promise<void> {
   await call(`/api/session/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+/** A manual payment request's answer. 200 and 409 are both answers, read by name; anything else throws. */
+export interface MaintenanceAnswer {
+  status: number
+  body: Record<string, unknown>
+}
+
+async function answer(res: Response): Promise<MaintenanceAnswer> {
+  if (res.status !== 200 && res.status !== 409) throw await failure(res)
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> }
+}
+
+/**
+ * Ask the server to record the purchase a held payment paid for (`recover`), or to deliver an
+ * outcome report owed to Visa (`report`). One request per call, never retried here. Names only
+ * the conversation and its own purchase: who is asking is the request's own identity, and the
+ * server refuses anything that is not theirs.
+ */
+export async function paymentMaintenance(
+  action: 'recover' | 'report', sessionId: string, reference = '',
+): Promise<MaintenanceAnswer> {
+  return answer(await call(`/api/payments/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id: sessionId, reference }),
+  }))
+}
+
+/**
+ * Hand Visa's own authentication of a cancellation to the server, which verifies it before
+ * anything is cancelled. `result` is what Visa's ceremony produced in this browser; this
+ * function never makes one up, and is not called without one.
+ */
+export async function cancelInstruction(
+  sessionId: string, holdId: string, result: Record<string, unknown>,
+): Promise<MaintenanceAnswer> {
+  return answer(await call('/api/payments/assurance', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id: sessionId, hold_id: holdId, intent: 'cancel', result }),
+  }))
 }
 
 export interface KpiReport {

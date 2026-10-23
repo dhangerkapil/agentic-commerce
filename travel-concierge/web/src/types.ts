@@ -64,8 +64,25 @@ export interface PaymentRail {
 export interface PurchasePayment {
   provider: string
   simulated: boolean
-  /** `simulated`, `authorized`, `declined`, `unknown`, `not_sent` or `failed_safe`. */
+  /**
+   * `simulated`, `authorized`, `declined`, `unknown`, `not_sent` or `failed_safe` as the
+   * purchase recorded it; on a rail that keeps payment records, the payment's own record as
+   * it stands now — which can also be `reversed`, or `unverified` when that record could
+   * not be read.
+   */
   status: string
+  /** `HELD`, `POSSIBLE` or `NONE`, when the payment's own record was read. */
+  exposure?: string
+  /** What the purchase recorded, when the payment's own record now says something else. */
+  recorded_status?: string
+}
+
+/** A payment the server holds a record of for this conversation's purchase, with no purchase written for it. */
+export interface RestoredPayment {
+  state: string
+  provider?: string
+  attempt?: number | null
+  exposure?: string
 }
 
 /**
@@ -291,6 +308,11 @@ export interface PendingConfirmation {
   expires_at?: string | null
   /** The server's clock when it built this payload, so the countdown never reads this browser's. */
   server_now?: string | null
+  /**
+   * The hold's own id. Not sent by this build: it is needed only to cancel a Visa purchase
+   * instruction made for this hold, which needs Visa's own authentication first.
+   */
+  confirmation_id?: string | null
 }
 
 /** One check a redemption ran, as the server recorded it on the booking. */

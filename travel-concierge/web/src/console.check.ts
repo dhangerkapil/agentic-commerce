@@ -24,6 +24,7 @@ import { CONFIRM_BOOKING, DECLINE_BOOKING, PREPARE_BOOKING, REQUEST_BOOKING } fr
 import { placementLabel, placements } from './trip'
 import { shortDay } from './format'
 import type { SessionState } from './api'
+import { ACTION_LABEL, actionsFor, cancelAnswer, followUpFor, recoverAnswer, reportAnswer, settlesFollowUp } from './followup'
 import type { Itinerary } from './types'
 // The API's own `/api/session` itinerary for the rehearsal's T1 trip, written and checked
 // against the server by `tests/test_day_plan.py`.
@@ -702,6 +703,85 @@ const noop = () => undefined
   expect('intents: Prepare again asks for a new booking hold, distinct from every other control',
     new Set([CONFIRM_BOOKING, DECLINE_BOOKING, REQUEST_BOOKING, PREPARE_BOOKING]).size === 4
     && /\bprepare a new booking\b/i.test(PREPARE_BOOKING) && !approving.test(PREPARE_BOOKING))
+}
+
+// ---- manual payment follow-up --------------------------------------------------------
+{
+  const visa: PaymentRail = { provider: 'visa_sandbox', simulated: false }
+  const simulated: PaymentRail = { provider: 'simulated', simulated: true }
+  const refused = (code: string) => [{
+    name: 'confirm_booking', capability: 'bookings', status: 'error', duration_ms: 1, arguments: {}, summary: '', error_code: code,
+  }]
+  const receipt = (status: string, simulatedPayment = false): Booking => ({
+    confirmed: true, booking_reference: 'AC-CHECK1', payment: { provider: 'visa_sandbox', simulated: simulatedPayment, status },
+  })
+
+  expect('follow-up: a held payment with no booking recorded, from the confirm refusal',
+    followUpFor({ rail: visa, calls: refused('booking_record_unknown') })?.kind === 'held')
+  expect("follow-up: the rail's own check finding an earlier payment held, or unknown, is followed up too",
+    followUpFor({ rail: visa, calls: refused('payment_already_authorized') })?.kind === 'held'
+    && followUpFor({ rail: visa, calls: refused('payment_outcome_unknown') })?.kind === 'unresolved')
+  expect('follow-up: only a payment record that holds nothing settles a follow-up; an absent one never does',
+    settlesFollowUp({ state: 'declined' }) && settlesFollowUp({ state: 'reversed' })
+    && !settlesFollowUp({ state: 'authorized' }) && !settlesFollowUp({ state: 'unknown' }) && !settlesFollowUp(null))
+  expect('follow-up: an earlier authorized attempt is held',
+    followUpFor({ rail: visa, calls: refused('payment_previous_attempt_authorized') })?.kind === 'held')
+  for (const code of ['payment_previous_attempt_unresolved', 'payment_unknown', 'payment_lifecycle_unresolved', 'payment_record_unavailable']) {
+    expect(`follow-up: ${code} reads as unresolved, never as nothing held`,
+      followUpFor({ rail: visa, calls: refused(code) })?.kind === 'unresolved')
+  }
+  expect('follow-up: the simulated rail takes no money, so none is offered',
+    followUpFor({ rail: simulated, calls: refused('booking_record_unknown') }) === null)
+  expect('follow-up: a refusal that settles nothing about money offers none',
+    followUpFor({ rail: visa, calls: refused('itinerary_changed') }) === null)
+  expect('follow-up: a restored payment with no booking is followed up',
+    followUpFor({ rail: simulated, payment: { state: 'authorized' } })?.kind === 'held'
+    && followUpFor({ rail: simulated, payment: { state: 'unknown' } })?.kind === 'unresolved'
+    && followUpFor({ rail: simulated, payment: { state: 'declined' } }) === null)
+  expect('follow-up: a receipt whose payment record says it was reversed is not held',
+    followUpFor({ rail: visa, booking: receipt('reversed') })?.kind === 'not_held')
+  expect('follow-up: a receipt whose payment record cannot be read is unresolved',
+    followUpFor({ rail: visa, booking: receipt('unverified') })?.kind === 'unresolved')
+  expect('follow-up: a receipt still held, or simulated, needs none',
+    followUpFor({ rail: visa, booking: receipt('authorized') }) === null
+    && followUpFor({ rail: visa, booking: receipt('simulated', true) }) === null)
+
+  expect('follow-up: a held payment offers recording and the owed report; an unresolved one only recording; none for nothing held',
+    actionsFor('held').join() === 'recover,report' && actionsFor('unresolved').join() === 'recover'
+    && actionsFor('not_held').length === 0)
+  const labels = Object.values(ACTION_LABEL).join(' ')
+  expect('follow-up: no control offers to confirm, approve, book or pay', !/\b(confirm|approve|pay|book)\b/i.test(labels))
+
+  const recovered = recoverAnswer(200, { recovered: true, state: 'committed', booking: { booking_reference: 'AC-CHECK1' } })
+  expect('recover: a recorded booking is named and settles the action',
+    recovered.done && recovered.text.includes('AC-CHECK1') && recovered.text.includes('Nothing was charged again'))
+  const stillDown = recoverAnswer(409, { recovered: false, state: 'unknown', reason: 'booking_store_unavailable' })
+  expect('recover: a store still failing keeps the payment held and may be asked again',
+    !stillDown.done && stillDown.text.includes('stays held'))
+  const unknownPayment = recoverAnswer(409, { recovered: false, state: 'unknown', exposure: 'POSSIBLE' })
+  expect('recover: an unresolved payment writes nothing and keeps "funds may be held"',
+    !unknownPayment.done && unknownPayment.text.includes('Funds may be held') && unknownPayment.text.includes("don't approve again"))
+  expect('recover: a booking on file whose payment was reversed says no money is held',
+    recoverAnswer(409, { state: 'payment_reversed' }).text.includes('reversed, so no money is held'))
+  expect("recover: someone else's purchase is refused by name, writing nothing",
+    recoverAnswer(409, { recovered: false, state: 'refused', code: 'itinerary_not_found' }).text.startsWith('Refused (itinerary not found)'))
+
+  const sentOnce = reportAnswer(200, { delivered: true, report: 'reported', attempt: 1, remaining: 0 })
+  expect('report: a delivered report is named and settles the action', sentOnce.done && sentOnce.text.includes('attempt 1'))
+  expect('report: another owed report keeps the action offered',
+    !reportAnswer(200, { delivered: true, attempt: 1, remaining: 1 }).done)
+  const uncertain = reportAnswer(409, { delivered: false, reason: 'report_may_have_been_sent' })
+  expect('report: a report that may have left is never offered again', uncertain.done && uncertain.text.includes('never sent again'))
+  expect('report: a report another delivery holds may be asked about again',
+    !reportAnswer(409, { delivered: false, reason: 'report_in_progress' }).done)
+  expect('report: an unpinned schema sends nothing and says the report stays owed',
+    reportAnswer(409, { delivered: false, reason: 'payment_contract_not_pinned' }).text.includes('stays owed'))
+
+  expect('cancel: the fail-closed intake says why by name and cancels nothing',
+    cancelAnswer(409, { accepted: false, code: 'assurance_ceremony_not_configured' }).text.includes('cannot be verified')
+    && cancelAnswer(409, { accepted: false, code: 'assurance_ceremony_not_configured' }).text.endsWith('Nothing was cancelled.'))
+  expect('cancel: an unknown cancellation outcome is not called a cancellation',
+    !cancelAnswer(200, { accepted: true, instruction: { state: 'cancel_unknown' } }).text.includes('was cancelled'))
 }
 
 if (failures.length) {

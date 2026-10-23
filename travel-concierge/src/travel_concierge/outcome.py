@@ -76,6 +76,13 @@ def _payment_unsettled(payment: dict[str, Any] | None) -> bool:
     return bool(payment) and payment.get("state") in ("dispatching", "unknown", "authorized")
 
 
+def _attempted_on_real_rail(itinerary: dict[str, Any]) -> bool:
+    """Whether the itinerary records an approval redeemed for a payment on a rail that keeps records."""
+    from .tools.booking import _real_rail_attempts
+
+    return bool(_real_rail_attempts(itinerary))
+
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -107,6 +114,9 @@ def commitment_steps(turn_id: str | None = None, owner: str | None = None) -> tu
         "approval_withdrawn", "approval_not_explicit", "approval_not_specific",
         "itinerary_mismatch", "itinerary_changed", "amount_changed",
         "empty_itinerary", "over_limit", "incomplete_itinerary", "no_core_component",
+        # Raised when the itinerary could not record that its approval is about to pay on a
+        # rail that keeps payment records: the approval is not redeemed and nothing is sent.
+        "payment_not_started",
     }) | PAYMENT_PREFLIGHT_CODES | PAYMENT_SETTLED_WITHOUT_ORDER
     started, settled = False, True
     approved = results = 0
@@ -184,6 +194,11 @@ async def reconcile(
     except Exception:  # noqa: BLE001 - an unreadable store is an unknown outcome, never a denial
         logger.warning("outcome: could not read the booking store", exc_info=True)
         return {**base, "state": "unknown", "note": "The booking store could not be read."}, None
+    if itinerary and not row and payment is None and _attempted_on_real_rail(itinerary):
+        # The itinerary shows an approval was redeemed for a payment on a rail that keeps
+        # payment records, and that record is not there to say what happened. Absence is not
+        # proof that nothing was sent.
+        payment = {"state": "unknown", "provider": "", "attempt": None, "exposure": "POSSIBLE"}
     if row:
         return {
             **base, "state": "committed", "reference": row.get("bookingReference"),
@@ -255,15 +270,53 @@ async def session_commerce(session_id: str, user_id: str) -> dict[str, Any]:
             return empty
         row = await durable_booking(str(itinerary["id"]))
         if row:
-            return {"pending_confirmation": None, "booking": public_booking(row)}
+            receipt = public_booking(row)
+            receipt["payment"] = await current_payment(str(itinerary["id"]), receipt["payment"])
+            return {"pending_confirmation": None, "booking": receipt}
         restored: dict[str, Any] = {
             "pending_confirmation": await pending_confirmation(session_id, user_id, str(itinerary["id"])),
             "booking": None,
         }
         payment = await payment_state(str(itinerary["id"]))
+        if payment is None and _attempted_on_real_rail(itinerary):
+            payment = {"state": "unknown", "provider": "", "attempt": None, "exposure": "POSSIBLE"}
         if payment:
             restored["payment"] = payment
         return restored
     except Exception:  # noqa: BLE001 - the page still loads; the card simply is not restored
         logger.warning("outcome: could not restore commerce state", exc_info=True)
         return {**empty, "commerce_state": "unavailable"}
+
+
+async def current_payment(itinerary_id: str, recorded: dict[str, Any]) -> dict[str, Any]:
+    """A receipt's payment as the payment's own record says it stands now. Read-only.
+
+    The booking row records how it was paid when it was written; a reversal or a
+    reconciliation can change that afterwards, and the payment record is the authority. A
+    simulated receipt took no payment and is returned as it is. Neither record is rewritten.
+    A real-rail receipt whose payment record cannot be read is ``unverified``, never assumed
+    to still be held or to hold nothing.
+    """
+    if recorded.get("simulated") is not False:
+        return recorded
+    from .payments import keeps_records, ledger
+    from .tools.booking import booking_document_id
+
+    if not keeps_records(str(recorded.get("provider") or "")):
+        return recorded
+
+    now = {**recorded, "recorded_status": recorded.get("status")}
+    try:
+        record = await ledger.read(booking_document_id(itinerary_id))
+    except Exception:  # noqa: BLE001 - unread is unverified, not settled either way
+        logger.warning("outcome: could not read the payment record behind a receipt", exc_info=True)
+        record = None
+    if not record:
+        return {**now, "status": "unverified", "exposure": "POSSIBLE"}
+    state = str(record.get("state") or "unknown")
+    reversal_begun = any(s.get("op") == "reverse" and s.get("state") != "not_sent" for s in record.get("steps") or [])
+    if state == "authorized" and not reversal_begun:
+        return {**now, "status": "authorized", "exposure": "HELD"}
+    if state == "authorized":
+        return {**now, "status": "unknown", "exposure": "POSSIBLE"}
+    return {**now, "status": state, "exposure": str(record.get("exposure") or "POSSIBLE")}

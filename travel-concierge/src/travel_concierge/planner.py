@@ -533,6 +533,8 @@ class Concierge:
             return
         if row is not None and result.outcome.get("attempted"):
             result.booking = outcomes.public_booking(row, reconciled=True)
+            result.booking["payment"] = await outcomes.current_payment(
+                str(row.get("itineraryId") or ""), result.booking["payment"])
         reply = stopped_turn_reply(result.outcome) if cause == DECISION_STOP else None
         if reply is not None:
             result.stop = {"cause": cause}
@@ -786,8 +788,10 @@ class Concierge:
                 result.booking["booked_at"] = stored.get("createdAt")
                 result.booking["consent_record"] = outcomes.public_consent_record(stored.get("consentRecord"))
                 # How it was paid, from the same stored booking, so the receipt drawn now
-                # agrees with the one a reload restores.
-                result.booking["payment"] = outcomes.public_booking(stored)["payment"]
+                # agrees with the one a reload restores — and, on a rail that keeps payment
+                # records, as that record says the payment stands now.
+                result.booking["payment"] = await outcomes.current_payment(
+                    str(booked_from), outcomes.public_booking(stored)["payment"])
 
     def _attach_metrics(self, result: TurnResult) -> None:
         for record in telemetry.turn_events(result.turn_id, kinds=("model",)):

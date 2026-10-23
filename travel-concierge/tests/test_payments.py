@@ -61,6 +61,9 @@ MERCHANT = "Test Merchant"
 USER = "user-1"
 SESSION = "conv-1"
 BUSINESS_REF = "ord-0123456789abcdef01234567"
+#: This application's purchase domain: where the record a payment pays for is kept (an order
+#: in Shopping, a booking in Travel). A reversal reads it there before releasing anything.
+DOMAIN = "order" if "orders" in store.CONTAINERS else "booking"
 TOKEN_NUMBER = "4895370012003478"
 CRYPTOGRAM = "AceY+igABPs3jdwNaDg3MAACAAA="
 VIC_BUNDLE = {
@@ -1197,7 +1200,7 @@ class Rail:
 
 
 def _purchase(hold: str = "cnf-1", amount: str = "120.00") -> provider.Purchase:
-    return provider.Purchase(domain="order", business_ref=BUSINESS_REF, hold_id=hold,
+    return provider.Purchase(domain=DOMAIN, business_ref=BUSINESS_REF, hold_id=hold,
                              amount=amount, currency="USD", description="1 item(s)")
 
 
@@ -3025,7 +3028,7 @@ async def test_a_writer_holds_the_version_its_write_produced_never_a_later_one(p
 async def _authorized(rail) -> principal.PaymentPrincipal:
     payer = rail.bind()
     await rail.instruct(payer)
-    purchase = provider.Purchase(domain="order", business_ref=BUSINESS_REF, hold_id="cnf-1", amount="120.00",
+    purchase = provider.Purchase(domain=DOMAIN, business_ref=BUSINESS_REF, hold_id="cnf-1", amount="120.00",
                                  currency="USD", description="1 item(s)",
                                  recovery={"id": BUSINESS_REF, "userId": USER, "confirmationId": "cnf-1"})
     assert (await rail.provider.execute(purchase)).status == "authorized"
@@ -3183,14 +3186,50 @@ async def test_an_order_recorded_late_is_never_written_onto_another_attempt(rail
     ({"applicationInformation": {"applications": [{"name": "ics_auth", "rFlag": "SOK"}]}}, "authorization_result_missing"),
     ({"applicationInformation": {"applications": [
         {"name": "ics_auth", "rCode": "-1", "reasonCode": "480"}]}}, "authorization_not_successful"),
+    ({"applicationInformation": {"reasonCode": "100", "applications": [
+        {"name": "ics_auth", "rCode": "1", "reasonCode": "100", "rFlag": "SOK", "status": "REVERSED"}]}},
+     "reversed_voided_refunded_or_captured"),
+    ({"applicationInformation": {"reasonCode": "100", "applications": [
+        {"name": "ics_auth", "rCode": "1", "reasonCode": "100", "rFlag": "SOK", "status": "CAPTURED"}]}},
+     "reversed_voided_refunded_or_captured"),
+    ({"applicationInformation": {"status": "SETTLED", "reasonCode": "100", "applications": [
+        {"name": "ics_auth", "rCode": "1", "reasonCode": "100", "rFlag": "SOK"}]}}, "reversed_voided_refunded_or_captured"),
+    ({"applicationInformation": {"status": "DECLINED", "reasonCode": "100", "applications": [
+        {"name": "ics_auth", "rCode": "1", "reasonCode": "100", "rFlag": "SOK"}]}}, "status_not_successful"),
+    ({"applicationInformation": {"reasonCode": "100", "applications": [
+        {"name": "ics_auth", "rCode": "1", "reasonCode": "100", "rFlag": "SOK"},
+        {"name": "ics_decision", "status": "REJECT"}]}}, "status_not_successful"),
 ], ids=["status-declined", "status-review", "rcode0-dflag-reason100", "rcode1-reason481", "rcode1-dreview",
-        "record-level-481", "two-auths-disagree", "no-result-code", "error"])
+        "record-level-481", "two-auths-disagree", "no-result-code", "error", "auth-application-reversed",
+        "auth-application-captured", "application-information-settled", "application-information-declined",
+        "other-application-rejected"])
 def test_an_authorization_succeeds_only_when_every_result_field_agrees(change, mismatch):
     """The review's counterexamples: one positive field (reason 100) settled a record whose
-    status said DECLINED, or whose rCode said 0 and reply flag DDECLINE."""
+    status said DECLINED, or whose rCode said 0 and reply flag DDECLINE; and, in the next
+    review, an authorization application whose codes said success while its own status said
+    REVERSED or CAPTURED. Every status the record states is checked: its own, its application
+    information's and each application's."""
     criteria = {"reference": ATTEMPT_REF, "merchant_id": "testmerchant", "amount": "120.00", "currency": "USD"}
     assert processor.authorization_mismatches(_our_authorization(**change), **criteria) == [mismatch]
     assert processor.authorization_mismatches(_our_authorization(), **criteria) == []
+
+
+@pytest.mark.parametrize("status", ["REVERSED", "CAPTURED"])
+async def test_an_authorization_whose_application_says_it_was_undone_is_never_settled(rail, status):
+    """The 20:56Z review's counterexample, end to end: success codes on the authorization
+    application, and that application's own status saying REVERSED or CAPTURED. Synthetic
+    records, not an observed processor payload."""
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.processor.mode = "review"
+    await rail.provider.execute(_purchase())
+    record = _our_authorization(id="txn-1")
+    record["applicationInformation"]["applications"][0]["status"] = status
+    rail.processor.transactions["txn-1"] = record
+    looked = await rail.provider.reconcile(BUSINESS_REF)
+    assert looked["reconciled"] is False
+    assert (await ledger.read(BUSINESS_REF, USER))["state"] == "unknown"
+    assert processor.undoes_authorization(record) is True
 
 
 async def test_records_of_one_transaction_that_disagree_leave_it_unresolved(rail):
@@ -3232,7 +3271,7 @@ async def test_an_authorized_purchase_offers_exactly_the_record_its_claim_stored
     payer = rail.bind()
     await rail.instruct(payer)
     prepared = {"id": BUSINESS_REF, "userId": USER, "confirmationId": "cnf-1", "lines": [{"sku": "s-1"}]}
-    purchase = provider.Purchase(domain="order", business_ref=BUSINESS_REF, hold_id="cnf-1", amount="120.00",
+    purchase = provider.Purchase(domain=DOMAIN, business_ref=BUSINESS_REF, hold_id="cnf-1", amount="120.00",
                                  currency="USD", description="1 item(s)", recovery=prepared)
     assert (await rail.provider.execute(purchase)).status == "authorized"
     before = rail.sent()
@@ -3260,7 +3299,7 @@ async def test_a_purchase_that_is_not_authorized_offers_nothing_to_write(rail):
     rail.processor.mode = "decline"
     other = BUSINESS_REF + "-2"
     await rail.instruct(payer, hold="cnf-2")
-    declined = provider.Purchase(domain="order", business_ref=other, hold_id="cnf-2", amount="120.00",
+    declined = provider.Purchase(domain=DOMAIN, business_ref=other, hold_id="cnf-2", amount="120.00",
                                  currency="USD", description="1 item(s)")
     assert (await rail.provider.execute(declined)).status == "declined"
     assert (await rail.provider.committed_purchase(other))["state"] == "not_committed"
@@ -3269,7 +3308,7 @@ async def test_a_purchase_that_is_not_authorized_offers_nothing_to_write(rail):
     rail.processor.mode = "approve"
     third = BUSINESS_REF + "-3"
     await rail.instruct(payer, hold="cnf-3")
-    plain = provider.Purchase(domain="order", business_ref=third, hold_id="cnf-3", amount="120.00",
+    plain = provider.Purchase(domain=DOMAIN, business_ref=third, hold_id="cnf-3", amount="120.00",
                               currency="USD", description="1 item(s)")
     assert (await rail.provider.execute(plain)).status == "authorized"
     legacy = await rail.provider.committed_purchase(third)

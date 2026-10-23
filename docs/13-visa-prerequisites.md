@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-23 20:10 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-23 22:00 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -14,17 +14,21 @@ both applications):
   spent once; exclusive use of a purchase instruction by either one purchase or one cancellation; a
   fail-closed assurance intake endpoint; the Cybersource sandbox authorization; outcome reporting under one
   acquisition shared by every path; read-only reconciliation that settles only on consistent evidence; one
-  owned reversal, excluded while the order may be written; an owned, manual recovery that writes the order or
-  booking an authorized payment paid for; and manual delivery of an owed outcome report that provably never
-  left. The guarantees in [What we built](#what-we-built) are what those tests check, including the
-  reviewer's own reproductions. None is observed live, and the
-  [limits](#limits-of-what-the-tests-show) are part of the statement.
+  owned reversal, which reads the order or booking first and is refused while one may be, or is, on file; an
+  owned, manual recovery that writes the order or booking an authorized payment paid for; manual delivery of
+  an owed outcome report that provably never left; and, in the web UI, manual controls for recovery and the
+  owed report and a fail-closed instruction-cancellation control, checked against a scripted server only. The
+  guarantees in [What we built](#what-we-built) are what those tests check, including the reviewer's own
+  reproductions. None is observed live, and the [limits](#limits-of-what-the-tests-show) are part of the
+  statement.
 - **Unfinished engineering**, ours to finish and not something Visa owes: reading an issued credential (it
   waits on an observed `get-transaction-credentials` answer); verifying the passkey ceremony's result (the
   intake refuses until a verifier exists); reporting a reversal to Visa (what `confirmations` expects for one
   is unobserved); reviewing and pinning the tool schemas after discovery, which is also what lets an owed
-  report be sent at all; the screens for cancelling or changing an instruction; and screens for the recovery
-  and owed-report routes, which are authenticated API routes only.
+  report be sent at all; running Visa's ceremony in the browser, without which the cancellation control sends
+  nothing (and the page is not given the hold's id); and changing an instruction, which is not built. None of
+  these can be finished from the material supplied so far without inventing a format, a schema or an
+  assurance, so none was attempted.
 - **Provider-controlled:** the assigned VIC project and its MLE Key-ID, signer registration, ICC/VPP settings
   for the passkey experience, Appendices B and C with the minimal discovery claims, and a VIC-issued credential
   authorizing through the merchant's Smartpay configuration.
@@ -209,16 +213,32 @@ these paths has run against Visa.
   order needs follow-up. Nothing runs the recovery on a timer, and nothing reverses an authorization
   automatically: the owned reversal below is a separate, deliberate provider operation whose own outcome can be
   unresolved.
-- **Writing the paid order and releasing its authorization exclude each other.** Every writer of the order —
-  the checkout or booking itself, and the recovery — first claims finalization on the payment's own record, by
-  a write conditional on the version it read and bound to the attempt that paid; the claim is refused once any
-  reversal step exists. The reversal refuses while a claim is held or once the order is recorded, and writes its
-  own step conditionally, so whichever lands first decides and the other changes nothing. A claim is given back
-  only when every insert failed and a read afterwards found no order, and only by the writer that made it: a
-  writer that took over another's claim (one that stopped, or may still be inserting) never gives it back,
-  because that earlier insert can still land. If the order cannot even be read, the claim stays and the
-  reversal stays refused until a recovery writes the order. A late "order recorded" is bound to the attempt its
-  claim was for, and is never written onto another attempt.
+- **Writing the paid order and releasing its authorization are decided on the payment's record.** Every
+  writer of the order — the checkout or booking itself, and the recovery — first claims finalization on the
+  payment's own record, by a write conditional on the version it read and bound to the attempt that paid; the
+  claim is refused once any reversal step exists. The reversal refuses while a claim is held, uncertain or
+  recorded for the current attempt, and writes its own step conditionally, so whichever lands first decides
+  and the other changes nothing. Where no finalization for the current attempt says the order is absent — a
+  record from before finalization existed, or a claim given back — the reversal reads the order or booking
+  itself first: one on file, legacy or not, keeps the money held (`order_recorded`), and one that cannot be
+  read keeps it held too (`business_record_unverified`). A claim is given back only by the writer that made
+  it, and only on proof that no order exists and none can still be written. A read that finds no order after
+  inserts that raised is not that proof — one of those writes may still be applied — so it leaves the claim
+  `uncertain`, the reversal refused and the money held, for the ordinary insert and the recovery alike. A
+  writer that took over another's claim never gives it back. A late "order recorded" is bound to the attempt
+  its claim was for, and is never written onto another attempt.
+- **An order on file is described with its payment as the payment's record says it stands now.** A receipt
+  returned for an existing order or booking — by the recovery route, by a repeated confirmation, by a reloaded
+  page or by a turn that reads it back — reads the payment's own record on a rail that keeps one. An order
+  whose authorization was reversed, or whose payment is unresolved or cannot be read, is not reported as a
+  committed, paid order (`payment_reversed`, `payment_unresolved`); neither record is rewritten to agree with
+  the other.
+- **A spent approval whose payment record cannot be found stays unresolved.** On a rail that keeps payment
+  records, the cart (or itinerary) records, before the approval is redeemed, that it is redeemed for a
+  payment; if that cannot be written, nothing is redeemed or sent. A repeated confirmation whose payment
+  record then reads as absent, or cannot be read, is answered `payment_previous_attempt_unresolved` — funds may
+  be held, nothing new was sent — and never "request checkout again": absence is not proof that nothing was
+  sent. An approval with no such record, which simply lapsed, is still refused as expired.
 - **A refused repeat keeps the earlier attempt's money in view.** A repeated purchase sends nothing new, and
   its answer carries the earlier attempt's own status, exposure and references — unknown with what it may
   hold, or authorized and held — so the customer is never told "nothing is held, start a new checkout" while
@@ -231,8 +251,11 @@ these paths has run against Visa.
   3. **exactly one** transaction matches the attempt in every respect: this attempt's exact reference and our
      merchant ID; an `ics_auth` application whose result fields all agree it succeeded (`rCode` 1, reason code
      100, reply flag `SOK`, each where present, at least one code present, and no record-level code saying
-     otherwise); no status reporting a failure, review, reversal, void, refund or capture; the purchase's total
-     and currency; no partial authorized amount — and it is the known transaction when there is one;
+     otherwise); no status the record states — its own `status`, its `applicationInformation.status`, or any
+     application's `status` — reporting a reversal, void, refund, credit, capture or settlement, and none
+     reporting a failure or review outside the authorization's own result; no application that reverses,
+     voids, credits or bills; the purchase's total and currency; no partial authorized amount — and it is the
+     known transaction when there is one;
   4. every record of that transaction agrees: the retrieved record and the search's own copies alike. One that
      says otherwise — authorized in one, reversed in another — is a contradiction, kept as such
      (`conflicting_records`);
@@ -281,6 +304,19 @@ these paths has run against Visa.
   an attempt is in flight on the record. A report for an
   authorization known only from reconciliation carries what the attempt can name itself; the processor's own
   codes, never received, are left out rather than invented. Whether Visa accepts such a report is unverified.
+- **Manual follow-up in the web UI, on a rail that keeps payment records.** When a turn's refusal or the
+  restored session shows a payment held with no order recorded, or not settled, the page shows what is known —
+  held, or *funds may be held* — beside the existing unresolved-outcome lock, never instead of it, and offers
+  explicit, one-request controls for the two existing routes: recording the order from the payment record
+  (`POST /api/payments/recover`) and, for a held payment, sending an owed outcome report
+  (`POST /api/payments/report`). Each answer is shown by name; a control whose answer settles the question is
+  withdrawn, and a report that may already have left is never offered again. The one-click checkout (or
+  booking) request is withheld meanwhile, and no control confirms, approves or pays. The requests name only
+  the conversation and its cart or itinerary; the server decides ownership from the request's identity. The
+  instruction-cancellation control hands Visa's ceremony result to `POST /api/payments/assurance` (intent
+  `cancel`) only once a ceremony has produced one: this build has no ceremony, so it sends nothing and says
+  why. These controls are checked in a headless browser against a scripted server, not observed in a
+  deployment.
 - **Engineering policy, not a Visa requirement:** we may also pin Visa's token-encryption certificate (its
   fingerprint or issuing CA, which the toolkit supports as an option) and alert when it rotates. That is our
   own hardening choice (`AC_VISA_JWKS_CERT_SHA256`, unset). Visa has not stated it as a prerequisite, and not
@@ -292,8 +328,9 @@ items, each with its state: credential reader, ceremony verifier, reversal repor
 Visa-owned items this build cannot observe — signer registration, the ICC/VPP settings for consumer
 authentication, VIC to Smartpay — read `unverified`, never `missing`: our unwritten verifier is not evidence
 that Visa's settings are absent. Card enrollment (`enroll-card`) and changing an instruction are not built,
-because they wait on Visa material. Cancelling an instruction is implemented in the provider but not offered in
-the UI, since no instruction can exist before the ceremony does. A paid order or booking is never voided
+because they wait on Visa material. Cancelling an instruction is implemented in the provider and has a
+fail-closed control in the UI, which sends nothing until a Visa ceremony can produce a result: no instruction
+can exist before the ceremony does. A paid order or booking is never voided
 automatically; the same-turn guard flags it for reconciliation instead of deleting it.
 
 **Correction (2026-10-23, morning).** An earlier version of this page called generating our own signing key an
@@ -367,9 +404,32 @@ more defects, each corrected with a regression test in both applications that fa
   leaving that purchase's record in flight for good while the shopper was told nothing had been sent.
 
 The reviewer's tests from the 19:08 UTC review, reproductions included, pass against the corrected tree in both
-applications, and regression tests for each case are in both applications' own suites. What those tests do not
-show is listed under [Limits of what the tests show](#limits-of-what-the-tests-show). The fail-closed
-engineering that does not need Visa is still not finished: the items under *Unfinished engineering* remain.
+applications, and regression tests for each case are in both applications' own suites. The 20:56 UTC review
+then reproduced three more defects and did not accept the late-write window as a documented caveat; they are
+listed next.
+
+**Correction (2026-10-23, 22:00 UTC).** The version reviewed at 20:56 UTC described order finalization and the
+release of its authorization as mutually exclusive, and every status as checked. The reviewer reproduced, in
+both applications:
+
+- An order (or booking) written before finalization claims existed carries no claim, so the reversal released
+  its authorization; the recovery then returned that order as committed with a stale "authorized" receipt.
+- A repeated confirmation whose payment record read back as absent was told to request checkout (or booking)
+  again, although the spent approval may have paid.
+- Reconciliation settled `authorized` when the authorization application's own status said `REVERSED` or
+  `CAPTURED` beside success codes.
+
+It also did not accept the disclosed window — an insert that raised, a read that found no order, and the claim
+given back — as durable recovery. All four are corrected as described above: the reversal reads the order or
+booking first; every existing receipt reads the payment's own record; the cart (or itinerary) records a
+real-rail redemption before it happens, so an absent payment record stays unresolved; every status location
+is checked; and an insert that raised never gives its claim back. The reviewer's 20:56 UTC test files pass
+against the corrected tree, with one exception kept as reported: their earlier case
+`test_reversal_completed_during_recovery_does_not_create_paid_order` (and its booking twin) asserts, as its
+setup, that a reversal succeeds after every in-turn insert raised and a read found nothing. That release is
+exactly what the 20:56 UTC review ruled out, so the reversal is now refused (`order_being_recorded`), the
+recovery writes the order, and the money stays held for it. What the tests do not show is listed under
+[Limits of what the tests show](#limits-of-what-the-tests-show).
 
 ## Limits of what the tests show
 
@@ -383,11 +443,17 @@ the statement:
   (`If-Match` on `_etag` in Cosmos DB), and a create refuses an existing id. The races were reproduced with the
   in-memory store, which applies the same rule; they were not run against Cosmos DB.
 - **The order and the payment record are separate documents,** in separate containers, so no single write
-  covers both. Finalization fences the reversal while the order may be written. One window is not fenced: an
-  insert that the store reported as failed, that a read afterwards did not find, but that the store applies
-  later. The claim has then been given back, and a reversal could go ahead with that order present. Closing it
-  would need both records under one transaction, or an order that stays provisional until its claim is
-  recorded.
+  covers both. The release decision is made on the payment record, and it is never made on a read that found
+  no order after a write that raised: such a write may still be applied, so the claim stays uncertain and the
+  authorization held. The cost is real: once that happens, this application cannot release that
+  authorization at all — the recovery writes the order, after which the reversal is refused for good — so
+  releasing it would be follow-up outside the application. REJECTED: a tombstone written into the order (or
+  booking) container under the same id, which would let a reversal proceed safely, because every reader of
+  that container — the turn outcome, the cart, the history, the status check, the same-turn void — would have
+  to learn to ignore it, and a purchase attempted again after a reversal reuses the same id.
+- **Legacy records.** An order with no finalization is protected by reading it, not by a claim: the read and
+  the reversal step are two operations. New writers claim first, so the reversal's conditional write refuses
+  if a claim lands between them; a writer from before claims existed has no such fence.
 - **A stopped process.** The purchase and consent are stored before anything is sent, and a finalization claim
   left by a stopped writer can be taken over, because the insert is insert-if-absent under the same id; a
   claim taken over is never given back, so its authorization stays held until the order is written. Both were
@@ -395,8 +461,14 @@ the statement:
   reconciliation on a timer.
 - **The processor's fields.** Reconciliation reads `rCode` as Cybersource's REST models describe it (1
   succeeded, 0 declined, −1 error) and reason code 100 as success. The reply flag `SOK` comes from the Simple
-  Order API's reply flags; the REST models call the field only a one-word result. Whether every sandbox
-  Transaction Search and Details record carries these fields, and how soon either reflects a later reversal or
-  capture, are unverified. Until then a missing or contradicting field leaves the purchase unresolved.
+  Order API's reply flags; the REST models call the field only a one-word result. Statuses are read where the
+  REST models place them — the record's own, `applicationInformation`'s and each application's — as free-text
+  descriptions that can only contradict. Whether every sandbox Transaction Search and Details record carries
+  these fields, which status words the sandbox actually uses, and how soon either reflects a later reversal or
+  capture, are unverified; the cases tested are synthetic records, not observed payloads. Until then a
+  missing or contradicting field leaves the purchase unresolved.
 - **Reporting.** Nothing is reported to Visa until the `confirmations` schema is observed and pinned, so
   delivery is tested only against a fake. Whether Visa accepts a report is unverified.
+- **The UI.** The follow-up and cancellation controls are checked in a headless browser (happy-dom) against a
+  scripted server, in both applications. They are not deployed and were not observed in a real browser; on the
+  deployed build the rail is simulated, where they do not appear.

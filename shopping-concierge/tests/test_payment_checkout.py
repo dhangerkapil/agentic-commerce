@@ -11,6 +11,7 @@ each outcome. ``test_payments.py`` covers the provider itself.
 from __future__ import annotations
 
 import asyncio
+import copy
 import inspect
 import json
 import re
@@ -454,7 +455,9 @@ def test_an_authorized_payment_whose_order_cannot_be_written_is_recovered_withou
     rail.bind(user=USER, session=SESSION)
     recovered = asyncio.run(checkout.recover_order(cart_id))
     assert (recovered["recovered"], recovered["state"]) == (True, "committed")
-    assert recovered["order"]["payment"] == {"provider": "visa_sandbox", "simulated": False, "status": "authorized"}
+    # Described from the payment's own record as it stands now, beside what the row recorded.
+    assert recovered["order"]["payment"] == {"provider": "visa_sandbox", "simulated": False, "status": "authorized",
+                                             "exposure": "HELD", "recorded_status": "authorized"}
     (order,) = _orders()
     assert (order["confirmationId"], order["cartId"], order["payment"]["status"]) == (hold_id, cart_id, "authorized")
     assert order["payment"]["references"]["processorTransactionId"] == "txn-1" and order["recoveredAt"]
@@ -590,18 +593,211 @@ def test_a_written_order_keeps_its_authorization_from_being_reversed(client, rai
     assert (asyncio.run(ledger.read(business_ref, USER))["state"], len(_orders())) == ("authorized", 1)
 
 
-def test_an_order_verified_absent_gives_its_claim_back_and_a_reversal_then_bars_any_order(client, rail, monkeypatch):
-    """Every insert failed and a read afterwards found no order: the claim is given back, so
-    the authorization may be released, and once it is no recovery writes the order."""
+def test_an_order_read_absent_after_failed_inserts_keeps_its_authorization_held(client, rail, monkeypatch):
+    """The 20:56Z review: a read that finds no order after inserts that raised is not proof
+    the order is absent — the store may still apply one of those writes. The claim stays
+    uncertain, so the authorization is not released, and a write that lands late is the
+    order the payment paid for: recovery recognises it, writes nothing twice, and the money
+    stays held for it."""
     cart_id, hold_id, result = _unrecorded(client, rail, monkeypatch)
     _refused(result, "order_record_unknown")
     business_ref = checkout.order_document_id(cart_id)
-    assert asyncio.run(ledger.read(business_ref, USER))["finalization"]["state"] == "released"
+    record = asyncio.run(ledger.read(business_ref, USER))
+    assert (record["state"], record["finalization"]["state"]) == ("authorized", "uncertain")
     rail.bind(user=USER, session=SESSION)
-    assert asyncio.run(rail.provider.reverse(business_ref))["reversed"] is True
+    sent = len(rail.processor.requests)
+    assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "order_being_recorded"}
+    # One of the writes that raised is applied late, exactly as it was sent.
+    late = {**record["recovery"], "payment": {"provider": "visa_sandbox", "simulated": False, "status": "authorized"}}
+    assert asyncio.run(store.create("orders", late)) is True
     recovered = asyncio.run(checkout.recover_order(cart_id))
-    assert (recovered["recovered"], recovered["state"]) == (False, "not_committed")
-    assert _orders() == []
+    assert (recovered["recovered"], recovered["state"]) == (False, "committed")
+    # The claim stays uncertain over an order now on file: the reversal is still refused.
+    assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "order_being_recorded"}
+    assert len(_orders()) == 1 and len(rail.processor.requests) == sent
+    assert asyncio.run(ledger.read(business_ref, USER))["state"] == "authorized"
+
+
+def test_a_recovery_whose_inserts_fail_never_releases_the_authorization(client, rail, monkeypatch):
+    """The same rule on the manual path: a recovery whose every insert raised, then read no
+    order, leaves the claim uncertain; a later recovery writes the order."""
+    cart_id, hold_id, result = _unrecorded(client, rail, monkeypatch)
+    _refused(result, "order_record_unknown")
+    business_ref = checkout.order_document_id(cart_id)
+    seen = _order_store_fails(monkeypatch, checkout.ORDER_INSERT_ATTEMPTS)
+    rail.bind(user=USER, session=SESSION)
+    failed = asyncio.run(checkout.recover_order(cart_id))
+    assert (failed["recovered"], failed["state"], seen["n"]) == (False, "unknown", checkout.ORDER_INSERT_ATTEMPTS)
+    held = asyncio.run(ledger.read(business_ref, USER))["finalization"]
+    assert (held["state"], held["by"]) == ("uncertain", "recovery")
+    assert asyncio.run(rail.provider.reverse(business_ref))["reason"] == "order_being_recorded"
+    recovered = asyncio.run(checkout.recover_order(cart_id))
+    assert (recovered["recovered"], recovered["state"]) == (True, "committed") and len(_orders()) == 1
+
+
+def test_a_legacy_order_without_finalization_keeps_its_authorization_from_being_reversed(client, rail):
+    """The 20:56Z review's P1: an order written before finalization claims existed has none,
+    and the reversal used to release its authorization. The order row itself is read first."""
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    _agree()
+    assert _confirm(cart_id, hold_id).get("order_status") == "confirmed"
+    business_ref = checkout.order_document_id(cart_id)
+    record = asyncio.run(ledger.read(business_ref, USER))
+    record.pop("finalization")
+    asyncio.run(store.upsert("payments", {k: v for k, v in record.items() if not k.startswith("_")}))
+    rail.bind(user=USER, session=SESSION)
+    sent = len(rail.processor.requests)
+    assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "order_recorded"}
+    assert len(rail.processor.requests) == sent
+    assert asyncio.run(ledger.read(business_ref, USER))["state"] == "authorized"
+    recovered = asyncio.run(checkout.recover_order(cart_id))
+    assert (recovered["state"], recovered["order"]["payment"]["status"]) == ("committed", "authorized")
+
+
+def test_an_order_row_whose_order_cannot_be_read_keeps_its_authorization(client, rail, monkeypatch):
+    """With no finalization to go on, an order that cannot be read is not an order known to
+    be absent: the reversal is refused rather than sent."""
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    _agree()
+    assert _confirm(cart_id, hold_id).get("order_status") == "confirmed"
+    business_ref = checkout.order_document_id(cart_id)
+    record = asyncio.run(ledger.read(business_ref, USER))
+    record.pop("finalization")
+    asyncio.run(store.upsert("payments", {k: v for k, v in record.items() if not k.startswith("_")}))
+    real_read = store.read
+
+    async def unreadable(container, item_id, user_id=None):
+        if container == "orders":
+            raise RuntimeError("offline: the order store cannot be read")
+        return await real_read(container, item_id, user_id)
+
+    monkeypatch.setattr(store, "read", unreadable)
+    rail.bind(user=USER, session=SESSION)
+    assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "business_record_unverified"}
+
+
+@pytest.mark.parametrize(("ledger_state", "steps", "status", "state"), [
+    ("reversed", [], "reversed", "payment_reversed"),
+    ("authorized", [{"op": "reverse", "state": "unknown"}], "unknown", "payment_unresolved"),
+    ("unknown", [], "unknown", "payment_unresolved"),
+], ids=["reversed-before-the-fix", "reversal-unresolved", "outcome-unknown"])
+def test_an_order_on_file_is_never_reported_paid_over_its_payment_records_word(
+    client, rail, ledger_state, steps, status, state,
+):
+    """The 20:56Z review's P1, second half: an existing order row was returned as committed and
+    paid while its payment's record said the authorization was reversed. The payment's own
+    record is read before an existing receipt is returned, and neither record is rewritten to
+    agree with the other."""
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    _agree()
+    assert _confirm(cart_id, hold_id).get("order_status") == "confirmed"
+    business_ref = checkout.order_document_id(cart_id)
+    record = asyncio.run(ledger.read(business_ref, USER))
+    record.update(state=ledger_state, exposure="NONE" if ledger_state == "reversed" else "HELD")
+    record["steps"] = record["steps"] + [{**s, "clientReference": business_ref + "-a1"} for s in steps]
+    asyncio.run(store.upsert("payments", {k: v for k, v in record.items() if not k.startswith("_")}))
+    rail.bind(user=USER, session=SESSION)
+    recovered = asyncio.run(checkout.recover_order(cart_id))
+    assert (recovered["recovered"], recovered["state"], recovered["payment"]["status"]) == (False, state, status)
+    assert "nothing was charged a second time" not in recovered["order"]["message"]
+    assert recovered["order"]["payment_follow_up"] is True
+    # Neither record was rewritten to agree with the other.
+    (order,) = _orders()
+    assert order["payment"]["status"] == "authorized"
+    assert asyncio.run(ledger.read(business_ref, USER))["state"] == ledger_state
+    # The confirm path's resume answers the same way, and so does a reloaded page.
+    _agree("turn-yes-again")
+    resumed = _confirm(cart_id, hold_id)
+    assert resumed["payment"]["status"] == status and resumed.get("payment_follow_up") is True
+    restored = asyncio.run(outcome.session_commerce(SESSION, USER))
+    assert restored["order"]["payment"]["status"] == status
+
+
+def test_a_reconciliation_that_settles_the_payment_is_what_the_receipt_then_says(client, rail):
+    """A lifecycle change made by reconciliation is read the same way: an order on file whose
+    payment was unknown is reported unresolved, and authorized once reconciliation settles it."""
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    _agree()
+    assert _confirm(cart_id, hold_id).get("order_status") == "confirmed"
+    business_ref = checkout.order_document_id(cart_id)
+    record = asyncio.run(ledger.read(business_ref, USER))
+    authorized = copy.deepcopy(record)
+    record.update(state="unknown", exposure="HELD")
+    asyncio.run(store.upsert("payments", {k: v for k, v in record.items() if not k.startswith("_")}))
+    rail.bind(user=USER, session=SESSION)
+    assert asyncio.run(checkout.recover_order(cart_id))["state"] == "payment_unresolved"
+    asyncio.run(store.upsert("payments", {k: v for k, v in authorized.items() if not k.startswith("_")}))
+    settled = asyncio.run(checkout.recover_order(cart_id))
+    assert (settled["state"], settled["order"]["payment"]["status"]) == ("committed", "authorized")
+
+
+@pytest.mark.parametrize("read", ["missing", "exception"])
+def test_a_spent_approval_whose_payment_record_is_not_found_is_never_offered_again(client, rail, monkeypatch, read):
+    """The 20:56Z review's P2: the payment record read back as absent and the spent approval was
+    answered "Request checkout again". Absence is not proof nothing was sent: the cart records,
+    before the redeem, that the approval was used on a rail that keeps payment records."""
+    cart_id, hold_id, result = _unrecorded(client, rail, monkeypatch)
+    _refused(result, "order_record_unknown")
+    business_ref = checkout.order_document_id(cart_id)
+    cart = asyncio.run(store.read("carts", cart_id, USER))
+    assert [(a["holdId"], a["ledger"], a["rail"]) for a in cart["paymentAttempts"]] == [
+        (hold_id, business_ref, "visa_sandbox")]
+    real_read = ledger.read
+
+    async def gone(ref, user_id=None):
+        if ref == business_ref:
+            if read == "exception":
+                raise RuntimeError("offline: the payment record cannot be read")
+            return None
+        return await real_read(ref, user_id)
+
+    monkeypatch.setattr(ledger, "read", gone)
+    rail.bind(user=USER, session=SESSION)
+    sent = rail.sent()
+    _agree("turn-yes-again")
+    again = _confirm(cart_id, hold_id)
+    _refused(again, "payment_previous_attempt_unresolved")
+    assert (again["payment_exposure"], again["payment_new_attempt"]) == ("POSSIBLE", False)
+    assert "not to confirm again" in again["remedy"] and "fresh confirmation" not in again["remedy"]
+    assert rail.sent() == sent
+    state, _ = asyncio.run(outcome.reconcile(session_id=SESSION, user_id=USER, turn_id="turn-yes-again"))
+    assert state["state"] == "unknown"
+
+
+def test_an_approval_that_was_never_used_for_a_payment_is_still_refused_as_expired(client, rail):
+    """The other side of the same rule: a cart with no recorded payment attempt and no payment
+    record is an approval that simply lapsed, and the shopper is told to check out again."""
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    asyncio.run(store.delete("confirmations", hold_id, USER))
+    _agree()
+    refused = _confirm(cart_id, hold_id)
+    _refused(refused, "unknown_confirmation")
+    assert "paymentAttempts" not in asyncio.run(store.read("carts", cart_id, USER))
+
+
+def test_a_payment_attempt_that_cannot_be_recorded_spends_nothing(client, rail, monkeypatch):
+    """The cart records the attempt before the redeem; if it cannot, the approval is not spent
+    and nothing is sent."""
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    real_upsert = store.upsert
+
+    async def carts_fail(container, doc, **kwargs):
+        if container == "carts" and doc.get("paymentAttempts"):
+            raise RuntimeError("offline: the cart cannot be written")
+        return await real_upsert(container, doc, **kwargs)
+
+    monkeypatch.setattr(store, "upsert", carts_fail)
+    sent = rail.sent()
+    _agree()
+    _refused(_confirm(cart_id, hold_id), "payment_not_started")
+    assert asyncio.run(store.read("confirmations", hold_id, USER)) is not None
+    assert rail.sent() == sent and _orders() == []
 
 
 def test_an_order_whose_fate_is_unknown_keeps_its_authorization_and_recovery_finishes_it(client, rail, monkeypatch):
