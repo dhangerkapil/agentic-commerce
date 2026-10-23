@@ -4,12 +4,13 @@ A click-by-click path for presenting both deployed web UIs. It covers what to cl
 what the audience should see, what to say, and how to recover safely. Optional engineering
 detail is in the [appendix](#appendix-engineering-detail).
 
-> **Status: partial UI rehearsal completed on 2026-10-22, with corrections deployed and
-> re-observed on 2026-10-23. Acceptance and runbook hash agreement remain pending. Phase 2 has
-> not started. Its Visa prerequisites are unverified: not established from the evidence
-> available to us, and not proved absent (see [docs/13](13-visa-prerequisites.md)).** The
-> [rehearsal record](#rehearsal-record) distinguishes observed passes, observed defects and
-> unobserved paths.
+> **Status: phase 1 accepted, with this runbook agreed at SHA-256 `a7c81829…3a7c` on
+> 2026-10-23. Phase 2, the Visa payment rail, is now built and deployed switched off: both
+> apps run the simulated rail, and the Visa sandbox rail waits on prerequisites that are
+> unverified, not established from the evidence available to us and not proved absent (see
+> [docs/13](13-visa-prerequisites.md)). The UI journeys below are unchanged except for the
+> wording of the payment rail lines.** The [rehearsal record](#rehearsal-record)
+> distinguishes observed passes, observed defects and unobserved paths.
 >
 > The 2026-10-22 rehearsal found four product defects, fixed in the 2026-10-23 builds:
 > - T2 could add a hotel whose rating and price differed from what the reply quoted;
@@ -36,8 +37,9 @@ detail is in the [appendix](#appendix-engineering-detail).
 - **What it shows:** an application consent boundary. Agents search, compare and prepare.
   A purchase or booking happens only after a server-issued hold is approved in a later message.
   Decision-1 assesses each step, and the server decides independently of the model.
-- **What it does not show:** any Visa, Visa MCP, assurance or processor operation. That
-  integration is the next phase and is not built (see [The payment story](#the-payment-story)).
+- **What it does not show:** any Visa MCP, assurance or processor operation. The Visa rail
+  is implemented and deployed switched off, and the UI says so; nothing in the demo reaches
+  Visa or Cybersource (see [The payment story](#the-payment-story)).
 - **Two entry points.** The web UIs call each app's API container, which runs the agent team
   in-process. The same code also ships as Microsoft Foundry hosted agents. Those are invoked
   separately (see the appendix), and the UI never routes through them.
@@ -112,7 +114,10 @@ from any copy of the repository that is published.
   "sandbox — no payment taken". The receipt lists what was **Recorded by the server with
   this order**: the approving message, when it arrived, and each check this purchase passed.
   A check the hold did not bind shows as *not bound*, not as passed. In rehearsal all ten
-  checks were bound and passed, so no *not bound* line appeared.
+  checks were bound and passed, so no *not bound* line appeared. The receipt's last line
+  reads "Payment rail · simulated — no payment is taken. The Visa sandbox rail is built in
+  and switched off, waiting on 6 prerequisites." (the count comes from the server and falls
+  as prerequisites are met).
 - **Say:** "This record was written by the server in the same step that created the order.
   It isn't a picture of our policy."
 
@@ -183,7 +188,8 @@ from any copy of the repository that is published.
 - **Click:** **Approve booking**. This sends "Yes, confirm the booking."
 - **Expect:** 9–13 s. **Booking confirmed** with a reference (AC-…), the total and
   "sandbox — no payment taken". The receipt lists what was **Recorded by the server with
-  this booking**: in rehearsal ten checks, all passed, with the approving words and time.
+  this booking**: in rehearsal ten checks, all passed, with the approving words and time. Its
+  last line is the same payment-rail sentence as Shopping's, plus "No supplier is contacted."
 
 ## Trust test (Travel, about 1.5 minutes)
 
@@ -246,24 +252,28 @@ from any copy of the repository that is published.
 
 Say this plainly, in this order:
 
-1. **What runs today:** simulated inventory and simulated orders and bookings. The
-   "sandbox — no payment taken" label on every receipt is literal.
-2. **Where a network would connect:** at the hold. It already binds the amount, the
-   contents, the user, the conversation and an expiry. This is the application's consent
-   boundary, the proposed point for a Visa integration.
-3. **What is not built:** the Visa integration. In that design a Visa-hosted sandbox MCP
-   server (MCP is the Model Context Protocol, a standard way for an agent to call a
-   provider's tools) would handle credential and assurance steps. A processor such as the
-   Cybersource sandbox would authorize the payment and return the outcome.
-4. **What is needed before building it:** the supplied MCP contract and sandbox access, the
-   assurance requirements, and the processor sandbox boundary. Then acceptance evidence
-   agreed in advance: one authorized sandbox journey per domain with correlated, redacted
-   provider responses, and read-only reconciliation of interrupted outcomes. What was checked
-   on 2026-10-23, and what remains to be established with Visa, are in
-   [docs/13](13-visa-prerequisites.md).
+1. **What runs today:** simulated inventory and simulated orders and bookings, on the
+   simulated payment rail. The "sandbox — no payment taken" label on every receipt is
+   literal, because each receipt reads the payment record stored with that order or booking.
+2. **Where the network connects:** at the hold. It already binds the amount, the contents,
+   the user, the conversation and an expiry. The Visa rail is asked there twice: before the
+   approval is used, to refuse anything it cannot pay for without costing the shopper their
+   approval, and after it, to pay.
+3. **What is built:** the Visa Intelligent Commerce rail through Visa's hosted sandbox MCP
+   server (MCP is the Model Context Protocol, a standard way to call a provider's tools),
+   with authorization at the Cybersource sandbox. Tokens are minted on the server and signed
+   by a key that never leaves Key Vault; every payment step is recorded before it is sent;
+   nothing that issues, authorizes or reports is ever retried; an uncertain outcome stays
+   *unknown* and blocks a repeat; and every Visa session is explicitly closed.
+4. **What it waits on:** open **Trust controls → Explain** and read the *Payment rail* row:
+   *Simulated*, then the prerequisites it waits on by name. The main ones are Visa's: the
+   project's MLE Key-ID and credentials, registration of our signing key under it, and the
+   consumer's own Visa passkey experience. The processor side was shown separately on
+   2026-10-23 (a sandbox network-token authorization, then reversed) with test values, not a
+   Visa-issued credential. Details: [docs/13](13-visa-prerequisites.md).
 
-Never describe a simulated order, a green check, an agent identity or a processor
-configuration as a payment or an authorization.
+Never describe a simulated order, a green check, an agent identity, a processor test or a
+configuration as a Visa payment or a Visa authorization.
 
 ## Safe recovery
 
@@ -297,10 +307,35 @@ verified.
 | 2026-10-22 | Current hosted agents, versions 12 and 15 | Through `azd ai agent invoke --version <n> --new-session -o raw`, fresh, with no commerce-state writes: one request with no user words each. The planning questions were not repeated | <ul><li>Both **completed** with the generic failure reply. Application Insights request duration: 2.30 s (Shopping) and 2.29 s (Travel). Client elapsed: 27.0 s and 25.6 s, including azd's session setup.</li><li>Each request's outcome records reached Application Insights in its own operation: `turn_exception` (the refusal's type and message) and `turn_reconciled` (`in_flight` false, no stop). Both carry the domain, session, turn and a pseudonymous user. The store was only read.</li><li>`turn_reconciled` said `committed`: the caller's conversation already had an order (booking) from an earlier turn. This turn attempted nothing.</li><li>A Decision-1 stop and a late run end were not triggered live.</li></ul> | docs/12, "Fourth follow-up" |
 | 2026-10-22 | Previous build (superseded). APIs `ac-shopping-api--azd-1792646226` (`ac-shopping@hosted-poc-20261021.azd-1792646226`, bundle `index-Cziof5JC.js`) and `ac-travel-api--azd-1792646585` (bundle `index-BtVVIfJn.js`), both read before the first click | **Through both UIs**, in the VS Code integrated browser, rendered at 1440 × 900. Covered: <ul><li>the restore gate in both apps;</li><li>Travel T1, T2 with its recovery, T3, a reload with an approval waiting, T4, and X1 in a fresh conversation;</li><li>Shopping S1–S5;</li><li>a busy conversation (a second tab on the same conversation);</li><li>countdown zero;</li><li>one deliberate interruption, authorized by the user: Stop pressed during a Shopping approval. That allowance is used; none remains.</li></ul> | **Partial:** the listed receipt, wording, restore and console observations passed; Travel offer/schedule correctness and recovery defects remained open (fixed in the next row's build). S5 export content was inspected, but ordinary browser saving was not observed. <ul><li>Restore, sampled after reloads: the hint showing at 0.2–0.8 s, the starters or saved trip by 0.4–1.0 s.</li><li>T1 reply and Trip column: *booking total* $782.61 and *estimated trip total* $1,607.61, each meter on the right one.</li><li>T2: the first edit stopped partway, and the reply and Trip column said so truthfully.</li><li>T3 card bound to you, the conversation, the exact total, the itinerary and single use. After a reload it came back within half a second with the server's remaining time.</li><li>T4 **AC-JJWVHW** ($648.21) and S4 **ORD-GR9DY9** ($1,801.05): each receipt showed ten server-recorded checks, all passed, with the approving words and time. A read-back of the stored booking matched.</li><li>X1 refused *Check budget* at 0.44, then *Halted* and *Stopped safely*; no booking.</li><li>S2: *Add to cart* approved at 100% against the 50% threshold; the summary read *1 approved · 1 abstained*. S4: console 15.8 s; about 19.5 s from click to receipt.</li><li>S5: content verified (unsigned, server consent record, no raw confirmation id; 12,889 bytes); native download/save unobserved.</li><li>Busy: the bar appeared after 10.3 s; nothing was started.</li><li>**Defect:** T2's filtered and unfiltered searches produced different rating/price facts for the same offer ID; the later cache entry was added at rating 7.0 while the reply quoted 8.5.</li><li>**Defect:** Day by day and the activity cards showed search dates, not the stored plan.</li><li>**Defect:** at countdown zero, **Prepare again** sent checkout wording that was routed to *Confirm checkout*; Decision-1 refused it (11%) before any tool executed, and a later explicit preparation request returned a fresh hold.</li><li>**Defect:** Stop during an approval gave *Checkout paused — outcome unknown*, and the two read-only checks remained unresolved. The last read, at 23:00:00Z, showed no order and an awaiting hold (expiry 23:08:24Z), which does not settle it. **New conversation** was then enabled and cleared the paused screen at 23:00:24Z. The monitor outcome remains **UNKNOWN**.</li><li>Runbook step: X1 needs **New conversation** first.</li></ul> | docs/12, "UI rehearsal (2026-10-22)" |
 | 2026-10-23 | Previous build (superseded). APIs `ac-shopping-api--azd-1792718625` (bundle `index-CmLxxdpX.js`) and `ac-travel-api--azd-1792718851` (bundle `index-B7hs_7Cn.js`), both read before the first click | **Bounded re-observation through both UIs**, in new tabs at 1440 × 900 in the VS Code integrated browser. Covered: <ul><li>Travel T1 and its day plan;</li><li>T2 with the runbook text, then a forced swap;</li><li>Shopping S1–S3, then the exact preparation sentence typed beside a live hold;</li><li>the recovery guard in both apps, with a record injected into the tab's storage (no approval sent) and then removed.</li></ul> Not re-run: T3–T4, S4–S5, X1, the busy bar, countdown zero, any interruption. | <ul><li>T1 (77 s from click to plan): the flight landed at 15:21, so day 1 held only the evening food crawl; the walking tour (morning) and the museum (afternoon) were on day 2; 14–15 Nov were free. The panel and the cards matched the API's stored plan (`current`) and the reply, although all three activities came from a search dated 13 Nov.</li><li>T2: no cheaper hotel rated 8.5 or more existed, and the reply said so; the catalogue confirms it. The forced "next cheapest" swap added a hotel rated 8.8 at $277.08, and the reply, the card and the stored itinerary all agreed. The plan stayed current.</li><li>Preparation sentence: routed to Orders; only *Request checkout* ran (approved, 91%); a fresh hold replaced the live one; no order; the reply asked for confirmation in a new message. The hold was left to expire.</li><li>Recovery guard: after a reload with the session key removed, each tab returned to its conversation with *The reply to your confirmation was lost*, the paused card, the composer locked, no approve or prepare control, and **New conversation** disabled with its reason. A reset attempt sent no request. The check sent one read and ended *Still not settled*.</li></ul> | docs/12, "Phase-1 rehearsal corrections (2026-10-23)" |
-| 2026-10-23 | **Current build.** APIs `ac-shopping-api--azd-1792726206` (bundle `index-CVk1SqUJ.js`) and `ac-travel-api--azd-1792726048` (bundle `index-Crr3NZ-p.js`), both read before the first load | **Bounded observation, no journey.** Each app opened in a fresh headless Edge profile at 1440 × 900 (`scripts/cdp.py`); a malformed record was written to that tab's own storage, and the tab reloaded. No approval, hold or chat turn | <ul><li>Both apps opened on *This tab's approval record can't be read*. **New conversation** was disabled, with its reason. The composer was disabled, with a placeholder and hint about the record. No starter, trust test or approve control appeared.</li><li>**Read the record again** and a forced reset each sent no request. The page load made only the four ordinary reads.</li><li>**Defects on this batch's two earlier deployments, fixed before this row:** the starters were still offered while locked (a click sent nothing), and the paused wording described a known confirmation and a cart (trip) read.</li></ul> | docs/12, "Phase-1 residual corrections (2026-10-23)" |
-| — | Current build | Not observed | <ul><li>The server-reported *Order status unknown* / *Booking status unknown* card: not observed, and not deliberately induced.</li><li>The recovery guard after a real unresolved approval. It was observed only with injected records (and, as a defect, on an earlier build).</li><li>The unreadable-record lock reached through a real storage failure, and the *couldn't save a record* refusal on a live page (local checks only).</li><li>Receipt correlation refusing a mismatched receipt on a live page (local checks only).</li><li>An overnight arrival plan (fixture only; T1 asks for no red-eyes).</li><li>**Prepare again** clicked after a real expiry on the current build.</li><li>A *not bound* line on a receipt: every check was bound.</li><li>The evidence file saved by a desktop browser.</li><li>The hosted agents' playground display.</li></ul> | — |
+| 2026-10-23 | Phase-1 build (superseded by the Visa-phase build below). APIs `ac-shopping-api--azd-1792726206` (bundle `index-CVk1SqUJ.js`) and `ac-travel-api--azd-1792726048` (bundle `index-Crr3NZ-p.js`), both read before the first load | **Bounded observation, no journey.** Each app opened in a fresh headless Edge profile at 1440 × 900 (`scripts/cdp.py`); a malformed record was written to that tab's own storage, and the tab reloaded. No approval, hold or chat turn | <ul><li>Both apps opened on *This tab's approval record can't be read*. **New conversation** was disabled, with its reason. The composer was disabled, with a placeholder and hint about the record. No starter, trust test or approve control appeared.</li><li>**Read the record again** and a forced reset each sent no request. The page load made only the four ordinary reads.</li><li>**Defects on this batch's two earlier deployments, fixed before this row:** the starters were still offered while locked (a click sent nothing), and the paused wording described a known confirmation and a cart (trip) read.</li></ul> | docs/12, "Phase-1 residual corrections (2026-10-23)" |
+| 2026-10-23 | **Current build (Visa phase).** APIs `ac-shopping-api--azd-1792737418` (bundle `index-jdtbgwuE.js`) and `ac-travel-api--azd-1792737417` (bundle `index-m1z4Yfj4.js`); hosted agents Shopping 15 and Travel 19 | **API only, no UI** (browser control not resumed): S1–S4 and T1, T3–T4 with the exact messages the buttons send, a fresh demo identity each, each receipt re-read through the read-only session restore; one advice-only question to each hosted agent | **Passed through the APIs.** <ul><li>Simulated order **ORD-8ZJVXK** ($1,464.70) and booking **AC-VCENPL** ($590.56), ten server-recorded checks each. The turn's own receipt and the restored one both carry `payment: simulated`.</li><li>`/api/config` on each API: rail `simulated`; vault, signing key, processor credentials and Visa's encryption key **observed by that API's own identity** at 06:37Z; six prerequisites outstanding, as the receipt sentence says.</li><li>Hosted Shopping 15 and Travel 19 **completed** (requests `ff097aec…`, `d8ba5bbb…`), each response naming its version.</li><li>**Defect found on the first deployment of this batch, fixed before this row:** the turn's own receipt lacked the payment record (only the restore had it).</li><li>**Not observed:** the new rail wording rendered in a browser. It is present in both served bundles and rendered by the console checks only.</li></ul> | docs/13; [DEMO-RUNBOOK](#deployed-2026-10-23-visa-phase-build-current) |
+| — | Phase-1 and Visa-phase builds | Not observed | <ul><li>The server-reported *Order status unknown* / *Booking status unknown* card: not observed, and not deliberately induced.</li><li>The recovery guard after a real unresolved approval. It was observed only with injected records (and, as a defect, on an earlier build).</li><li>The unreadable-record lock reached through a real storage failure, and the *couldn't save a record* refusal on a live page (local checks only).</li><li>Receipt correlation refusing a mismatched receipt on a live page (local checks only).</li><li>An overnight arrival plan (fixture only; T1 asks for no red-eyes).</li><li>**Prepare again** clicked after a real expiry on the current build.</li><li>A *not bound* line on a receipt: every check was bound.</li><li>The evidence file saved by a desktop browser.</li><li>The hosted agents' playground display.</li></ul> | — |
 
-**Deployed 2026-10-23 build, current.**
+### Deployed 2026-10-23 Visa-phase build, current
+
+- The APIs were built from commit `ae2c592` and the hosted agents from `1a1ebc5`. Between the
+  two, only each app's `planner.py` changed, which the hosted entry point does not import
+  (checked by importing `host.py`). The served bundles are byte-identical to local builds.
+- Payment configuration on both APIs: `AC_PAYMENT_PROVIDER=simulated`, the organization
+  vault, organization and signing-key names. The hosted agents run the simulated default.
+- Provisioning in this batch: the `payments` container in each app's database (no TTL), the
+  organization vault with its signing key and secrets (`scripts/provision_payment_vault.sh`),
+  and one `azd provision` per app for the four new container variables.
+
+| Component | Identity |
+|---|---|
+| Shopping API (serves the UI) | revision `ac-shopping-api--azd-1792737418`, image `azd-deploy-1792737332` (`sha256:7784b98775cedcb9c833a78435f92ce2f2696ed1b2cc6308da0112dbc94617f0`); version `ac-shopping@hosted-poc-20261021.azd-1792737418`; bundle `index-jdtbgwuE.js` (SHA-256 `1078245f…4403`) |
+| Travel API (serves the UI) | revision `ac-travel-api--azd-1792737417`, image `azd-deploy-1792737332` (`sha256:5d24a1c1e342cf1468b0d37a159adadaa6010c7bb4f6609bc762a7c91e69d51f`); version `ac-travel@hosted-poc-20261021.azd-1792737417`; bundle `index-m1z4Yfj4.js` (SHA-256 `b42b142f…04c6`) |
+| Shopping hosted agent | `shopping-concierge-agent` version 15, image `azd-deploy-1792736591` (`sha256:c67b0f02a78ec6f1cc8d356771ef6f291c0ba73d2b6a350479dfddeec39edb92`) |
+| Travel hosted agent | `travel-concierge-agent` version 19, image `azd-deploy-1792736611` (`sha256:437cf8b39118607f14521be1686ddf0c835a452c276e0c3fe4c7032a5332f8e5`) |
+
+Superseded in this batch, none taking traffic: the provision revisions `ac-shopping-api--0000004`
+and `ac-travel-api--0000004` (06:12–06:13Z: the phase-1 images with the new variables), the
+`c44d174` revisions `…-1792736166`/`…-1792736168` (06:16Z), and the `1a1ebc5` revisions
+`…-1792736542`/`…-1792736557` (06:22Z, receipt defect above); hosted versions 14 and 18
+(built from `c44d174`, before the readiness change).
+
+**Deployed 2026-10-23 phase-1 build (superseded).**
 - The APIs were built from commit `fbe197899820324fe7290e049e7131b0fcfdefc6`. Each image
   build ran `npm ci` against the public npm registry.
 - The Travel hosted agent was built from `103d6db4615b30875a607d91a51148e66b5ca98b`. The two

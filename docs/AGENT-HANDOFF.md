@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-23 UTC**, updated after the Visa prerequisite check and the phase-1 residual corrections. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-23 UTC**, updated after phase 2 (the Visa payment rail) was built, provisioned and deployed. Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,7 +9,23 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: Visa prerequisites and phase-1 residual corrections (2026-10-23)
+### Latest continuation: the Visa payment rail, phase 2 (2026-10-23)
+
+The reviewer accepted phase 1 (runbook agreed at `a7c81829…3a7c`) and released the Visa MCP
+work order once, at 04:39Z. This batch builds it and records what the live sandbox allowed.
+Details: [docs/13](13-visa-prerequisites.md) and the
+[runbook's current-build section](DEMO-RUNBOOK.md#deployed-2026-10-23-visa-phase-build-current).
+
+| Work | Status |
+| --- | --- |
+| Built | `src/<package>/payments/`, byte-identical in both apps (commits `c44d174`, `1a1ebc5`, `ae2c592`). A simulated default and a Visa sandbox provider (hosted MCP, Cybersource sandbox authorization) asked twice by checkout and booking: before the hold is redeemed, so a missing prerequisite never costs the approval, and after it. Server-side tokens (toolkit shape, at most one hour, purpose-scoped), Key Vault signer, explicit session `DELETE`, a ledger written before every step, no retry of anything that issues, authorizes or reports, `unknown` blocking every repeat, read-only reconciliation, identity binding (demo refused), no fabricated assurance. UI: trust panel, gate, receipt and banner read the rail and each purchase's stored payment record |
+| Tests | 140 payment controls and 15 checkout/booking integration tests per app; affected suites (Shopping 340, Travel 310), web checks (Shopping 108 + 57, Travel 135 + 57) and Decision-1 scoring (70) pass. Full suites: see the review note for the pre-existing failures, which also fail on `73f753a` |
+| Provisioned | `payments` container in each app's database (no TTL). Organization vault `ac-commerce-kv-58b7`, its non-exportable signing key `visa-caldova-mcp-signer` (SPKI SHA-256 `5fa68d87…3783`), consumer-id key and the existing Cybersource sandbox credentials; each API identity holds Secrets User and Crypto User only. One `azd provision` per app for four new variables |
+| Live checks | Visa's JWKS validated; one vault signature verified; discovery **not sent**: no MLE Key-ID to mint a token with; Cybersource sandbox network-token authorization `AUTHORIZED` then `REVERSED`, plus the documented rejection trigger, with test values (not VIC-issued) |
+| Deployed | APIs `ac-shopping-api--azd-1792737418` and `ac-travel-api--azd-1792737417` from `ae2c592`, rail `simulated`, each API's own identity having observed the vault, key, processor secrets and Visa's key; hosted agents Shopping 15 and Travel 19 from `1a1ebc5`. One API journey per domain (ORD-8ZJVXK, AC-VCENPL) and one hosted advice-only question each passed |
+| Not done | <ul><li>Any Visa MCP operation: discovery, instruction, credential issuance, confirmation reporting. Blocked on the project's MLE Key-ID and credentials and the signer's registration (recorded for the reviewer, not sent).</li><li>The consumer passkey ceremony (needs ICC/VPP settings); card enrollment; reversal or refund of a paid purchase.</li><li>A UI rehearsal of the new rail wording: browser control is not resumed.</li><li>Runbook hash agreement for this batch.</li></ul> |
+
+### Previous continuation: Visa prerequisites and phase-1 residual corrections (2026-10-23)
 
 The acceptance review of the rehearsal corrections (`full-work-review-20261023-015641Z`)
 accepted them within their stated scope. It did not agree runbook candidate `dfe77c56…`, and

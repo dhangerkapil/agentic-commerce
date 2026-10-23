@@ -249,3 +249,18 @@ test behind it, which is not a coincidence.
 > no secret at all: Entra-only data plane, managed identity, and opaque single-use
 > random ids instead of signed tokens. If your subscription permits a reachable vault,
 > `docs/08-security.md` records the two lines that would change.
+>
+> **Key Vault, for the payment rail (2026-10-23, Caldova).** The Visa rail needs real
+> secrets — the organization's Visa credentials, the Cybersource sandbox credentials — and
+> a signing key whose private half must never leave a key store, so "no secret at all" no
+> longer holds for it (rule 2's reason). One vault per customer organization, not per
+> solution: Visa binds one registered signer to one project MLE Key-ID, so two vaults
+> would mean two registrations with no isolation gained inside one organization. Created
+> by `scripts/provision_payment_vault.sh` (dry run by default) in the shared commerce
+> resource group, RBAC mode, Entra-only. The Caldova subscription kept
+> `publicNetworkAccess=Enabled` (read back after creation), which the non-VNet Container
+> Apps need; the script stops if a policy forces it off. Each solution's API identity holds
+> Key Vault Secrets User and Crypto User on it and nothing else; the hosted agents hold
+> nothing, since a demo identity is refused before any vault read. Names reach the
+> containers through azd variables (`AC_PAYMENT_KEY_VAULT_URL`, `AC_VISA_ORG_ID`,
+> `AC_VISA_SIGNER_KEY_NAME`); values never leave the vault.

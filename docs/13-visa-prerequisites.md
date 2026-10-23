@@ -1,8 +1,10 @@
 # Visa prerequisites: what is verified, and what is needed from Visa
 
-Status at **2026-10-23 UTC**. This records the prerequisite checks for the planned Visa Intelligent Commerce
-(VIC) integration through Visa's hosted MCP server. Nothing here is built yet, and nothing here claims an
-integration result. Phase 2 starts only after phase-1 acceptance.
+Status at **2026-10-23 06:10 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+(VIC) integration through Visa's hosted MCP server, and, since phase 2 was released, what is built and what
+the live sandbox checks observed. The integration is implemented in both applications (commit `c44d174`) and
+deployed with the **simulated** rail selected; the Visa sandbox rail is built in and switched off until the
+items below exist. Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
 *Unverified* below means the information or behaviour has not been established from the evidence available
 to us. It is not proof that anything is missing at Visa.
@@ -11,11 +13,12 @@ to us. It is not proof that anything is missing at Visa.
 
 | Question | Status |
 |---|---|
-| Is a sandbox MCP signing key registered with Visa for us? | **Unverified.** No assigned MLE Key-ID, signer configuration or registration record was located, so registration could not be checked. Not proved absent at Visa. |
+| Is a sandbox MCP signing key registered with Visa for us? | **Unverified.** No assigned MLE Key-ID, signer configuration or registration record was located, so registration could not be checked. Not proved absent at Visa. Our own signing key now exists in Key Vault, ready for registration (fingerprint below). |
 | Do we have VIC access (a VIC-enabled Visa Developer Platform project)? | **Unverified.** No assigned project, MLE Key-ID, client or application ID, or VIC credential was located in the sources available to us. Not proved absent at Visa. |
-| Will VIC-issued sandbox credentials authorize through our existing Cybersource test setup (the Smartpay test processor)? | **Unverified, and left open in Visa's own reply.** Testing it needs VIC-issued credentials, which have not been located, and a sandbox payment authorization, which is not authorized now. The Smartpay configuration change is complete and is not to be requested again; it does not by itself prove this path. |
+| Will VIC-issued sandbox credentials authorize through our existing Cybersource test setup (the Smartpay test processor)? | **Unverified, and left open in Visa's own reply.** The processor half is now shown: the merchant's Cybersource sandbox accepted a network-token authorization (and its reversal) built by this code from vault-held credentials. A *VIC-issued* token and cryptogram has not been tried, because none can be issued yet. The Smartpay configuration change is complete and is not to be requested again. |
 
-No provider rejection has occurred: nothing has been sent that Visa could reject.
+No provider rejection has occurred at Visa: nothing has been sent that Visa could reject. Discovery stops in
+our own code, before any request, because a token cannot be minted without the MLE Key-ID.
 
 ## What was checked
 
@@ -97,22 +100,59 @@ route, is clarified then; it is not a discovery requirement.
 Outcomes 1 and 2, with an agreed token contract, unlock authenticated discovery. Outcome 3 is needed before an
 end-to-end processor result can be claimed. One consolidated request covering these points is drafted with
 the reviewer, who coordinates the existing channel; it has **not been sent**, and no new support case is
-opened.
+opened. The public key to register is the vault key below; its private half cannot leave the vault.
 
-## What we must build ourselves
+## Live checks, 23 October 2026 (UTC)
 
-- A trusted Azure backend that generates and keeps our signing key in Key Vault, mints the tokens, and keeps
-  keys and tokens out of the model's context and the browser.
-- An explicit session `DELETE` on close and on every token renewal. The public sample does not send one: the
-  MCP SDK's `close()` only stops the local transport.
-- No retry of any call that creates, changes or issues something. The public sample retries any tool on an
-  authentication error, so that pattern must not be reused.
-- Durable reference IDs on every call, timeouts recorded as unknown, outcome reporting, and separate
-  credentials and sessions per customer organization.
+| Check | Time | Observed |
+|---|---|---|
+| Visa's encryption key, `https://sandbox.mcp.visa.com/.well-known/jwks` | 06:02 | Fetched over public-CA HTTPS and validated by the code that mints tokens: kid `4e31087e-7493-4f17-8417-9d3cbb64db9e`, leaf certificate SHA-256 `0a23e6460aa22577a45b8496d0c0599289e9b650bccefd3a85984d35818d8e48`, valid until 2027-09-29. |
+| Organization vault and signing key | 05:56–05:57 | Vault `ac-commerce-kv-58b7` (RBAC, Entra-only, public network access permitted by the Caldova subscription). Key `visa-caldova-mcp-signer`: RSA-2048, sign and verify only, non-exportable. **Public-key (SPKI) SHA-256 `5fa68d873afc36aa68df3ef56ff3d9d9e46d24f6cd229ec5e9ad234c2ec83783`**. One signature from it verified locally. |
+| Organization credentials in the vault | 06:02 | Consumer-id key and the existing Cybersource sandbox credentials present (loaded without printing; the processor credentials parse and pass their certificate checks). All nine `visa-caldova-*` Visa items absent: nothing was located to load. |
+| Discovery (`initialize`, `tools/list`, `DELETE`) | 06:03 | **Not sent.** Token minting refuses: `missing bundle items for a discovery token: mle-key-id`. |
+| Cybersource sandbox, processor leg only | 06:05 | Network-token authorization, capture off, reference `ac-proc-20261023060510-1775`: HTTP 201 `AUTHORIZED` (processor response 100), then reversed once: HTTP 201 `REVERSED`. Cybersource's documented rejection trigger under its own reference: HTTP 400 `INVALID_REQUEST/INVALID_DATA`, classified "not authorized, nothing held". The card and cryptogram were Cybersource's documented sandbox test values, **not VIC-issued**. |
+
+Provisioning is reproducible from [`scripts/provision_payment_vault.sh`](../scripts/provision_payment_vault.sh)
+(dry run by default). The deployment selects the simulated rail; switching to the Visa sandbox rail is one
+azd variable, `AC_PAYMENT_PROVIDER=visa_sandbox`, and is pointless until the items above exist: every purchase
+would be refused before the shopper's approval is used, which the trust panel then says.
+
+## What we built
+
+All of the following is implemented in `src/<package>/payments/` (byte-identical in both applications) and
+covered by `tests/test_payments.py` and the checkout or booking integration tests, against fakes on the wire.
+Tests prove the code's rules; they are not evidence that Visa's sandbox behaves as assumed.
+
+- A trusted Azure backend that keeps our signing key in Key Vault, mints the tokens server-side (toolkit
+  claims, at most one hour, scoped to their purpose: a discovery token carries the Key-ID and no API secret),
+  and keeps keys, tokens and issued credentials out of the model's context, the browser and every log.
+- An explicit session `DELETE` on completion, cancellation, token expiry and shutdown, with an unconfirmed
+  close recorded as such. The public sample does not send one: the MCP SDK's `close()` only stops the local
+  transport.
+- No retry of any call that creates, changes, issues or reports something, and no automatic replay after a
+  401. Only read-only listings and lookups retry, within bounds. The public sample retries any tool on an
+  authentication error; that pattern is not reused.
+- A payment ledger written before every step is sent, with the business reference, request fingerprint and
+  provider correlation; a timeout or lost answer is `unknown` and blocks every repeat until a read-only
+  processor lookup finds exactly one positive record.
+- Caller isolation: tenant, organization, application, person and conversation bound from the verified
+  identity; demo identities refused; no tool argument can select who pays or with what.
+- No fabricated assurance: the public sample's constant `assuranceData` has no constructor here, and the
+  passkey ceremony stays unconfigured until the application's ICC/VPP settings exist.
+- Outcome reporting to Visa (`confirmations`) with only the processor's own fields, for approvals and
+  declines.
 - **Engineering policy, not a Visa requirement:** we may also pin Visa's token-encryption certificate (its
   fingerprint or issuing CA, which the toolkit supports as an option) and alert when it rotates. That is our
-  own hardening choice. Visa has not stated it as a prerequisite, and not pinning says nothing about our
-  enablement.
+  own hardening choice (`AC_VISA_JWKS_CERT_SHA256`, unset). Visa has not stated it as a prerequisite, and not
+  pinning says nothing about our enablement.
+
+Not built, because they wait on Visa material: card enrollment (`enroll-card`), changing an instruction, and
+reading the issued credential's format, which stays refused (`credential_format_unpinned`) until a real answer
+has been observed and reviewed. The tool schemas are pinned the same way, after authenticated discovery.
+Cancelling an instruction is implemented in the provider (fresh assurance, one attempt) but not offered in the
+UI, since no instruction can exist before the ceremony does. Reversing or refunding a paid purchase, and
+reporting that to Visa, is not built: a paid order or booking is never voided automatically, and the
+same-turn guard flags it for reconciliation instead of deleting it.
 
 **Correction (2026-10-23).** An earlier version of this page called generating our own signing key an
 invented credential, listed a certificate pin for Visa's token-encryption key as a Visa prerequisite, and read
