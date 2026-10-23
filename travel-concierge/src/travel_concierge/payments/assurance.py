@@ -84,14 +84,26 @@ def from_record(doc: dict[str, Any]) -> AssuranceEvidence:
     return AssuranceEvidence(**fields)
 
 
+def ceremony_verifier_written() -> bool:
+    """Whether this build can verify the ceremony's result and bind it to a hold.
+
+    False: no verifier is written, because no ceremony result has been observed to write
+    one against. This is our engineering and only that. It says nothing about whether the
+    application's ICC/VPP settings exist at Visa, which nothing in this build can read.
+    """
+    return False
+
+
 def ceremony_configured() -> bool:
     """Whether this deployment can run and verify Visa's consumer authentication.
 
-    False until the application's ICC/VPP settings and a verification method for the
-    ceremony's result exist. There is deliberately no configuration switch that makes
-    this true without them.
+    Needs the application's ICC/VPP settings, which Visa issues and this build cannot
+    observe, and our verifier for the ceremony's result, which is where those settings
+    would be read and checked. False while the verifier is unwritten, whatever the settings
+    are — so a false here is never evidence that Visa's settings are missing. There is
+    deliberately no configuration switch that makes this true without them.
     """
-    return False
+    return ceremony_verifier_written()
 
 
 def accept_ceremony(

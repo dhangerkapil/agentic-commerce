@@ -504,6 +504,77 @@ def authorization_mismatches(
     return out
 
 
+def undoes_authorization(record: Any) -> bool:
+    """Whether a Transaction Search or Details record reverses, voids, refunds or captures."""
+    if not isinstance(record, dict):
+        return False
+    app_info = record.get("applicationInformation") if isinstance(record.get("applicationInformation"), dict) else {}
+    names = {_text(a.get("name")).lower() for a in app_info.get("applications") or [] if isinstance(a, dict)}
+    status = _text(record.get("status")).lower()
+    return bool(names & _UNDOING_APPLICATIONS) or any(word in status for word in _UNDOING_WORDS)
+
+
+def _names(value: Any, transaction_id: str, *, top: bool = True) -> bool:
+    """Whether ``value`` names ``transaction_id`` anywhere — as a value or a link's last path
+    segment — other than as its own top-level ``id``."""
+    if isinstance(value, dict):
+        return any(_names(v, transaction_id, top=False) for k, v in value.items() if not (top and k == "id"))
+    if isinstance(value, list):
+        return any(_names(v, transaction_id, top=False) for v in value)
+    if isinstance(value, str):
+        return value == transaction_id or value.rstrip("/").endswith("/" + transaction_id) or (
+            "/" + transaction_id + "/") in value
+    return False
+
+
+def related_records(records: list[Any], authorization: dict[str, Any], *, reference: str) -> list[dict[str, Any]]:
+    """The records, other than ``authorization`` itself, that concern the same attempt.
+
+    Related means carrying the attempt's exact merchant reference, or naming the
+    authorization's transaction id (a reversal's link to the original, for instance).
+    A record about another reference that names nothing of ours is not related.
+    """
+    transaction = _text(authorization.get("id"))
+    out = []
+    for record in records:
+        if record is authorization or not isinstance(record, dict):
+            continue
+        if transaction and _text(record.get("id")) == transaction:
+            continue
+        client_ref = record.get("clientReferenceInformation") if isinstance(record.get("clientReferenceInformation"), dict) else {}
+        if _text(client_ref.get("code")) == reference or (transaction and _names(record, transaction)):
+            out.append(record)
+    return out
+
+
+def linked_transactions(record: Any) -> list[str]:
+    """The transactions a Transaction Details record links to as related, other than itself.
+
+    Read from ``_links.relatedTransactions``, the list of ``{href, method}`` links the
+    Details API returns for a transaction that later ones — a reversal, a capture, a
+    refund — refer back to. A reference search only finds records that carry the
+    attempt's own reference; this is how the authorization's own record says something
+    else happened to it. A link whose target cannot be read is returned as
+    ``"unreadable"``: an unidentified related transaction is still a related transaction.
+    """
+    if not isinstance(record, dict):
+        return []
+    links = record.get("_links") if isinstance(record.get("_links"), dict) else {}
+    related = links.get("relatedTransactions")
+    if related in (None, [], {}, ""):
+        return []
+    own = _text(record.get("id"))
+    out: list[str] = []
+    for link in related if isinstance(related, list) else [related]:
+        href = _text(link.get("href")) if isinstance(link, dict) else ""
+        target = href.rstrip("/").rsplit("/", 1)[-1] if href else ""
+        if not TRANSACTION_ID.fullmatch(target):
+            out.append("unreadable")
+        elif target != own:
+            out.append(target)
+    return out
+
+
 @dataclass(frozen=True)
 class ProcessorResult:
     state: str

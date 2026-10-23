@@ -121,6 +121,18 @@ class AssuranceIntake(BaseModel):
     result: dict[str, Any] = Field(default_factory=dict)
 
 
+class PaymentMaintenance(BaseModel):
+    """A manual request about one of the caller's own bookings.
+
+    ``reference`` is the itinerary id; empty means this conversation's current itinerary.
+    Nothing here names an amount, a card, a payment or a person: the caller is the
+    request's own identity, and every record touched must belong to them.
+    """
+
+    session_id: str = Field(min_length=1, max_length=64)
+    reference: str = Field(default="", max_length=64)
+
+
 #: How long shutdown waits for a cancelled readiness probe to unwind.
 PROBE_UNWIND_S = 5.0
 
@@ -233,6 +245,16 @@ def _caller(request: Request) -> identity.Identity:
             status_code=exc.status,
             detail={"error": exc.code, "message": exc.detail},
         ) from exc
+
+
+def _bind_payment_caller(request: Request, session_id: str) -> identity.Identity:
+    """Bind a payment request the way a turn is bound: the caller from the request's own
+    identity, to the named conversation, for the payment rail, telemetry and the store."""
+    caller = _caller(request)
+    payment_principal.bind(caller, session_id)
+    telemetry.bind_session(session_id, caller.user_id)
+    store.set_current_user(caller.user_id)
+    return caller
 
 
 def _user_of(request: Request) -> str:
@@ -674,12 +696,41 @@ def create_app() -> FastAPI:
         conversation — and fail-closed: every intake is refused by name until this
         deployment can verify Visa's ceremony, which it cannot yet.
         """
-        caller = _caller(request)
-        payment_principal.bind(caller, body.session_id)
-        telemetry.bind_session(body.session_id, caller.user_id)
-        store.set_current_user(caller.user_id)
+        _bind_payment_caller(request, body.session_id)
         answer = await payments.intake_assurance(hold_id=body.hold_id, intent=body.intent, result=body.result)
         return JSONResponse(answer, status_code=200 if answer.get("accepted") else 409)
+
+    @app.post("/api/payments/recover")
+    async def payment_recover(request: Request, body: PaymentMaintenance = Body(...)) -> JSONResponse:
+        """Write the booking an authorized payment paid for, when the booking was not written.
+
+        Manual and owned: for the caller's own itinerary, from the record the payment's
+        ledger claim kept before anything was sent. Never pays again, needs no new approval,
+        and leaves an unknown payment unknown. Nothing runs it on a timer.
+        """
+        from .tools.booking import recover_booking
+
+        _bind_payment_caller(request, body.session_id)
+        answer = await recover_booking(body.reference or None)
+        return JSONResponse(answer, status_code=200 if answer.get("state") == "committed" else 409)
+
+    @app.post("/api/payments/report")
+    async def payment_report(request: Request, body: PaymentMaintenance = Body(...)) -> JSONResponse:
+        """Deliver an outcome report owed to Visa that provably never left. Manual; one attempt.
+
+        For the caller's own booking. Refused for a report whose delivery is uncertain, and
+        sends nothing until Visa's report schema has been observed and pinned.
+        """
+        from .tools.booking import booking_document_id
+
+        caller = _bind_payment_caller(request, body.session_id)
+        itinerary_id = body.reference or str(
+            (await store.current_itinerary(body.session_id, caller.user_id) or {}).get("id") or ""
+        )
+        if not itinerary_id:
+            return JSONResponse({"delivered": False, "reason": "not_found"}, status_code=409)
+        answer = await payments.deliver_owed_report(booking_document_id(itinerary_id))
+        return JSONResponse(answer, status_code=200 if answer.get("delivered") else 409)
 
     @app.post("/api/chat")
     async def chat(request: Request, body: ChatRequest = Body(...)) -> dict[str, Any]:

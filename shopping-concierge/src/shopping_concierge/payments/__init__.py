@@ -33,6 +33,15 @@ Rules this package keeps, and why they are not optional:
 * **Money is never downgraded by what follows it.** A granted authorization stays
   granted, with its processor reference, whatever reporting, auditing or cleanup does
   afterwards; reporting is tracked beside it, not in place of it.
+* **A lost record is never made up for by paying again.** The order or booking a payment
+  pays for is stored with the payment's ledger claim before anything is sent. If the
+  processor authorizes and the row cannot be written, it is written later from that
+  record by an owned, manual recovery — not by a new approval, hold or authorization.
+  A repeated purchase is refused with the earlier attempt's own outcome, never a blank
+  "nothing held".
+* **An owed report is delivered by hand, once, and only when it provably never left.**
+  Anything whose delivery is uncertain is kept as it is, never sent again, and a retry of
+  the purchase never drops an earlier attempt's report.
 * **Sessions are closed explicitly.** Every MCP session the server issued an id for ends
   with an HTTP ``DELETE``, even one whose initialize never finished, and "closed" is said
   only when the DELETE was acknowledged; otherwise the close is recorded as unconfirmed.
@@ -50,6 +59,8 @@ from .provider import (
     PaymentOutcome,
     PaymentRefusal,
     Purchase,
+    committed_purchase,
+    deliver_owed_report,
     get_provider,
     intake_assurance,
     reset_provider,
@@ -63,6 +74,8 @@ __all__ = [
     "PaymentOutcome",
     "PaymentRefusal",
     "Purchase",
+    "committed_purchase",
+    "deliver_owed_report",
     "get_provider",
     "intake_assurance",
     "observe",

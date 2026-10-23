@@ -373,8 +373,27 @@ const noop = () => undefined
     markup(createElement(OrderBanner, { order: { ...order, payment: authorized } })).includes('Visa sandbox — authorized, not captured')
     && markup(createElement(OrderBanner, { order })).includes('sandbox — no payment taken'))
   const off = railControl(rail)
-  expect('trust: the simulated rail is off and names what the Visa rail waits on, by owner',
-    off.state === 'Simulated' && !off.on && off.text.includes('Visa: signer registration') && !off.text.includes('key vault'))
+  expect('trust: the simulated rail is off and names what the Visa rail waits on, by owner and state',
+    off.state === 'Simulated' && !off.on && off.text.includes('Visa (unverified): signer registration') && !off.text.includes('key vault'))
+  const mixed = railControl({
+    ...rail,
+    visa_sandbox: {
+      ...rail.visa_sandbox!,
+      prerequisites: [
+        { name: 'consumer_authentication', state: 'unverified', owner: 'visa', detail: '' },
+        { name: 'ceremony_verifier', state: 'missing', owner: 'engineering', detail: '' },
+        { name: 'owed_report_delivery', state: 'unverified', owner: 'engineering', detail: '' },
+        { name: 'visa_project_credentials', state: 'missing', owner: 'visa', detail: '' },
+      ],
+      blocked_by: ['consumer_authentication', 'ceremony_verifier', 'owed_report_delivery', 'visa_project_credentials'],
+    },
+  })
+  expect('trust: an unverified Visa setting never reads as missing, and unfinished engineering is named as ours',
+    mixed.text.includes('Visa (unverified): consumer authentication')
+    && mixed.text.includes('engineering (missing here): ceremony verifier')
+    && mixed.text.includes('engineering (unverified): owed report delivery')
+    && mixed.text.includes('Visa (missing here): visa project credentials')
+    && !mixed.text.includes('(missing here): consumer authentication'))
   const blocked = railControl({ ...rail, provider: 'visa_sandbox', simulated: false })
   expect('trust: a selected Visa rail that is not ready says every purchase is refused',
     blocked.state === 'Blocked' && !blocked.on && blocked.text.includes('refused before your approval is used'))

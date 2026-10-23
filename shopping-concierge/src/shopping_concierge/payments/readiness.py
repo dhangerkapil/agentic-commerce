@@ -14,7 +14,9 @@ Each prerequisite says who can satisfy it — ``engineering``, ``deployment``, `
 ``customer`` — and its state: ``ok``, ``missing``, ``unverified`` (required and not
 established from the evidence available, which is not the same as absent), ``invalid``,
 ``not_checked`` or ``unreachable``. Engineering this build has not finished is listed as
-engineering, not as something Visa owes.
+engineering, not as something Visa owes, and is never used to infer the state of anything
+Visa owns: a Visa setting this build cannot observe stays ``unverified`` whatever our own
+code can or cannot do yet.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import contract
-from .assurance import ceremony_configured
+from .assurance import ceremony_verifier_written
 from .settings import SIMULATED, VISA_SANDBOX, payment_settings
 from .token import CLAIMS, REQUIRED, VIC
 
@@ -81,14 +83,21 @@ def summary() -> dict[str, Any]:
               "Visa's tool schemas, observed by authenticated discovery and reviewed. Needs Visa's credentials first."),
         _item("credential_reader", "ok" if CREDENTIAL_FORMAT_PINNED else "missing", "engineering",
               "Reading an issued network token, written against an observed get-transaction-credentials answer."),
-        _item("consumer_authentication", "ok" if ceremony_configured() else "missing", "visa",
-              "Visa's passkey experience for consumers: the application's ICC/VPP settings, which Visa issues."),
-        _item("ceremony_intake", "ok" if ceremony_configured() else "missing", "engineering",
-              "Verifying the ceremony's result and binding it to the hold. The intake endpoint exists and "
-              "refuses; the verifier waits on an observed result."),
+        _item("consumer_authentication", "unverified", "visa",
+              "Visa's passkey experience for consumers: the application's ICC/VPP settings, which Visa issues. "
+              "This deployment has no setting for them and cannot observe them, so neither present nor absent "
+              "is established."),
+        _item("ceremony_verifier", "ok" if ceremony_verifier_written() else "missing", "engineering",
+              "Our verifier for the ceremony's result, binding it to the hold. The intake endpoint exists and "
+              "refuses every result; the verifier is not written, because no result has been observed to "
+              "write it against."),
         _item("reversal_reporting", "missing", "engineering",
               "Reporting a reversal to Visa. What confirmations expects for one has not been observed, so a "
               "reversal is recorded and its report owed."),
+        _item("owed_report_delivery", "unverified", "engineering",
+              "Delivering an outcome report that provably never left: manual, owner-checked, one attempt, and "
+              "refused for any report whose delivery is uncertain. Built and tested offline only; it sends "
+              "nothing until Visa's report schema is observed and pinned, and nothing runs it on a timer."),
         _item("processor_credentials", "not_checked", "engineering",
               "The existing Cybersource sandbox credentials, held in Key Vault; ok means they load here."),
         _item("visa_encryption_key", "not_checked", "visa",

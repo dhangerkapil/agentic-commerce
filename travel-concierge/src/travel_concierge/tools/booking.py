@@ -99,6 +99,7 @@ record written carries ``simulated: true``.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import uuid
@@ -284,10 +285,12 @@ async def _resume_committed_booking(
     the trip showing "draft" would be the same silent damage under a different code.
 
     Returns ``None`` when no booking exists, which is the other crash window — the token
-    was redeemed and the process stopped before the ledger row. Nothing was committed
-    there, so the existing refusal is the correct answer and this does not interfere with
-    it. That window loses a booking the traveller can simply make again, which is why the
-    redeem is deliberately ordered before the write.
+    was redeemed and the process stopped before the ledger row. On the simulated rail
+    nothing was committed there, so the existing refusal is the correct answer and this
+    does not interfere with it. On a real payment rail the payment may already be
+    authorized: the caller then asks :func:`_refuse_if_payment_outstanding`, and the
+    booking is written by :func:`recover_booking` from the record the payment's claim
+    kept, never by paying again.
     """
     ledger = await store.read("bookings", booking_document_id(itinerary_id))
     if not ledger:
@@ -338,6 +341,10 @@ async def _resume_committed_booking(
         )
 
     total = float(ledger.get("totalUsd") or 0.0)
+    # How the booking was paid, from its own row. A row written before payments were
+    # recorded is a sandbox booking, which took no payment.
+    paid = ledger.get("payment") if isinstance(ledger.get("payment"), dict) else {}
+    paid_simulated = paid.get("simulated") is not False
     return {
         "booking_reference": reference,
         "booking_status": "confirmed",
@@ -359,10 +366,199 @@ async def _resume_committed_booking(
             f"had gone through; nothing was charged a second time."
         ),
         "simulated": True,
+        "payment": {"provider": paid.get("provider") or "simulated", "simulated": paid_simulated,
+                    "status": paid.get("status") or "authorized"},
         "disclaimer": (
             "Sandbox booking. No supplier was contacted and no payment was taken."
+            if paid_simulated else
+            "Sandbox booking. No supplier was contacted; the payment was authorized in the "
+            "Visa and Cybersource sandbox and not captured."
         ),
     }
+
+
+#: How many times a booking insert is tried when the store raises, before the booking is
+#: left to :func:`recover_booking` from the payment's own record.
+BOOKING_INSERT_ATTEMPTS = 3
+#: The payment references a refusal may name: enough to find the record, never a credential.
+_PAYMENT_REFERENCE_KEYS = ("ledger", "attempt", "transactionReference", "processorTransactionId", "report")
+
+
+def _made_booking(prepared: dict[str, Any], payment: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    """The booking row: the prepared trip and consent, when it was made, how it was paid."""
+    return {
+        **prepared,
+        "createdAt": datetime.now(timezone.utc).isoformat(),
+        # How it was paid: the provider, its status and references. Never a credential.
+        "payment": payment,
+        **extra,
+    }
+
+
+async def _insert_booking(booking: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+    """Insert the booking if absent; retried within a bound when the store raises. Idempotent.
+
+    Insert-if-absent, not upsert: two redemptions that both got past the token check — two
+    tokens, one itinerary — arrive with the same derived id, and the store creates one
+    document and refuses the other, where an upsert would overwrite the first booking.
+
+    ``created``: this call wrote it. ``exists``: a booking for this itinerary already names
+    this confirmation, so an earlier try whose answer was lost did write it. ``conflict``: a
+    booking names another confirmation (that row is returned). ``unrecorded``: the store
+    kept failing and whether any try landed is not known — never read as "not booked".
+    """
+    for attempt in range(BOOKING_INSERT_ATTEMPTS):
+        try:
+            if await store.create("bookings", booking):
+                return "created", booking
+            existing = await store.read("bookings", booking["id"]) or {}
+        except Exception:  # noqa: BLE001 - tried again, then left to recovery
+            logger.warning("booking: the booking insert failed (try %d of %d)",
+                           attempt + 1, BOOKING_INSERT_ATTEMPTS, exc_info=True)
+            if attempt + 1 < BOOKING_INSERT_ATTEMPTS:
+                await asyncio.sleep(0.1 * (attempt + 1))
+            continue
+        if existing and str(existing.get("confirmationId") or "") == str(booking.get("confirmationId") or ""):
+            return "exists", existing
+        return "conflict", existing
+    return "unrecorded", None
+
+
+def _payment_detail(payment: payments.PaymentOutcome) -> dict[str, Any]:
+    """What a refusal says about the money, for the agent and the turn's record."""
+    return {
+        "payment_status": payment.status, "payment_exposure": payment.exposure,
+        "payment_provider": payment.provider, "payment_new_attempt": payment.new_attempt,
+        "payment_references": {k: v for k, v in payment.references.items() if k in _PAYMENT_REFERENCE_KEYS},
+    }
+
+
+def _unpaid_error(payment: payments.PaymentOutcome) -> ToolError:
+    """The refusal for a payment that did not pay for this booking, with what it may hold.
+
+    A refusal to send again is not a statement that nothing is held: when an earlier attempt
+    blocks this one, its money is described — unresolved, or authorized and held — and the
+    traveller is told not to confirm again or start over. Only an outcome that proves nothing
+    is held tells them a new booking request is needed. None of these codes settles the step.
+    """
+    detail = _payment_detail(payment)
+    if not payment.new_attempt:
+        if payment.status == "authorized":
+            return ToolError(
+                "payment_previous_attempt_authorized", payment.message,
+                "Tell the traveller an earlier payment for this trip was already authorized and is "
+                "held, not captured, and that nothing was charged again. They should not confirm "
+                "again or request a new booking: the booking is completed from that payment's own record.",
+                **detail,
+            )
+        return ToolError(
+            "payment_previous_attempt_unresolved", payment.message,
+            "Tell the traveller an earlier payment for this trip has no known outcome yet"
+            + (" and may be holding money" if payment.may_hold_money else "")
+            + ", that nothing new was sent, and not to confirm again or request a new booking; it is "
+            "reconciled from the provider's records, not repeated.",
+            **detail,
+        )
+    if payment.status == "unknown" or payment.may_hold_money:
+        return ToolError(
+            f"payment_{payment.status}", payment.message,
+            "Tell the traveller the payment's outcome is not known yet, that it will not "
+            "be attempted again, and not to confirm again; it is reconciled from the "
+            "provider's records.",
+            **detail,
+        )
+    return ToolError(
+        f"payment_{payment.status}", payment.message,
+        "Tell the traveller nothing was booked and nothing is held. Their approval was "
+        "used, so a new booking request is needed to try again.",
+        **detail,
+    )
+
+
+async def _refuse_if_payment_outstanding(itinerary_id: str) -> None:
+    """A spent approval whose payment may hold money is never refused as merely invalid.
+
+    Reached when the approval presented is gone and no booking exists for the itinerary.
+    On a real rail the payment it paid for may be authorized with its booking not yet
+    written, or still unresolved; calling the approval invalid would invite a second
+    purchase. The payment's own state is the answer then. On the simulated rail, or when
+    nothing is held, returns.
+    """
+    found = await payments.committed_purchase(booking_document_id(itinerary_id))
+    state = found.get("state")
+    if state == "authorized":
+        payment = found.get("payment") or {}
+        raise ToolError(
+            "payment_previous_attempt_authorized",
+            "A payment for this trip was authorized and is held (not captured); its booking is not "
+            "recorded yet. Nothing was charged again.",
+            "Tell the traveller the payment went through and is held, not captured; that the booking "
+            "is completed from that payment's own record; and not to confirm again or request a new booking.",
+            payment_status="authorized", payment_exposure="HELD", payment_new_attempt=False,
+            payment_references={k: v for k, v in (payment.get("references") or {}).items()
+                                if k in _PAYMENT_REFERENCE_KEYS},
+        )
+    if state == "unknown":
+        exposure = str(found.get("exposure") or "POSSIBLE")
+        raise ToolError(
+            "payment_previous_attempt_unresolved",
+            "A payment for this trip has no known outcome yet. Nothing new was sent.",
+            "Tell the traveller an earlier payment for this trip has no known outcome yet"
+            + (" and may be holding money" if exposure in ("HELD", "POSSIBLE") else "")
+            + ", and not to confirm again or request a new booking; it is reconciled, not repeated.",
+            payment_status="unknown", payment_exposure=exposure, payment_new_attempt=False,
+        )
+
+
+async def recover_booking(itinerary_id: str | None = None) -> dict[str, Any]:
+    """Write the booking an authorized payment already paid for, from that payment's own record.
+
+    The owned, idempotent recovery for the gap a payment and its booking insert can still
+    leave: the processor authorized, and the booking row was not written — the store kept
+    failing, or the process stopped between the two. It never pays again and needs no new
+    approval: it writes exactly the trip and consent the payment's ledger claim stored
+    before anything was sent, with the payment record, insert-if-absent, then repairs the
+    itinerary the way the resume path does. A payment whose outcome is unknown is left
+    unknown — reconcile it first; one that holds nothing writes nothing.
+
+    For the caller's own itinerary only (the store is partitioned on the traveller bound
+    from the request, and the payment record must belong to the same person). Reached
+    through the authenticated recovery endpoint; it is not a model tool and nothing runs it
+    on a timer.
+    """
+    try:
+        if not itinerary_id:
+            current = await store.current_itinerary(telemetry.current_context().session_id, store.current_user())
+            if not current:
+                return {"recovered": False, "state": "refused", "code": "itinerary_not_found"}
+            itinerary_id = str(current["id"])
+        doc = await _load(itinerary_id)
+        business_ref = booking_document_id(itinerary_id)
+        existing = await store.read("bookings", business_ref)
+        if existing:
+            # Already written — by the original call, or an earlier recovery. Repaired, not rewritten.
+            resumed = await _resume_committed_booking(doc, itinerary_id, str(existing.get("confirmationId") or ""))
+            return {"recovered": False, "state": "committed", "booking": resumed}
+        found = await payments.committed_purchase(business_ref)
+        if found.get("state") != "authorized":
+            return {"recovered": False, **{k: v for k, v in found.items() if k != "recovery"}}
+        prepared = found.get("recovery") or {}
+        if (
+            prepared.get("id") != business_ref or str(prepared.get("itineraryId") or "") != str(itinerary_id)
+            or prepared.get("userId") != store.current_user() or not prepared.get("confirmationId")
+        ):
+            return {"recovered": False, "state": "unrecoverable", "reason": "recovery_record_mismatch"}
+        inserted, row = await _insert_booking(_made_booking(prepared, found["payment"],
+                                                            recoveredAt=datetime.now(timezone.utc).isoformat()))
+        if inserted == "unrecorded":
+            return {"recovered": False, "state": "unknown", "reason": "booking_store_unavailable"}
+        if inserted == "conflict":
+            return {"recovered": False, "state": "conflict",
+                    "booking_reference": str((row or {}).get("bookingReference") or "")}
+        resumed = await _resume_committed_booking(doc, itinerary_id, str(prepared["confirmationId"]))
+        return {"recovered": inserted == "created", "state": "committed", "booking": resumed}
+    except ToolError as exc:
+        return {"recovered": False, "state": "refused", "code": exc.code, "message": exc.message}
 
 
 def _consent() -> policy.ConsentContext:
@@ -579,6 +775,7 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
         resumed = await _resume_committed_booking(doc, itinerary_id, str(confirmation_id or ""))
         if resumed is not None:
             return resumed
+        await _refuse_if_payment_outstanding(itinerary_id)
 
     consent = _consent()
     fingerprint = _shape(doc)
@@ -614,6 +811,51 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
         )
         raise ToolError(eligible.code, eligible.message, eligible.remedy, **eligible.extra)
 
+    # The booking this purchase will be written as — everything but when it is made and how
+    # it is paid. Built before the payment rail is asked, because a real rail stores it with
+    # its ledger claim before anything is sent: if the payment is authorized and the booking
+    # cannot be written, the booking is completed from exactly this trip and this consent
+    # (``recover_booking``), never from a re-priced itinerary or a second approval.
+    reference = _reference()
+    prepared = {
+        # Derived from the itinerary, so the store can refuse a second booking for it.
+        # See the module docstring, "One booking per itinerary".
+        "id": booking_document_id(itinerary_id),
+        "userId": store.current_user(),
+        "itineraryId": itinerary_id,
+        # The token that bought this booking, recorded because the token itself is gone
+        # by the time this is written. It is what lets a retry arriving after a lost
+        # response tell "my booking went through" from "someone else booked this trip",
+        # which are the same absence of a confirmation from the outside.
+        "confirmationId": str(confirmation_id),
+        "bookingReference": reference,
+        "status": "confirmed",
+        "totalUsd": total,
+        "currency": "USD",
+        "lineItems": priced["line_items"],
+        # The trip as it stood at the moment consent was redeemed, in the itinerary's own
+        # shape rather than the priced view above. Kept because the priced view is not
+        # enough to put a trip back: it is a projection, and an itinerary rebuilt from it
+        # would lose whatever the projection drops. This is what a recovery restores the
+        # itinerary's contents from — see ``_reconcile_itinerary``.
+        "itineraryContents": {
+            field: [dict(item) for item in (doc.get(field) or [])]
+            for field in _KIND_TO_FIELD.values()
+        },
+        "destination": doc.get("destination_city"),
+        "startDate": doc.get("start_date"),
+        "endDate": doc.get("end_date"),
+        "travellers": doc.get("travellers", 1),
+        "sessionId": telemetry.current_context().session_id,
+        # What this redemption checked, written in the same insert as the booking, so the
+        # receipt shows this booking's evidence rather than a description of the policy.
+        "consentRecord": policy.consent_record(
+            confirmation, consent, authorised_usd=decision.extra.get("authorised_usd", total),
+            content_fingerprint=fingerprint, confirmation_id=str(confirmation_id),
+        ),
+        "simulated": True,
+    }
+
     # The payment rail, asked before the redeem for the same reason as the check above: a
     # provider that cannot take this payment now — no signed-in traveller, no Visa setup,
     # no consumer authentication for this trip — is not the traveller's doing and must
@@ -625,6 +867,7 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
         amount=payments.Purchase.money(total),
         currency="USD",
         description=f"Trip to {doc.get('destination_city') or 'destination'}",
+        recovery=prepared,
     )
     rail = payments.get_provider()
     try:
@@ -662,89 +905,48 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
     # Once the hold is redeemed, a closed browser or a stream deadline must not leave a
     # payment authorized with no booking written for it: the unit finishes behind the
     # cancelled turn, and the read-only status check finds the booking it wrote. See
-    # ``payments.run_to_completion``.
-    reference = _reference()
-
-    async def pay_then_insert() -> tuple[payments.PaymentOutcome, dict[str, Any] | None, bool]:
+    # ``payments.run_to_completion``. A store that keeps failing is the other way the two
+    # can come apart; the insert is retried within a bound, and if it still has not
+    # landed, the booking is left to ``recover_booking``, from the record kept with the claim.
+    async def pay_then_insert() -> tuple[payments.PaymentOutcome, dict[str, Any] | None, str]:
         paid = await rail.execute(purchase)
         if not paid.committed:
-            return paid, None, False
-        now = datetime.now(timezone.utc).isoformat()
-        made = {
-            # Derived from the itinerary, so the store can refuse a second booking for it.
-            # See the module docstring, "One booking per itinerary".
-            "id": booking_document_id(itinerary_id),
-            "userId": store.current_user(),
-            "itineraryId": itinerary_id,
-            # The token that bought this booking, recorded because the token itself is gone
-            # by the time this is written. It is what lets a retry arriving after a lost
-            # response tell "my booking went through" from "someone else booked this trip",
-            # which are the same absence of a confirmation from the outside.
-            "confirmationId": str(confirmation_id),
-            "bookingReference": reference,
-            "status": "confirmed",
-            "totalUsd": total,
-            "currency": "USD",
-            "lineItems": priced["line_items"],
-            # The trip as it stood at the moment consent was redeemed, in the itinerary's own
-            # shape rather than the priced view above. Kept because the priced view is not
-            # enough to put a trip back: it is a projection, and an itinerary rebuilt from it
-            # would lose whatever the projection drops. This is what a recovery restores the
-            # itinerary's contents from — see ``_reconcile_itinerary``.
-            "itineraryContents": {
-                field: [dict(item) for item in (doc.get(field) or [])]
-                for field in _KIND_TO_FIELD.values()
-            },
-            "destination": doc.get("destination_city"),
-            "startDate": doc.get("start_date"),
-            "endDate": doc.get("end_date"),
-            "travellers": doc.get("travellers", 1),
-            "createdAt": now,
-            "sessionId": telemetry.current_context().session_id,
-            # What this redemption checked, written in the same insert as the booking, so the
-            # receipt shows this booking's evidence rather than a description of the policy.
-            "consentRecord": policy.consent_record(
-                confirmation, consent, authorised_usd=decision.extra.get("authorised_usd", total),
-                content_fingerprint=fingerprint, confirmation_id=str(confirmation_id),
-            ),
-            # How it was paid: the provider, its status and references. Never a credential.
-            "payment": paid.record(),
-            "simulated": True,
-        }
-        # Insert-if-absent, not upsert. Two redemptions that both got past the token
-        # check — two tokens, one itinerary — arrive here with the same derived id, and
-        # the store creates one document and refuses the other. ``upsert`` could not
-        # refuse anything: it would overwrite the first booking with the second and report
-        # success to both callers, so the traveller would be booked twice and the record
-        # of the first booking would be gone.
-        return paid, made, await store.create("bookings", made)
+            return paid, None, "not_paid"
+        inserted, row = await _insert_booking(_made_booking(prepared, paid.record()))
+        return paid, row, inserted
 
-    payment, made, created = await payments.run_to_completion(pay_then_insert())
+    payment, made, inserted = await payments.run_to_completion(pay_then_insert())
     if not payment.committed:
         telemetry.guardrail_event(
             "payment_not_completed", action="blocked", detail=payment.status,
             itinerary_id=itinerary_id, provider=payment.provider, exposure=payment.exposure,
         )
-        unknown = payment.status == "unknown"
+        raise _unpaid_error(payment)
+    if inserted == "unrecorded":
         raise ToolError(
-            f"payment_{payment.status}",
-            payment.message,
+            "booking_record_unknown",
             (
-                "Tell the traveller the payment's outcome is not known yet, that it will not "
-                "be attempted again, and not to confirm again; it is reconciled from the "
-                "provider's records."
-                if unknown else
-                "Tell the traveller nothing was booked and nothing is held. Their approval was "
-                "used, so a new booking request is needed to try again."
+                "The booking could not be recorded, and whether it was is not known. This sandbox "
+                "takes no payment."
+                if payment.simulated else
+                "The payment was authorized and is held (not captured), but the booking could not be "
+                "recorded yet. Nothing will be charged again."
             ),
-            payment_status=payment.status, payment_exposure=payment.exposure,
-            payment_provider=payment.provider,
+            (
+                "Tell the traveller it is not known whether the booking was recorded, and not to "
+                "confirm again; check the booking status first."
+                if payment.simulated else
+                "Tell the traveller the payment went through and is held, not captured; that the "
+                "booking is completed from that payment's own record; and not to confirm again or "
+                "request a new booking."
+            ),
+            **_payment_detail(payment),
         )
 
     booking: dict[str, Any] = made or {}
     now = str(booking.get("createdAt") or "")
-    if not created:
-        existing = await store.read("bookings", booking["id"]) or {}
+    if inserted == "conflict":
+        existing = booking
         # Same repair as on the resume path, for the same reason: the trip is booked
         # whether or not *this* call is the one that booked it, and a refusal that left
         # the itinerary reading "draft" would hide a committed booking just as
