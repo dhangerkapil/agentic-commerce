@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-23 UTC**, updated after phase 2 (the Visa payment rail) was built, provisioned and deployed. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-23 UTC**, updated after the Visa payment-safety corrections were reviewed, deployed and checked in both UIs. Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,12 +9,33 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: the Visa payment rail, phase 2 (2026-10-23)
+### Latest continuation: Visa payment-safety corrections (2026-10-23)
 
-The reviewer accepted phase 1 (runbook agreed at `a7c81829…3a7c`) and released the Visa MCP
-work order once, at 04:39Z. This batch builds it and records what the live sandbox allowed.
-Details: [docs/13](13-visa-prerequisites.md) and the
-[runbook's current-build section](DEMO-RUNBOOK.md#deployed-2026-10-23-visa-phase-build-current).
+The reviewer's full review of the first Visa delivery (06:57Z) accepted the simulator receipt
+fix, the publication evidence and the limited processor test within their scope. It did not
+accept the Visa work or the runbook candidate `1c475a21…7a39`. It reproduced five payment and
+cleanup defects offline. This batch fixes them in both apps, finishes the fail-closed
+engineering that does not need Visa, and corrects the docs. Phase-1 acceptance stays bound to
+`73f753a` and runbook `a7c81829…3a7c`. Details: [docs/13](13-visa-prerequisites.md) and the
+[runbook's current-build section](DEMO-RUNBOOK.md#deployed-2026-10-23-corrected-build-current).
+
+| Work | Status |
+| --- | --- |
+| Fixed (commit `018fd8d`) | <ul><li>A granted authorization stays `authorized`/`HELD` with its processor reference whatever reporting, auditing, cleanup or a failed write does afterwards. Reporting is tracked in its own field, and a record whose authorization may hold money never reopens.</li><li>Only a proven pre-execution failure releases duplicate protection: never sent, HTTP 401, or a JSON-RPC -32700/-32600/-32601/-32602 error. Any other HTTP error, and every tool error, is unknown and blocks.</li><li>Reconciliation settles only on exactly one record matching the attempt's exact reference, the merchant, a successful `ics_auth`, the amount and the currency, with no reversal, void, refund, capture or partial amount. It retrieves a known transaction first.</li><li>Cleanup is keyed on the session id Visa issued. It is bounded and keeps running when its caller is cancelled. A lost initialize with no id is `open_unknown`, and a repeated close never reports `not_opened`. "Closed" means an acknowledged DELETE.</li><li>A token lives 120–3600 s.</li></ul> |
+| Found by code review, fixed | A turn cancelled after the processor authorized could stop the order (or booking) from being written. Now the payment and its insert run as one unit that finishes behind a cancelled turn (`payments.run_to_completion`). Shutdown waits for that unit, and for in-flight closes, within a bound. The API waits for the cancelled readiness probe before closing shared credentials |
+| Engineering finished, fail-closed | <ul><li>Assurance is bound to its intent, instruction, hold, card, amount and merchant, and spent atomically before the call it backs.</li><li>Intake `POST /api/payments/assurance` refuses every request until the ceremony can be verified.</li><li>Cancelling an instruction is guarded by the record's version.</li><li>The owned reversal settles only on the processor's answer.</li><li>Readiness lists unfinished engineering under `engineering` (credential reader, ceremony intake, reversal reporting, tool schemas). Processor credentials count as `ok` only when they load.</li></ul> |
+| Tests | <ul><li>Regression tests mirror each of the reviewer's reproductions, plus the cancellation case.</li><li>Rerunning the reviewer's own offline probes against `018fd8d` (sockets denied) shows the corrected behaviour in both apps.</li><li>Affected suites pass: Shopping 744, Travel 703. Web checks pass: Shopping 108 + 57, Travel 135 + 57.</li><li>Full suites at `018fd8d`: Shopping 1,489 passed, 5 failed, 3 skipped; Travel 1,402 passed, 5 failed, 2 skipped. The five failures are the known baseline: edge telemetry, two memory-retrieval and two no-contamination tests, also failing on `73f753a`. Neither suite is green.</li></ul> |
+| Deployed | All from `018fd8d`, as the Caldova admin account: APIs `ac-shopping-api--azd-1792745093` and `ac-travel-api--azd-1792745281` (bundles byte-identical to local builds); hosted agents Shopping 16 and Travel 20, one advice-only question each completed. `/api/config`: rail `simulated`, nine items outstanding, grouped by owner |
+| Observed in both UIs | Within the routine sandbox rehearsal authorized on 2026-10-22, with no interruption: Shopping S1–S4 (ORD-MW4CK4, $1,801.05) and Travel T1, T3–T4 (AC-RJQLMA, $720.18). Rendered: the corrected rail sentence on the approval card and receipt, the banner, and the trust panel's grouped *Still needed* list |
+| Not done | <ul><li>Any Visa MCP operation. Discovery is still blocked locally before any request: no MLE Key-ID.</li><li>Reading an issued credential, verifying the ceremony and reporting a reversal: our engineering, waiting on observed Visa answers.</li><li>Provider items: the VIC project and its MLE Key-ID, signer registration, ICC/VPP settings, Appendices B and C with the minimal discovery claims, and a VIC-issued credential through Smartpay.</li><li>Runbook hash agreement for this batch.</li></ul> |
+
+### Previous continuation: the Visa payment rail, phase 2, first delivery (2026-10-23)
+
+The reviewer accepted phase 1 (commit `73f753a`, runbook agreed at `a7c81829…3a7c`) and
+released the Visa MCP work order once, at 04:39Z. That batch built it, in part, and recorded
+what the live sandbox allowed. Its guarantees were overstated, and the review that followed
+reproduced the defects corrected above. Details: [docs/13](13-visa-prerequisites.md) and the
+[runbook's superseded-build notes](DEMO-RUNBOOK.md#deployed-2026-10-23-corrected-build-current).
 
 | Work | Status |
 | --- | --- |
@@ -23,7 +44,7 @@ Details: [docs/13](13-visa-prerequisites.md) and the
 | Provisioned | `payments` container in each app's database (no TTL). Organization vault `ac-commerce-kv-58b7`, its non-exportable signing key `visa-caldova-mcp-signer` (SPKI SHA-256 `5fa68d87…3783`), consumer-id key and the existing Cybersource sandbox credentials; each API identity holds Secrets User and Crypto User only. One `azd provision` per app for four new variables |
 | Live checks | Visa's JWKS validated; one vault signature verified; discovery **not sent**: no MLE Key-ID to mint a token with; Cybersource sandbox network-token authorization `AUTHORIZED` then `REVERSED`, plus the documented rejection trigger, with test values (not VIC-issued) |
 | Deployed | APIs `ac-shopping-api--azd-1792737418` and `ac-travel-api--azd-1792737417` from `ae2c592`, rail `simulated`, each API's own identity having observed the vault, key, processor secrets and Visa's key; hosted agents Shopping 15 and Travel 19 from `1a1ebc5`. One API journey per domain (ORD-8ZJVXK, AC-VCENPL) and one hosted advice-only question each passed |
-| Not done | <ul><li>Any Visa MCP operation: discovery, instruction, credential issuance, confirmation reporting. Blocked on the project's MLE Key-ID and credentials and the signer's registration (recorded for the reviewer, not sent).</li><li>The consumer passkey ceremony (needs ICC/VPP settings); card enrollment; reversal or refund of a paid purchase.</li><li>A UI rehearsal of the new rail wording: browser control is not resumed.</li><li>Runbook hash agreement for this batch.</li></ul> |
+| Not done | <ul><li>Any Visa MCP operation: discovery, instruction, credential issuance, confirmation reporting. Blocked on the project's MLE Key-ID and credentials and the signer's registration (recorded for the reviewer, not sent).</li><li>The consumer passkey ceremony (needs ICC/VPP settings); card enrollment; reversal or refund of a paid purchase.</li><li>A UI rehearsal of the new rail wording. None was run in that batch; its note that browser control was not resumed was wrong, since routine sandbox browser rehearsal had been authorized on 2026-10-22. Done in the next batch.</li><li>Runbook hash agreement for this batch.</li></ul> |
 
 ### Previous continuation: Visa prerequisites and phase-1 residual corrections (2026-10-23)
 
@@ -719,6 +740,13 @@ select tests for the behavior actually changed.
 7. **Keep documentation truthful:** update current sources and dates together;
    do not silently rewrite historical performance measurements or claim an
    independent review that did not occur.
+8. **For the Visa rail:** keep it fail-closed until each piece has real evidence. Read an
+   issued credential, verify the ceremony and report a reversal only against answers
+   actually observed from Visa's sandbox. Pin tool schemas only after an authenticated
+   discovery. Never send a request again after an uncertain outcome. Treat a future
+   `initialize` 401 as an authentication failure to diagnose, not as proof that the
+   signer is unregistered. Provider items go through the reviewer's single consolidated
+   draft, not a new request.
 
 No additional enhancement was requested or implemented during the export itself.
 Get a concrete next enhancement from the user before changing product behavior.
