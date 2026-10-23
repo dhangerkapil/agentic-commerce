@@ -863,6 +863,12 @@ async def _void_booking(itinerary_id: str, reference: str) -> str:
         # The document at this itinerary's id belongs to a different booking. Deleting
         # it would reverse something nobody asked to reverse.
         return "the stored booking does not carry the reversed reference"
+    paid = row.get("payment") or {}
+    if paid and paid.get("simulated") is False:
+        # Paid through a real provider. Deleting the booking would leave an
+        # authorization standing with no booking to show for it, and moving money back
+        # is not something this guard does on its own: the booking stays, flagged.
+        return "the booking was paid through a real payment provider; its authorization is not reversed automatically"
 
     await store.delete("bookings", document_id)
 

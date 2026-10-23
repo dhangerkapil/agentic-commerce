@@ -1128,6 +1128,12 @@ _GUARDRAIL_TEXT: dict[str, str] = {
     "orchestration_timeout": "The specialist exceeded this turn's remaining time budget.",
     "confirmation_required": "Held for your confirmation before anything is ordered.",
     "confirmation_double_spend": "Blocked a repeat confirmation of an order already placed.",
+    # The payment rail. A refusal before the approval is used, a payment that did not
+    # complete (declined, not sent, or with an unknown outcome that is never retried), and
+    # the explicit close of a payment session with Visa.
+    "payment_unavailable": "Real payment isn't available for this order, so your approval was not used.",
+    "payment_not_completed": "The payment did not complete, so no order was placed; an uncertain one is never tried again.",
+    "payment_session_closed": "Closed the payment session with Visa once the payment step finished.",
     # The only entry here that describes a repair rather than a refusal, and the
     # sentence leads with the half the shopper actually needs: the order is fine. What
     # happened underneath — a cart left behind by an interrupted write and brought back

@@ -133,7 +133,7 @@ for name, pk in sorted(CONTAINERS.items()):
 [ -n "$CONTAINERS" ] || { echo "error: read no containers from $PACKAGE.store" >&2; exit 1; }
 
 #: Containers where a stray `ttl` field must never be able to delete anything. See note 2.
-no_ttl() { case "$1" in annotations) return 0 ;; *) return 1 ;; esac; }
+no_ttl() { case "$1" in annotations|payments) return 0 ;; *) return 1 ;; esac; }
 
 echo "solution   : $SOLUTION"
 echo "account    : $ACCOUNT"

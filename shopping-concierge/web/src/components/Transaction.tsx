@@ -1,8 +1,9 @@
-import type { ConsentRecord, Order, PendingConfirmation } from '../types'
+import type { ConsentRecord, Order, PaymentRail, PendingConfirmation, PurchasePayment } from '../types'
 import { Icon } from './Icon'
 import { useNow, useRevealOnMount } from '../hooks'
 import { humanise, mmss, money } from '../format'
 import { BOUND_TO, EVIDENCE_HINT, SERVER_POLICY } from '../evidence'
+import { paymentNote, railSentence } from '../payment'
 
 /*
  * The consent moment, and its receipt.
@@ -23,6 +24,8 @@ interface GateProps {
   onCancel: () => void
   /** Asks for a fresh approval once this one has lapsed. */
   onPrepareAgain: () => void
+  /** The rail this build runs, from `/api/config`. */
+  rail?: PaymentRail
 }
 
 /**
@@ -60,17 +63,17 @@ function Expiry({ left }: { left: number | null }) {
   )
 }
 
-function RailNote() {
+function RailNote({ rail, payment }: { rail?: PaymentRail; payment?: PurchasePayment | null }) {
   return (
     <p className="rail-note">
       <Icon name="card" size={14} />
-      <span>Payment rail · integration point — not connected in this sandbox. No payment is taken.</span>
+      <span>{railSentence(rail, payment)}</span>
     </p>
   )
 }
 
 /** The purchase mandate, in full, leading the shop column. */
-export function ConfirmationGate({ pending, busy, expiresAt, onConfirm, onCancel, onPrepareAgain }: GateProps) {
+export function ConfirmationGate({ pending, busy, expiresAt, onConfirm, onCancel, onPrepareAgain, rail }: GateProps) {
   const self = useRevealOnMount<HTMLElement>()
   const left = useSecondsLeft(expiresAt)
   const expired = left === 0
@@ -121,7 +124,7 @@ export function ConfirmationGate({ pending, busy, expiresAt, onConfirm, onCancel
         </button>
       </div>
 
-      <RailNote />
+      <RailNote rail={rail} />
     </section>
   )
 }
@@ -167,15 +170,16 @@ export function MandateBanner({ pending, busy, expiresAt, onConfirm, onCancel, o
  * the record the server wrote onto this order, and only that; `onEvidence` saves it with the
  * rest of what this page received as a file.
  */
-export function OrderPlaced({ order, onEvidence }: { order: Order; onEvidence?: () => void }) {
+export function OrderPlaced({ order, onEvidence, rail }: { order: Order; onEvidence?: () => void; rail?: PaymentRail }) {
   const self = useRevealOnMount<HTMLElement>()
   const record = order.consent_record && typeof order.consent_record === 'object' ? order.consent_record : null
+  const paid = !!order.payment && !order.payment.simulated
   return (
     <section className="receipt" aria-labelledby="receipt-title" ref={self}>
       <div className="receipt-head">
         <span className="receipt-badge" aria-hidden="true"><Icon name="check" size={20} strokeWidth={2.6} /></span>
         <div>
-          <p className="kicker">Sandbox order</p>
+          <p className="kicker">{paid ? 'Sandbox order · Visa sandbox payment' : 'Sandbox order'}</p>
           <h3 id="receipt-title">Order confirmed</h3>
         </div>
       </div>
@@ -218,7 +222,7 @@ export function OrderPlaced({ order, onEvidence }: { order: Order; onEvidence?: 
           </button>
         </div>
       )}
-      <RailNote />
+      <RailNote rail={rail} payment={order.payment ?? null} />
     </section>
   )
 }
@@ -267,7 +271,7 @@ export function OrderBanner({ order }: { order: Order }) {
         <strong>Order confirmed</strong>
         {order.order_reference && <> · <span className="mono">{order.order_reference}</span></>}
         {order.order_total_usd !== undefined && <> · <span className="num">{money(order.order_total_usd)}</span></>}
-        <span className="order-bar-sub"> · sandbox — no payment taken</span>
+        <span className="order-bar-sub"> · {paymentNote(order.payment)}</span>
       </p>
     </div>
   )

@@ -73,6 +73,7 @@ from opentelemetry import trace
 
 from . import identity, instructions, memoryguard, policy, store, telemetry, tools
 from .config import SKILLS, settings
+from .payments import principal as payment_principal
 
 logger = logging.getLogger(__name__)
 
@@ -1294,6 +1295,10 @@ class UserScopeMiddleware:
             # id per request would make every turn its own session, which reads as a
             # catastrophic cart-abandonment rate.
             telemetry.bind_session(headers.get(CLIENT_SESSION_HEADER, ""), user)
+            # Who a payment would be for, from the same verified identity. A demo caller
+            # is bound as unverified, which the real payment rail refuses; the session is
+            # the one just bound, so an ``anon-`` bucket is refused too.
+            payment_principal.bind(caller, telemetry.current_context().session_id)
             # Cleared per request. A hosted replica serves many shoppers on one task,
             # and consent evidence surviving into the next request would be the worst
             # possible cross-user leak: someone else's "yes".

@@ -8,13 +8,14 @@ import { createElement, type ReactElement } from 'react'
 // @ts-ignore -- the browser build of the server renderer ships no types of its own. It is used
 // because the Node build needs `require`, which an ESM bundle does not have.
 import * as server from 'react-dom/server.browser'
-import type { ActivityEvent, Config, ConsentRecord, Message, Order, PendingConfirmation, TurnResult } from './types'
+import type { ActivityEvent, Config, ConsentRecord, Message, Order, PaymentRail, PendingConfirmation, TurnResult } from './types'
 import type { CheckRow, GuardRow, Row } from './turn'
 import { buildTimeline, nowLabel, outcomeLine, readOutcome, stoppedByDecision, summarise } from './turn'
 import { orderEvidence } from './evidence'
 import { AgentConsole } from './components/AgentConsole'
 import { Conversation } from './components/Conversation'
-import { ConfirmationGate, MandateBanner, OrderPlaced, holdDeadline } from './components/Transaction'
+import { ConfirmationGate, MandateBanner, OrderBanner, OrderPlaced, holdDeadline } from './components/Transaction'
+import { railControl, railSentence } from './payment'
 import { OutcomeCard, OutcomeUnknown } from './components/Recovery'
 import type { OutcomeState } from './components/Recovery'
 import * as recovery from './recovery'
@@ -342,6 +343,49 @@ const noop = () => undefined
   const earlier = markup(createElement(OrderPlaced, { order }))
   expect('render: no record, no green checks',
     earlier.includes('No server consent record for this order (placed by an earlier build)') && !earlier.includes('receipt-checks'))
+
+  // The money line comes from the order's own payment record; the rail, from /api/config.
+  const rail: PaymentRail = {
+    provider: 'simulated', simulated: true,
+    visa_sandbox: {
+      implemented: true, selected: false, ready: false,
+      prerequisites: [
+        { name: 'signer_registration', state: 'unverified', owner: 'visa', detail: '' },
+        { name: 'key_vault', state: 'ok', owner: 'deployment', detail: '' },
+      ],
+      blocked_by: ['signer_registration'],
+    },
+  }
+  const authorized = { provider: 'visa_sandbox', simulated: false, status: 'authorized' }
+  const simulatedReceipt = markup(createElement(OrderPlaced, {
+    order: { ...order, payment: { provider: 'simulated', simulated: true, status: 'simulated' } }, rail,
+  }))
+  expect('render: a simulated order says no payment was taken and the Visa rail is off',
+    simulatedReceipt.includes('simulated — no payment is taken') && simulatedReceipt.includes('waiting on 1 prerequisite.')
+    && !simulatedReceipt.includes('authorized'))
+  const paidReceipt = markup(createElement(OrderPlaced, { order: { ...order, payment: authorized }, rail }))
+  expect('render: a Visa-paid order says authorized and not captured, whatever the build now runs',
+    paidReceipt.includes('authorized at the Cybersource sandbox, not captured') && paidReceipt.includes('Visa sandbox payment')
+    && !paidReceipt.includes('no payment is taken'))
+  expect('render: an order from before the rail reads as simulated',
+    markup(createElement(OrderPlaced, { order })).includes('simulated — no payment is taken'))
+  expect('render: the banner line follows the order record',
+    markup(createElement(OrderBanner, { order: { ...order, payment: authorized } })).includes('Visa sandbox — authorized, not captured')
+    && markup(createElement(OrderBanner, { order })).includes('sandbox — no payment taken'))
+  const off = railControl(rail)
+  expect('trust: the simulated rail is off and names what the Visa rail waits on',
+    off.state === 'Simulated' && !off.on && off.text.includes('signer registration') && !off.text.includes('key vault'))
+  const blocked = railControl({ ...rail, provider: 'visa_sandbox', simulated: false })
+  expect('trust: a selected Visa rail that is not ready says every purchase is refused',
+    blocked.state === 'Blocked' && !blocked.on && blocked.text.includes('refused before your approval is used'))
+  const ready = railControl({
+    provider: 'visa_sandbox', simulated: false,
+    visa_sandbox: { ...rail.visa_sandbox!, selected: true, ready: true, blocked_by: [] },
+  })
+  expect('trust: only a selected, ready Visa rail is on', ready.state === 'Visa sandbox' && ready.on)
+  expect('trust: a build without the rail block reads as simulated',
+    railControl(undefined).state === 'Simulated' && !railControl(undefined).on)
+  expect('rail: a misconfigured rail refuses', railSentence({ provider: 'invalid', simulated: false }).includes('misconfigured'))
 
   const unknown = "We couldn't confirm whether the order went through. Don't confirm again — check its status first."
   const block = markup(createElement(OutcomeUnknown, { state: 'unconfirmed', detail: '', onCheck: noop, onDismiss: noop }))

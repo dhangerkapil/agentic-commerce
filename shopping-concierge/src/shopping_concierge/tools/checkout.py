@@ -120,7 +120,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from .. import policy, pricing, store, telemetry
+from .. import payments, policy, pricing, store, telemetry
 from . import ToolError, shop_tool
 from .cart import _load, _save, _summarise
 
@@ -945,6 +945,28 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
         )
         raise ToolError(eligible.code, eligible.message, eligible.remedy, **eligible.extra)
 
+    # The payment rail, asked before the redeem for the same reason as the check above: a
+    # provider that cannot take this payment now — no signed-in customer, no Visa setup,
+    # no consumer authentication for this purchase — is not the shopper's doing and must
+    # not cost them their confirmation. The simulated rail never refuses here.
+    purchase = payments.Purchase(
+        domain="order",
+        business_ref=order_document_id(str(doc["id"])),
+        hold_id=token,
+        amount=payments.Purchase.money(current_total),
+        currency="USD",
+        description=f"{_summarise(doc).get('item_count') or 0} item(s)",
+    )
+    rail = payments.get_provider()
+    try:
+        await rail.preflight(purchase)
+    except payments.PaymentRefusal as refusal:
+        telemetry.guardrail_event(
+            "payment_unavailable", action="blocked", detail=refusal.code,
+            cart_id=doc.get("id"), provider=rail.name,
+        )
+        raise ToolError(refusal.code, refusal.message, refusal.remedy, **refusal.extra) from None
+
     # The atomic step. See the module docstring: delete first, write second. A crash
     # between the two loses an order, which is loud and recoverable; the other ordering
     # silently places two.
@@ -966,6 +988,33 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
             "That confirmation has already been redeemed. Nothing was charged a "
             "second time.",
             "Check the order history before requesting checkout again.",
+        )
+
+    # Payment, after the redeem and before the order is written. The ledger claim inside
+    # ``execute`` is the arbiter for money the way the order's derived id is for the
+    # order: two redemptions for one cart cannot both reach a provider. A payment that did
+    # not complete is reported as what it is — declined, not sent, or unknown — and no
+    # order is written for it; an unknown one is never attempted again.
+    payment = await rail.execute(purchase)
+    if not payment.committed:
+        telemetry.guardrail_event(
+            "payment_not_completed", action="blocked", detail=payment.status,
+            cart_id=doc.get("id"), provider=payment.provider, exposure=payment.exposure,
+        )
+        unknown = payment.status == "unknown"
+        raise ToolError(
+            f"payment_{payment.status}",
+            payment.message,
+            (
+                "Tell the shopper the payment's outcome is not known yet, that it will not be "
+                "attempted again, and not to confirm again; it is reconciled from the "
+                "provider's records."
+                if unknown else
+                "Tell the shopper no order was placed and nothing is held. Their approval was "
+                "used, so a new checkout is needed to try again."
+            ),
+            payment_status=payment.status, payment_exposure=payment.exposure,
+            payment_provider=payment.provider,
         )
 
     reference = _order_reference()
@@ -1007,6 +1056,8 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
             record, consent, authorised_usd=decision.extra.get("authorised_usd", current_total),
             content_fingerprint=fingerprint, confirmation_id=token,
         ),
+        # How it was paid: the provider, its status and references. Never a credential.
+        "payment": payment.record(),
         "simulated": True,
     }
     # Insert-if-absent, not upsert. Two redemptions that both got past the token check —
@@ -1111,12 +1162,18 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
         "estimated_delivery_days": order["estimatedDeliveryDays"],
         "estimated_delivery_date": order["estimatedDeliveryDate"],
         "simulated": True,
+        "payment": {"provider": payment.provider, "simulated": payment.simulated, "status": payment.status},
         "message": (
             f"Order {reference} confirmed — ${order['orderTotalUsd']:,.2f}, "
             f"{len(order['lines'])} line(s), estimated delivery "
             f"{order['estimatedDeliveryDate']}. "
-            f"This is a sandbox order: no merchant was contacted, no payment was taken "
-            f"and nothing ships."
+            + (
+                "This is a sandbox order: no merchant was contacted, no payment was taken "
+                "and nothing ships."
+                if payment.simulated else
+                "The payment was authorized in the Visa and Cybersource sandbox and not "
+                "captured. No merchant was contacted and nothing ships."
+            )
         ),
     }
 

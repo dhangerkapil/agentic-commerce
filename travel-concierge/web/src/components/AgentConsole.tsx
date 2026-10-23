@@ -5,6 +5,7 @@ import { Icon } from './Icon'
 import { Elapsed } from './Live'
 import { cost as costOf, humanise, int, money, ms, prob, secs } from '../format'
 import { prefersReducedMotion } from '../hooks'
+import { railControl } from '../payment'
 import { offerName } from '../trip'
 import type {
   AgentRow, Bar, CheckRow, Grade, GuardRow, Outcome, RouteRow, Row, Score, ScreenRow, Step, StepCheck, TurnEvents,
@@ -208,10 +209,8 @@ function controls(config: Config): Control[] {
       text: 'Each specialist can call only its own tools; the coordinator holds none of theirs.',
     })
   }
-  out.push({
-    key: 'rail', glyph: 'card', name: 'Payment rail', state: 'Not connected', on: false,
-    text: 'Integration point — not connected in this sandbox. No payment is taken.',
-  })
+  const rail = railControl(config.payments)
+  out.push({ key: 'rail', glyph: 'card', name: 'Payment rail', ...rail })
   return out
 }
 
@@ -282,7 +281,12 @@ function HowItRuns({ config }: { config: Config }) {
           </FlowStep>
         )}
         <FlowStep glyph="lock" tone="pend" title="Consent gate" text="You approve the exact itinerary and total in a later message." />
-        <FlowStep glyph="ticket" tone="pass" title="Booking" text="A sandbox booking — no payment is taken." />
+        <FlowStep
+          glyph="ticket" tone="pass" title="Booking"
+          text={config.payments && !config.payments.simulated
+            ? 'Paid on the Visa sandbox rail once you have authenticated with Visa — authorized, never captured.'
+            : 'A sandbox booking — no payment is taken.'}
+        />
       </ol>
     </section>
   )
@@ -459,7 +463,7 @@ function TopRow({ row, titles, final = false }: { row: Row; titles: Map<string, 
     case 'booked':
       return (
         <Item tone="pass" glyph="checkCircle" title="Booking confirmed"
-          meta={[row.reference ?? '', row.total !== undefined ? money(row.total, true) : '', 'sandbox — no payment taken']
+          meta={[row.reference ?? '', row.total !== undefined ? money(row.total, true) : '', 'sandbox booking']
             .filter(Boolean).join(' · ')}
         />
       )

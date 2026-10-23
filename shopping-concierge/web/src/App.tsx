@@ -1192,12 +1192,13 @@ export default function App() {
                 onConfirm={() => send(CONFIRM_ORDER)}
                 onCancel={() => send(DECLINE_ORDER)}
                 onPrepareAgain={() => send(PREPARE_CHECKOUT)}
+                rail={config.payments}
               />
             )}
             {lead === 'paused' && outcome && outcome !== 'ordered' && (
               <OutcomeCard state={outcome} onCheck={() => { void checkOutcome(session) }} />
             )}
-            {lead === 'receipt' && <OrderPlaced order={placed!} onEvidence={() => downloadEvidence(placed!)} />}
+            {lead === 'receipt' && <OrderPlaced order={placed!} rail={config.payments} onEvidence={() => downloadEvidence(placed!)} />}
 
             {!lead && products}
             <CartPanel

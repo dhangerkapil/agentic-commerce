@@ -1179,13 +1179,14 @@ export default function App() {
                 onConfirm={() => send(CONFIRM_BOOKING)}
                 onCancel={() => send(DECLINE_BOOKING)}
                 onPrepareAgain={() => send(PREPARE_BOOKING)}
+                rail={config.payments}
               />
             )}
             {lead === 'paused' && outcome && outcome !== 'booked' && (
               <OutcomeCard state={outcome} onCheck={() => { void checkOutcome(session) }} />
             )}
             {lead === 'receipt' && (
-              <BookingConfirmed booking={placed!} itinerary={itinerary} onEvidence={() => downloadEvidence(placed!)} />
+              <BookingConfirmed booking={placed!} itinerary={itinerary} rail={config.payments} onEvidence={() => downloadEvidence(placed!)} />
             )}
 
             <ItineraryPanel

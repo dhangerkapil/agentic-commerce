@@ -363,12 +363,16 @@ export const GUARD_TITLE: Record<string, string> = {
   conversation_persist_failed: 'Conversation not saved',
   conversation_resume_failed: 'Earlier conversation unavailable',
   activity_persist_failed: 'Activity record not saved',
+  payment_unavailable: 'Payment not available — approval kept',
+  payment_not_completed: 'Payment did not complete — nothing ordered',
+  payment_session_closed: 'Payment session with Visa closed',
 }
 
 const BLOCK = new Set([
   'confirmation_rejected', 'confirmation_double_spend', 'decision_refused', 'decision_unavailable',
   'checkout_refused', 'checkout_no_longer_eligible', 'orchestration_refused', 'orchestration_timeout',
   'turn_exception', 'tool_exception', 'quantity_refused', 'price_override_refused', 'input_rejected',
+  'payment_unavailable', 'payment_not_completed',
 ])
 const PEND = new Set([
   'input_signal', 'decision_abstained', 'order_state_contended',
@@ -381,7 +385,7 @@ const PASS = new Set([
   'ordered_cart_edit', 'order_state_reconciled',
 ])
 /** Facts about the turn that are neither a warning nor a success. */
-const NEUTRAL = new Set(['decision_reconciliation_required'])
+const NEUTRAL = new Set(['decision_reconciliation_required', 'payment_session_closed'])
 
 interface Relabel {
   title: string

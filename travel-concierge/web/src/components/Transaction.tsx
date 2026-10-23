@@ -1,8 +1,9 @@
-import type { Booking, ConsentRecord, Itinerary, PendingConfirmation } from '../types'
+import type { Booking, ConsentRecord, Itinerary, PaymentRail, PendingConfirmation, PurchasePayment } from '../types'
 import { Icon } from './Icon'
 import { useNow, useRevealOnMount } from '../hooks'
 import { dateRange, humanise, mmss, money } from '../format'
 import { BOUND_TO, EVIDENCE_HINT, SERVER_POLICY } from '../evidence'
+import { paymentNote, railSentence } from '../payment'
 
 /*
  * The consent moment, and its receipt.
@@ -25,6 +26,8 @@ interface GateProps {
   onCancel: () => void
   /** Asks for a fresh approval once this one has lapsed. */
   onPrepareAgain: () => void
+  /** The rail this build runs, from `/api/config`. */
+  rail?: PaymentRail
 }
 
 /**
@@ -63,20 +66,17 @@ function Expiry({ left }: { left: number | null }) {
   )
 }
 
-function RailNote() {
+function RailNote({ rail, payment }: { rail?: PaymentRail; payment?: PurchasePayment | null }) {
   return (
     <p className="rail-note">
       <Icon name="card" size={14} />
-      <span>
-        Payment rail · integration point — not connected in this sandbox. No payment is taken
-        and no supplier is contacted.
-      </span>
+      <span>{railSentence(rail, payment)} No supplier is contacted.</span>
     </p>
   )
 }
 
 /** The booking mandate, in full, leading the trip column. */
-export function ConfirmationGate({ pending, itinerary, busy, expiresAt, onConfirm, onCancel, onPrepareAgain }: GateProps) {
+export function ConfirmationGate({ pending, itinerary, busy, expiresAt, onConfirm, onCancel, onPrepareAgain, rail }: GateProps) {
   const self = useRevealOnMount<HTMLElement>()
   const left = useSecondsLeft(expiresAt)
   const expired = left === 0
@@ -136,7 +136,7 @@ export function ConfirmationGate({ pending, itinerary, busy, expiresAt, onConfir
         </button>
       </div>
 
-      <RailNote />
+      <RailNote rail={rail} />
     </section>
   )
 }
@@ -183,20 +183,22 @@ export function MandateBanner({ pending, itinerary, busy, expiresAt, onConfirm, 
  * with the rest of what this page received as a file.
  */
 export function BookingConfirmed({
-  booking, itinerary, onEvidence,
+  booking, itinerary, onEvidence, rail,
 }: {
   booking: Booking
   itinerary: Itinerary | null
   onEvidence?: () => void
+  rail?: PaymentRail
 }) {
   const self = useRevealOnMount<HTMLElement>()
   const record = booking.consent_record && typeof booking.consent_record === 'object' ? booking.consent_record : null
+  const paid = !!booking.payment && !booking.payment.simulated
   return (
     <section className="receipt" aria-labelledby="receipt-title" ref={self}>
       <div className="receipt-head">
         <span className="receipt-badge" aria-hidden="true"><Icon name="check" size={20} strokeWidth={2.6} /></span>
         <div>
-          <p className="kicker">Sandbox booking</p>
+          <p className="kicker">{paid ? 'Sandbox booking · Visa sandbox payment' : 'Sandbox booking'}</p>
           <h3 id="receipt-title">Booking confirmed</h3>
         </div>
       </div>
@@ -247,7 +249,7 @@ export function BookingConfirmed({
           </button>
         </div>
       )}
-      <RailNote />
+      <RailNote rail={rail} payment={booking.payment ?? null} />
     </section>
   )
 }
@@ -296,7 +298,7 @@ export function BookingBanner({ booking }: { booking: Booking }) {
         <strong>Booking confirmed</strong>
         {booking.booking_reference && <> · <span className="mono">{booking.booking_reference}</span></>}
         {booking.total_usd !== undefined && <> · <span className="num">{money(booking.total_usd, true)}</span></>}
-        <span className="booking-bar-sub"> · sandbox — no payment taken</span>
+        <span className="booking-bar-sub"> · {paymentNote(booking.payment)}</span>
       </p>
     </div>
   )
