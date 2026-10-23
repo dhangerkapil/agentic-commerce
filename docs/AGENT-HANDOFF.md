@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-23 UTC**, updated after the Visa payment-safety corrections were reviewed, deployed and checked in both UIs. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-23 UTC**, updated after the second round of Visa payment-safety corrections (the 16:51Z review's residuals). Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,13 +9,34 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: Visa payment-safety corrections (2026-10-23)
+### Latest continuation: Visa payment-safety residuals (2026-10-23, evening)
+
+The reviewer's full review at 16:51Z verified the morning corrections (session cleanup, token,
+assurance binding, monotonic authorization) and the scoped deployments and rehearsal. It withheld
+Visa acceptance and the runbook candidate `40788a2e…4950`, and reproduced five residuals offline.
+This batch fixes them in both apps, with offline fixtures only, and corrects readiness and the docs.
+It does not finish the fail-closed engineering that does not need Visa: see *Not done*. Phase-1
+acceptance stays bound to `73f753a` and runbook `a7c81829…3a7c`. Details:
+[docs/13](13-visa-prerequisites.md) and the
+[runbook's current-build section](DEMO-RUNBOOK.md#deployed-2026-10-23-corrected-build-current).
+
+| Work | Status |
+| --- | --- |
+| Fixed | <ul><li>**Instruction use is exclusive.** A purchase takes its instruction (`active` → `in_use`) with a write conditional on the version it read, immediately before requesting a credential; a cancellation needs `active` and moves it the same way. When the cancellation wins, the purchase sends nothing (no credential, no processor call), and neither final write lands over the other's state.</li><li>**A refused repeat keeps the earlier attempt's money in view.** It returns that attempt's status, exposure and references (`unknown`/`POSSIBLE`, `authorized`/`HELD`) with `new_attempt` false. Checkout and booking answer `payment_previous_attempt_authorized` or `…_unresolved` and never say "nothing is held, start again" for it.</li><li>**Reconciliation needs consistent lifecycle evidence.** A retrieved record must name the requested id; the exact-reference search must answer; exactly one exact match, equal to the known id; no related reversal, void, refund, capture or other same-attempt record; and the authorization's own Transaction Details record (read by id if only searched) must match and link to no related transaction.</li><li>**Authorization-to-order recovery.** The exact order or booking is stored with the ledger claim before dispatch. The insert is retried three times (insert-if-absent); if it still fails the payment stays `authorized`/`HELD`, the turn reads unknown, and `POST /api/payments/recover` writes the row from that record, owned, idempotent, with no new approval, hold or authorization.</li><li>**Owed reports.** `POST /api/payments/report` delivers a report that provably never left, once, under an atomic claim, from allowlisted inputs; uncertain reports are never resent; nothing is sent until `confirmations` is pinned. Manual only.</li></ul> |
+| Found by code review, fixed | A retry after a decline dropped the decline's still-owed report from everything that tracks or delivers reports. Earlier attempts' reports are now carried by attempt (`earlierReports`); delivery is refused while an attempt is in flight on the record |
+| Readiness and Trust UI | `consumer_authentication` (Visa) is always `unverified`: our unwritten verifier is no longer read as Visa's settings missing. Engineering items: `ceremony_verifier` (missing), `owed_report_delivery` (unverified: offline only). The Trust panel groups by owner *and* state (*missing here*, *unverified*, *not checked*) |
+| Tests | <ul><li>Regression tests for each residual and the review finding in both apps; a negative control shows the carried-report test fails without the fix. The reviewer's five reproductions, rerun: four pass as written; the fifth asserted the defect (no order after an insert failure) and now sees the order written.</li><li>Affected suites (payments, checkout/booking, consent gate, API, identity): Shopping 625, Travel 585 passed. Web: Shopping 109 + 57, Travel 136 + 57.</li><li>Full suites: see the runbook's current-build section. The five known baseline failures remain; neither suite is green.</li></ul> |
+| Not done | <ul><li>Any Visa MCP operation: discovery is blocked locally before any request (no MLE Key-ID).</li><li>Our engineering: reading an issued credential, the ceremony verifier, reporting a reversal, pinning tool schemas (which also gates owed-report delivery), and screens for instruction cancellation, recovery and owed reports.</li><li>Provider items: the VIC project and its MLE Key-ID, signer registration, ICC/VPP settings, Appendices B and C with the minimal discovery claims, a VIC-issued credential through Smartpay.</li><li>Runbook hash agreement for this batch.</li></ul> |
+
+### Previous continuation: Visa payment-safety corrections (2026-10-23, morning)
 
 The reviewer's full review of the first Visa delivery (06:57Z) accepted the simulator receipt
 fix, the publication evidence and the limited processor test within their scope. It did not
 accept the Visa work or the runbook candidate `1c475a21…7a39`. It reproduced five payment and
-cleanup defects offline. This batch fixes them in both apps, finishes the fail-closed
-engineering that does not need Visa, and corrects the docs. Phase-1 acceptance stays bound to
+cleanup defects offline. This batch fixes them in both apps, advances the fail-closed
+engineering that does not need Visa (it did not finish it: the 16:51Z review found five more
+residuals, fixed in the latest continuation above, and unfinished engineering remains), and
+corrects the docs. Phase-1 acceptance stays bound to
 `73f753a` and runbook `a7c81829…3a7c`. Details: [docs/13](13-visa-prerequisites.md) and the
 [runbook's current-build section](DEMO-RUNBOOK.md#deployed-2026-10-23-corrected-build-current).
 
@@ -23,7 +44,7 @@ engineering that does not need Visa, and corrects the docs. Phase-1 acceptance s
 | --- | --- |
 | Fixed (commit `018fd8d`) | <ul><li>A granted authorization stays `authorized`/`HELD` with its processor reference whatever reporting, auditing, cleanup or a failed write does afterwards. Reporting is tracked in its own field, and a record whose authorization may hold money never reopens.</li><li>Only a proven pre-execution failure releases duplicate protection: never sent, HTTP 401, or a JSON-RPC -32700/-32600/-32601/-32602 error. Any other HTTP error, and every tool error, is unknown and blocks.</li><li>Reconciliation settles only on exactly one record matching the attempt's exact reference, the merchant, a successful `ics_auth`, the amount and the currency, with no reversal, void, refund, capture or partial amount. It retrieves a known transaction first.</li><li>Cleanup is keyed on the session id Visa issued. It is bounded and keeps running when its caller is cancelled. A lost initialize with no id is `open_unknown`, and a repeated close never reports `not_opened`. "Closed" means an acknowledged DELETE.</li><li>A token lives 120–3600 s.</li></ul> |
 | Found by code review, fixed | A turn cancelled after the processor authorized could stop the order (or booking) from being written. Now the payment and its insert run as one unit that finishes behind a cancelled turn (`payments.run_to_completion`). Shutdown waits for that unit, and for in-flight closes, within a bound. The API waits for the cancelled readiness probe before closing shared credentials |
-| Engineering finished, fail-closed | <ul><li>Assurance is bound to its intent, instruction, hold, card, amount and merchant, and spent atomically before the call it backs.</li><li>Intake `POST /api/payments/assurance` refuses every request until the ceremony can be verified.</li><li>Cancelling an instruction is guarded by the record's version.</li><li>The owned reversal settles only on the processor's answer.</li><li>Readiness lists unfinished engineering under `engineering` (credential reader, ceremony intake, reversal reporting, tool schemas). Processor credentials count as `ok` only when they load.</li></ul> |
+| Engineering advanced, fail-closed (not finished) | <ul><li>Assurance is bound to its intent, instruction, hold, card, amount and merchant, and spent atomically before the call it backs.</li><li>Intake `POST /api/payments/assurance` refuses every request until the ceremony can be verified.</li><li>Cancelling an instruction is guarded by the record's version.</li><li>The owned reversal settles only on the processor's answer.</li><li>Readiness lists unfinished engineering under `engineering` (credential reader, ceremony intake, reversal reporting, tool schemas). Processor credentials count as `ok` only when they load.</li></ul> |
 | Tests | <ul><li>Regression tests mirror each of the reviewer's reproductions, plus the cancellation case.</li><li>Rerunning the reviewer's own offline probes against `018fd8d` (sockets denied) shows the corrected behaviour in both apps.</li><li>Affected suites pass: Shopping 744, Travel 703. Web checks pass: Shopping 108 + 57, Travel 135 + 57.</li><li>Full suites at `018fd8d`: Shopping 1,489 passed, 5 failed, 3 skipped; Travel 1,402 passed, 5 failed, 2 skipped. The five failures are the known baseline: edge telemetry, two memory-retrieval and two no-contamination tests, also failing on `73f753a`. Neither suite is green.</li></ul> |
 | Deployed | All from `018fd8d`, as the Caldova admin account: APIs `ac-shopping-api--azd-1792745093` and `ac-travel-api--azd-1792745281` (bundles byte-identical to local builds); hosted agents Shopping 16 and Travel 20, one advice-only question each completed. `/api/config`: rail `simulated`, nine items outstanding, grouped by owner |
 | Observed in both UIs | Within the routine sandbox rehearsal authorized on 2026-10-22, with no interruption: Shopping S1–S4 (ORD-MW4CK4, $1,801.05) and Travel T1, T3–T4 (AC-RJQLMA, $720.18). Rendered: the corrected rail sentence on the approval card and receipt, the banner, and the trust panel's grouped *Still needed* list |

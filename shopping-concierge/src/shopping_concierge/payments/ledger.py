@@ -23,6 +23,12 @@ The rules, each of which closes a way to pay twice or to lose a payment:
 * **Money only moves forward.** Once ``authorized``, a record changes money state only
   through an authoritative ``reversed``. Reporting to Visa, auditing and cleanup are
   tracked in their own fields (``report``, steps, notes) and cannot downgrade it.
+* **A retry never drops a report Visa is owed.** Reopening moves the earlier attempt into
+  ``history``, which nothing that tracks or delivers reports reads. So an outcome report
+  that attempt still owes Visa — or whose delivery is uncertain — is carried to
+  ``earlierReports``, keyed by attempt, with that attempt's money state, report steps and
+  allowlisted inputs, and is tracked and delivered from there exactly as the current
+  attempt's would be.
 """
 
 from __future__ import annotations
@@ -51,8 +57,24 @@ REVERSED = "reversed"
 REOPENABLE = frozenset({DECLINED, NOT_SENT, FAILED_SAFE, REVERSED})
 #: States that block every further attempt until reconciled.
 BLOCKING = frozenset({DISPATCHING, UNKNOWN})
-#: Report states that still owe Visa an answer: nothing sent yet, or sent with no proof.
-REPORT_OUTSTANDING = frozenset({"pending", "not_reported", "report_unknown", "report_tool_error"})
+#: Report states that still owe Visa an answer: nothing sent yet, a delivery claimed and not
+#: finished, or sent with no proof.
+REPORT_OUTSTANDING = frozenset({"pending", "not_reported", "reporting", "report_unknown", "report_tool_error"})
+#: Of those, the ones that prove the report never left, and so may be delivered by hand.
+REPORT_DELIVERABLE = frozenset({"pending", "not_reported"})
+#: The only fields an outcome report is rebuilt from: the processor's own answer and the
+#: purchase's identifiers. No credential, card number, cryptogram or token is ever kept.
+REPORT_INPUT_FIELDS = frozenset({
+    "instructionId", "transactionReferenceId", "transactionStatus", "amount", "currency",
+    "responseCode", "authorizationCode", "orderId", "orderStatus", "merchantName", "processedAt",
+})
+#: Where an earlier attempt's outcome report is kept once the purchase is attempted again.
+EARLIER_REPORTS = "earlierReports"
+
+
+def report_inputs(**fields: Any) -> dict[str, str]:
+    """The allowlisted, non-empty report inputs from ``fields``; anything else is dropped."""
+    return {k: str(v) for k, v in fields.items() if k in REPORT_INPUT_FIELDS and v not in (None, "")}
 
 
 class NoReplay(Exception):
@@ -122,14 +144,49 @@ def _now() -> float:
     return time.time()
 
 
+def _carried_report(existing: dict[str, Any], now: float) -> dict[str, Any] | None:
+    """An attempt's outcome report, kept addressable across a reopen, or ``None`` if none is owed.
+
+    Carried when it is still owed to Visa or its delivery is uncertain, with the attempt's
+    own money state, report steps and allowlisted inputs, so the attempt's report is
+    tracked and delivered exactly as before the reopen.
+
+    ``reporting`` — a delivery claimed and not finished — cannot be finished once this reopen
+    lands: every write is conditional on the record's version, so the delivery can no longer
+    record a step, and a report is only sent after its step is recorded. It is carried as
+    ``report_unknown`` if a step that may have left was recorded, and as ``not_reported`` if
+    none was, because then it cannot have left.
+    """
+    report = str(existing.get("report") or "")
+    if report not in REPORT_OUTSTANDING:
+        return None
+    steps = [dict(s) for s in existing.get("steps") or [] if isinstance(s, dict) and s.get("op") == "report"]
+    if report == "reporting":
+        report = "report_unknown" if any(s.get("state") != "not_executed" for s in steps) else "not_reported"
+    entry: dict[str, Any] = {
+        "attempt": int(existing.get("attempt") or 1), "state": existing.get("state"),
+        "report": report, "steps": steps, "carriedAt": now,
+    }
+    if isinstance(existing.get("reportInputs"), dict):
+        entry["reportInputs"] = dict(existing["reportInputs"])
+    return entry
+
+
 async def read(business_ref: str, user_id: str | None = None) -> dict[str, Any] | None:
     return await store.read(CONTAINER, purchase_doc_id(business_ref), user_id)
 
 
 async def claim(
     *, business_ref: str, principal: PaymentPrincipal, purchase: dict[str, Any], provider: str,
+    recovery: dict[str, Any] | None = None,
 ) -> Claim:
-    """The exclusive right to make one attempt at this purchase, or :class:`NoReplay`."""
+    """The exclusive right to make one attempt at this purchase, or :class:`NoReplay`.
+
+    ``recovery`` is what the order or booking for this attempt will be written from: the
+    exact purchase and the consent it redeems. Stored with the claim, in the same write,
+    so it exists before anything is sent and belongs to exactly this attempt; if the
+    payment is authorized and the order cannot be written, it is completed from this.
+    """
     now = _now()
     doc = {
         "id": purchase_doc_id(business_ref),
@@ -147,6 +204,8 @@ async def claim(
         "createdAt": now,
         "updatedAt": now,
     }
+    if recovery is not None:
+        doc["recovery"] = recovery
     if await store.create(CONTAINER, doc):
         return Claim(await read(business_ref, principal.user_id) or doc)
 
@@ -179,14 +238,28 @@ async def claim(
         )
 
     reopened = copy.deepcopy(existing)
-    previous = {k: v for k, v in existing.items() if k not in ("history",) and not k.startswith("_")}
+    # The earlier attempt as it stood; reports it still owes are carried apart, not here.
+    previous = {k: v for k, v in existing.items()
+                if k not in ("history", EARLIER_REPORTS) and not k.startswith("_")}
     reopened["history"] = list(existing.get("history") or []) + [previous]
+    carried = _carried_report(existing, now)
+    if carried is not None:
+        reopened[EARLIER_REPORTS] = list(reopened.get(EARLIER_REPORTS) or []) + [carried]
     reopened.update({
         "state": DISPATCHING, "exposure": "NONE", "steps": [],
         "attempt": int(existing.get("attempt") or 1) + 1,
         "purchase": purchase, "provider": provider, "owner": principal.owner(),
         "updatedAt": now,
     })
+    # Per-attempt facts belong to the attempt they describe, which ``history`` now holds; a
+    # new attempt that kept them would read an earlier transaction id or report as its own.
+    for key in ("report", "reportInputs", "processorTransactionId", "failure", "downgradeRefused",
+                "reconciliation", "reconciled", "reversalReport"):
+        reopened.pop(key, None)
+    if recovery is not None:
+        reopened["recovery"] = recovery
+    else:
+        reopened.pop("recovery", None)
     for key in [k for k in reopened if k.startswith("_")]:
         reopened.pop(key)
     try:
@@ -207,18 +280,29 @@ async def _write(claim_: Claim) -> None:
     claim_.doc = await store.read(CONTAINER, doc["id"], doc["userId"]) or doc
 
 
-async def begin_step(claim_: Claim, op: str, *, request_fingerprint: str, client_reference: str) -> int:
+def _steps(claim_: Claim, earlier: int | None) -> list[dict[str, Any]]:
+    """The steps of this attempt, or of an earlier attempt's carried report (its index in
+    ``earlierReports``), so a report's delivery is recorded with the attempt it reports."""
+    holder = claim_.doc if earlier is None else claim_.doc[EARLIER_REPORTS][earlier]
+    return holder.setdefault("steps", [])
+
+
+async def begin_step(
+    claim_: Claim, op: str, *, request_fingerprint: str, client_reference: str, earlier: int | None = None,
+) -> int:
     """Record ``op`` as dispatching, durably, before it is sent. Returns its index."""
-    claim_.doc.setdefault("steps", []).append({
+    steps = _steps(claim_, earlier)
+    steps.append({
         "op": op, "state": DISPATCHING, "startedAt": _now(),
         "requestFingerprint": request_fingerprint, "clientReference": client_reference,
     })
+    index = len(steps) - 1
     await _write(claim_)
-    return len(claim_.doc["steps"]) - 1
+    return index
 
 
-async def end_step(claim_: Claim, index: int, *, state: str, **fields: Any) -> None:
-    step = claim_.doc["steps"][index]
+async def end_step(claim_: Claim, index: int, *, state: str, earlier: int | None = None, **fields: Any) -> None:
+    step = _steps(claim_, earlier)[index]
     step.update({"state": state, "endedAt": _now(), **{k: v for k, v in fields.items() if v is not None}})
     await _write(claim_)
 
@@ -234,9 +318,11 @@ async def settle(claim_: Claim, *, state: str, exposure: str, **fields: Any) -> 
     return claim_.doc
 
 
-async def record_report(claim_: Claim, report: str, **fields: Any) -> None:
-    """Record how reporting to Visa stands. Touches no money field."""
-    claim_.doc.update({"report": report, **{k: v for k, v in fields.items() if v is not None}})
+async def record_report(claim_: Claim, report: str, *, earlier: int | None = None, **fields: Any) -> None:
+    """Record how reporting to Visa stands, for this attempt or an earlier attempt's carried
+    report. Touches no money field."""
+    holder = claim_.doc if earlier is None else claim_.doc[EARLIER_REPORTS][earlier]
+    holder.update({"report": report, **{k: v for k, v in fields.items() if v is not None}})
     await _write(claim_)
 
 
@@ -253,9 +339,13 @@ async def unresolved(user_id: str | None = None, *, limit: int = 50) -> list[dic
 
 
 async def unreported(user_id: str | None = None, *, limit: int = 50) -> list[dict[str, Any]]:
-    """Purchases whose processor outcome is known and still owed to Visa, or uncertain there."""
+    """Purchases with an outcome report still owed to Visa, or uncertain there: this
+    attempt's, or an earlier attempt's carried across a retry."""
     rows = await store.query(CONTAINER, user_id, limit=limit)
-    return [r for r in rows if r.get("kind") == "purchase" and r.get("report") in REPORT_OUTSTANDING]
+    return [r for r in rows if r.get("kind") == "purchase" and (
+        r.get("report") in REPORT_OUTSTANDING
+        or any(isinstance(e, dict) and e.get("report") in REPORT_OUTSTANDING for e in r.get(EARLIER_REPORTS) or [])
+    )]
 
 
 async def consume(record_id: str, *, user_id: str, used_by: str, owner: dict[str, str]) -> bool:

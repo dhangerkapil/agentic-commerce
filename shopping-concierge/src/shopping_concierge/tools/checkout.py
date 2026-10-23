@@ -112,6 +112,7 @@ already committed, never create one.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import secrets
@@ -184,6 +185,105 @@ async def _retire_open_holds(cart_id: str) -> int:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+#: How many times an order insert is tried when the store raises, before the order is
+#: left to :func:`recover_order` from the payment's own record.
+ORDER_INSERT_ATTEMPTS = 3
+#: The payment references a refusal may name: enough to find the record, never a credential.
+_PAYMENT_REFERENCE_KEYS = ("ledger", "attempt", "transactionReference", "processorTransactionId", "report")
+
+
+def _placed_order(prepared: dict[str, Any], payment: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    """The order row: the prepared purchase and consent, when it was placed, how it was paid."""
+    days = int(prepared.get("estimatedDeliveryDays") or 0)
+    return {
+        **prepared,
+        "placedAt": _now(),
+        "estimatedDeliveryDate": (datetime.now(timezone.utc) + timedelta(days=days)).date().isoformat(),
+        # How it was paid: the provider, its status and references. Never a credential.
+        "payment": payment,
+        **extra,
+    }
+
+
+async def _insert_order(order: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+    """Insert the order if absent; retried within a bound when the store raises. Idempotent.
+
+    Insert-if-absent, not upsert: two redemptions that both got past the token check — two
+    tokens, one cart — arrive with the same derived id, and the store creates one document
+    and refuses the other, where an upsert would overwrite the first order with the second.
+
+    ``created``: this call wrote it. ``exists``: an order for this cart already names this
+    confirmation, so an earlier try whose answer was lost did write it. ``conflict``: an
+    order names another confirmation (that row is returned). ``unrecorded``: the store kept
+    failing and whether any try landed is not known — never read as "not placed".
+    """
+    for attempt in range(ORDER_INSERT_ATTEMPTS):
+        try:
+            if await store.create("orders", order):
+                return "created", order
+            existing = await store.read("orders", order["id"]) or {}
+        except Exception:  # noqa: BLE001 - tried again, then left to recovery
+            logger.warning("checkout: the order insert failed (try %d of %d)",
+                           attempt + 1, ORDER_INSERT_ATTEMPTS, exc_info=True)
+            if attempt + 1 < ORDER_INSERT_ATTEMPTS:
+                await asyncio.sleep(0.1 * (attempt + 1))
+            continue
+        if existing and str(existing.get("confirmationId") or "") == str(order.get("confirmationId") or ""):
+            return "exists", existing
+        return "conflict", existing
+    return "unrecorded", None
+
+
+def _payment_detail(payment: payments.PaymentOutcome) -> dict[str, Any]:
+    """What a refusal says about the money, for the agent and the turn's record."""
+    return {
+        "payment_status": payment.status, "payment_exposure": payment.exposure,
+        "payment_provider": payment.provider, "payment_new_attempt": payment.new_attempt,
+        "payment_references": {k: v for k, v in payment.references.items() if k in _PAYMENT_REFERENCE_KEYS},
+    }
+
+
+def _unpaid_error(payment: payments.PaymentOutcome) -> ToolError:
+    """The refusal for a payment that did not pay for this order, with what it may hold.
+
+    A refusal to send again is not a statement that nothing is held: when an earlier attempt
+    blocks this one, its money is described — unresolved, or authorized and held — and the
+    shopper is told not to confirm again or start over. Only an outcome that proves nothing
+    is held tells them a new checkout is needed. None of these codes settles the step.
+    """
+    detail = _payment_detail(payment)
+    if not payment.new_attempt:
+        if payment.status == "authorized":
+            return ToolError(
+                "payment_previous_attempt_authorized", payment.message,
+                "Tell the shopper an earlier payment for this cart was already authorized and is "
+                "held, not captured, and that nothing was charged again. They should not confirm "
+                "again or start a new checkout: the order is completed from that payment's own record.",
+                **detail,
+            )
+        return ToolError(
+            "payment_previous_attempt_unresolved", payment.message,
+            "Tell the shopper an earlier payment for this cart has no known outcome yet"
+            + (" and may be holding money" if payment.may_hold_money else "")
+            + ", that nothing new was sent, and not to confirm again or start a new checkout; it is "
+            "reconciled from the provider's records, not repeated.",
+            **detail,
+        )
+    if payment.status == "unknown" or payment.may_hold_money:
+        return ToolError(
+            f"payment_{payment.status}", payment.message,
+            "Tell the shopper the payment's outcome is not known yet, that it will not be "
+            "attempted again, and not to confirm again; it is reconciled from the provider's records.",
+            **detail,
+        )
+    return ToolError(
+        f"payment_{payment.status}", payment.message,
+        "Tell the shopper no order was placed and nothing is held. Their approval was "
+        "used, so a new checkout is needed to try again.",
+        **detail,
+    )
 
 
 #: How many times a contended cart repair re-reads and decides again before giving up.
@@ -458,10 +558,12 @@ async def _resume_committed_order(
     under a different code.
 
     Returns ``None`` when no order exists, which is the other crash window — the token
-    was redeemed and the process stopped before the order row. Nothing was committed
-    there, so the existing refusal is correct and this does not interfere with it. That
-    window loses an order the shopper can simply place again, which is exactly why the
-    redeem is ordered before the write.
+    was redeemed and the process stopped before the order row. On the simulated rail
+    nothing was committed there, so the existing refusal is correct and this does not
+    interfere with it. On a real payment rail the payment may already be authorized:
+    the caller then asks :func:`_refuse_if_payment_outstanding`, and the order is written
+    by :func:`recover_order` from the record the payment's claim kept, never by paying
+    again.
 
     ## And the order that was taken back
 
@@ -580,6 +682,9 @@ async def _resume_committed_order(
         )
 
     total = float(ledger.get("orderTotalUsd") or 0.0)
+    # How the order was paid, from its own row. A row written before payments were
+    # recorded is a sandbox order, which took no payment.
+    paid = ledger.get("payment") if isinstance(ledger.get("payment"), dict) else {}
     return {
         "order_status": "confirmed",
         "order_reference": reference,
@@ -598,11 +703,91 @@ async def _resume_committed_order(
         # same reference and total either way, which is what idempotent should mean.
         "reconciled": True,
         "simulated": True,
+        "payment": {"provider": paid.get("provider") or "simulated", "simulated": paid.get("simulated") is not False,
+                    "status": paid.get("status") or "authorized"},
         "message": (
             f"Already placed — order {reference}, ${total:,.2f}. That confirmation had "
             f"gone through; nothing was charged a second time."
         ),
     }
+
+
+async def _refuse_if_payment_outstanding(doc: dict[str, Any]) -> None:
+    """A spent approval whose payment may hold money is never refused as merely invalid.
+
+    Reached when the approval presented is gone and no order exists for the cart. On a real
+    rail the payment it paid for may be authorized with its order not yet written, or still
+    unresolved; calling the approval invalid would invite a second purchase. The payment's
+    own state is the answer then. On the simulated rail, or when nothing is held, returns.
+    """
+    found = await payments.committed_purchase(order_document_id(str(doc["id"])))
+    state = found.get("state")
+    if state == "authorized":
+        payment = found.get("payment") or {}
+        raise ToolError(
+            "payment_previous_attempt_authorized",
+            "A payment for this cart was authorized and is held (not captured); its order is not "
+            "recorded yet. Nothing was charged again.",
+            "Tell the shopper the payment went through and is held, not captured; that the order is "
+            "completed from that payment's own record; and not to confirm again or start a new checkout.",
+            payment_status="authorized", payment_exposure="HELD", payment_new_attempt=False,
+            payment_references={k: v for k, v in (payment.get("references") or {}).items()
+                                if k in _PAYMENT_REFERENCE_KEYS},
+        )
+    if state == "unknown":
+        exposure = str(found.get("exposure") or "POSSIBLE")
+        raise ToolError(
+            "payment_previous_attempt_unresolved",
+            "A payment for this cart has no known outcome yet. Nothing new was sent.",
+            "Tell the shopper an earlier payment for this cart has no known outcome yet"
+            + (" and may be holding money" if exposure in ("HELD", "POSSIBLE") else "")
+            + ", and not to confirm again or start a new checkout; it is reconciled, not repeated.",
+            payment_status="unknown", payment_exposure=exposure, payment_new_attempt=False,
+        )
+
+
+async def recover_order(cart_id: str | None = None) -> dict[str, Any]:
+    """Write the order an authorized payment already paid for, from that payment's own record.
+
+    The owned, idempotent recovery for the gap a payment and its order insert can still
+    leave: the processor authorized, and the order row was not written — the store kept
+    failing, or the process stopped between the two. It never pays again and needs no new
+    approval: it writes exactly the purchase and consent the payment's ledger claim stored
+    before anything was sent, with the payment record, insert-if-absent, then repairs the
+    cart and history the way the resume path does. A payment whose outcome is unknown is
+    left unknown — reconcile it first; one that holds nothing writes nothing.
+
+    For the caller's own cart only (the store is partitioned on the shopper bound from the
+    request, and the payment record must belong to the same person). Reached through the
+    authenticated recovery endpoint; it is not a model tool and nothing runs it on a timer.
+    """
+    try:
+        doc = await _load(cart_id)
+        business_ref = order_document_id(str(doc["id"]))
+        existing = await store.read("orders", business_ref)
+        if existing:
+            # Already written — by the original call, or an earlier recovery. Repaired, not rewritten.
+            resumed = await _resume_committed_order(doc, str(existing.get("confirmationId") or ""))
+            return {"recovered": False, "state": "committed", "order": resumed}
+        found = await payments.committed_purchase(business_ref)
+        if found.get("state") != "authorized":
+            return {"recovered": False, **{k: v for k, v in found.items() if k != "recovery"}}
+        prepared = found.get("recovery") or {}
+        if (
+            prepared.get("id") != business_ref or str(prepared.get("cartId") or "") != str(doc["id"])
+            or prepared.get("userId") != store.current_user() or not prepared.get("confirmationId")
+        ):
+            return {"recovered": False, "state": "unrecoverable", "reason": "recovery_record_mismatch"}
+        inserted, row = await _insert_order(_placed_order(prepared, found["payment"], recoveredAt=_now()))
+        if inserted == "unrecorded":
+            return {"recovered": False, "state": "unknown", "reason": "order_store_unavailable"}
+        if inserted == "conflict":
+            return {"recovered": False, "state": "conflict",
+                    "order_reference": str((row or {}).get("orderReference") or "")}
+        resumed = await _resume_committed_order(doc, str(prepared["confirmationId"]))
+        return {"recovered": inserted == "created", "state": "committed", "order": resumed}
+    except ToolError as exc:
+        return {"recovered": False, "state": "refused", "code": exc.code, "message": exc.message}
 
 
 def _consent() -> policy.ConsentContext:
@@ -897,6 +1082,7 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
         resumed = await _resume_committed_order(doc, token)
         if resumed is not None:
             return resumed
+        await _refuse_if_payment_outstanding(doc)
 
     consent = _consent()
     fingerprint = _shape(_summarise(doc))
@@ -945,6 +1131,48 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
         )
         raise ToolError(eligible.code, eligible.message, eligible.remedy, **eligible.extra)
 
+    # The order this purchase will be written as — everything but when it is placed and how
+    # it is paid. Built before the payment rail is asked, because a real rail stores it with
+    # its ledger claim before anything is sent: if the payment is authorized and the order
+    # cannot be written, the order is completed from exactly this purchase and this consent
+    # (``recover_order``), never from a re-priced cart or a second approval.
+    reference = _order_reference()
+    quoted = dict(record.get("summary") or _summarise(doc))
+    prepared = {
+        # Derived from the cart, so the store can refuse a second order for it. See the
+        # module docstring, "One order per cart".
+        "id": order_document_id(str(doc["id"])),
+        "userId": store.current_user(),
+        "sessionId": telemetry.current_context().session_id,
+        "orderReference": reference,
+        "cartId": doc["id"],
+        "status": "confirmed",
+        "orderTotalUsd": quoted.get("order_total_usd", current_total),
+        "subtotalUsd": quoted.get("subtotal_usd"),
+        "discountUsd": quoted.get("discount_usd"),
+        "shippingUsd": quoted.get("shipping_usd"),
+        "taxUsd": quoted.get("tax_usd"),
+        "currency": "USD",
+        "promoCode": doc.get("promoCode"),
+        "lines": quoted.get("lines", []),
+        "lineItems": quoted.get("line_items", []),
+        # The basket as it stood at the moment consent was redeemed, in the cart's own
+        # shape rather than the priced view above. Kept because the priced view is not
+        # enough to put a cart back: it is a projection, and a cart rebuilt from it
+        # would lose whatever the projection drops. This is what a recovery restores
+        # the cart's contents from — see ``_reconcile_cart``.
+        "cartLines": [dict(line) for line in (doc.get("lines") or [])],
+        "estimatedDeliveryDays": quoted.get("estimated_delivery_days"),
+        "confirmationId": token,
+        # What this redemption checked, written in the same insert as the order, so the
+        # receipt shows this order's evidence rather than a description of the policy.
+        "consentRecord": policy.consent_record(
+            record, consent, authorised_usd=decision.extra.get("authorised_usd", current_total),
+            content_fingerprint=fingerprint, confirmation_id=token,
+        ),
+        "simulated": True,
+    }
+
     # The payment rail, asked before the redeem for the same reason as the check above: a
     # provider that cannot take this payment now — no signed-in customer, no Visa setup,
     # no consumer authentication for this purchase — is not the shopper's doing and must
@@ -956,6 +1184,7 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
         amount=payments.Purchase.money(current_total),
         currency="USD",
         description=f"{_summarise(doc).get('item_count') or 0} item(s)",
+        recovery=prepared,
     )
     rail = payments.get_provider()
     try:
@@ -1000,88 +1229,47 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
     # Once the hold is redeemed, a closed browser or a stream deadline must not leave a
     # payment authorized with no order written for it: the unit finishes behind the
     # cancelled turn, and the read-only status check finds the order it wrote. See
-    # ``payments.run_to_completion``.
-    reference = _order_reference()
-    quoted = dict(record.get("summary") or _summarise(doc))
-
-    async def pay_then_insert() -> tuple[payments.PaymentOutcome, dict[str, Any] | None, bool]:
+    # ``payments.run_to_completion``. A store that keeps failing is the other way the two
+    # can come apart; the insert is retried within a bound, and if it still has not
+    # landed, the order is left to ``recover_order``, from the record kept with the claim.
+    async def pay_then_insert() -> tuple[payments.PaymentOutcome, dict[str, Any] | None, str]:
         paid = await rail.execute(purchase)
         if not paid.committed:
-            return paid, None, False
-        placed = {
-            # Derived from the cart, so the store can refuse a second order for it. See the
-            # module docstring, "One order per cart".
-            "id": order_document_id(str(doc["id"])),
-            "userId": store.current_user(),
-            "sessionId": telemetry.current_context().session_id,
-            "orderReference": reference,
-            "cartId": doc["id"],
-            "status": "confirmed",
-            "placedAt": _now(),
-            "orderTotalUsd": quoted.get("order_total_usd", current_total),
-            "subtotalUsd": quoted.get("subtotal_usd"),
-            "discountUsd": quoted.get("discount_usd"),
-            "shippingUsd": quoted.get("shipping_usd"),
-            "taxUsd": quoted.get("tax_usd"),
-            "currency": "USD",
-            "promoCode": doc.get("promoCode"),
-            "lines": quoted.get("lines", []),
-            "lineItems": quoted.get("line_items", []),
-            # The basket as it stood at the moment consent was redeemed, in the cart's own
-            # shape rather than the priced view above. Kept because the priced view is not
-            # enough to put a cart back: it is a projection, and a cart rebuilt from it
-            # would lose whatever the projection drops. This is what a recovery restores
-            # the cart's contents from — see ``_reconcile_cart``.
-            "cartLines": [dict(line) for line in (doc.get("lines") or [])],
-            "estimatedDeliveryDays": quoted.get("estimated_delivery_days"),
-            "estimatedDeliveryDate": (
-                datetime.now(timezone.utc)
-                + timedelta(days=int(quoted.get("estimated_delivery_days") or 0))
-            ).date().isoformat(),
-            "confirmationId": token,
-            # What this redemption checked, written in the same insert as the order, so the
-            # receipt shows this order's evidence rather than a description of the policy.
-            "consentRecord": policy.consent_record(
-                record, consent, authorised_usd=decision.extra.get("authorised_usd", current_total),
-                content_fingerprint=fingerprint, confirmation_id=token,
-            ),
-            # How it was paid: the provider, its status and references. Never a credential.
-            "payment": paid.record(),
-            "simulated": True,
-        }
-        # Insert-if-absent, not upsert. Two redemptions that both got past the token
-        # check — two tokens, one cart — arrive here with the same derived id, and the
-        # store creates one document and refuses the other. ``upsert`` could not refuse
-        # anything: it would overwrite the first order with the second and report success
-        # to both callers, so the shopper would be charged twice and the evidence of the
-        # first order would be gone.
-        return paid, placed, await store.create("orders", placed)
+            return paid, None, "not_paid"
+        inserted, row = await _insert_order(_placed_order(prepared, paid.record()))
+        return paid, row, inserted
 
-    payment, placed, created = await payments.run_to_completion(pay_then_insert())
+    payment, placed, inserted = await payments.run_to_completion(pay_then_insert())
     if not payment.committed:
         telemetry.guardrail_event(
             "payment_not_completed", action="blocked", detail=payment.status,
             cart_id=doc.get("id"), provider=payment.provider, exposure=payment.exposure,
         )
-        unknown = payment.status == "unknown"
+        raise _unpaid_error(payment)
+    if inserted == "unrecorded":
         raise ToolError(
-            f"payment_{payment.status}",
-            payment.message,
+            "order_record_unknown",
             (
-                "Tell the shopper the payment's outcome is not known yet, that it will not be "
-                "attempted again, and not to confirm again; it is reconciled from the "
-                "provider's records."
-                if unknown else
-                "Tell the shopper no order was placed and nothing is held. Their approval was "
-                "used, so a new checkout is needed to try again."
+                "The order could not be recorded, and whether it was is not known. This sandbox "
+                "takes no payment."
+                if payment.simulated else
+                "The payment was authorized and is held (not captured), but the order could not be "
+                "recorded yet. Nothing will be charged again."
             ),
-            payment_status=payment.status, payment_exposure=payment.exposure,
-            payment_provider=payment.provider,
+            (
+                "Tell the shopper it is not known whether the order was recorded, and not to confirm "
+                "again; check the order status first."
+                if payment.simulated else
+                "Tell the shopper the payment went through and is held, not captured; that the order "
+                "is completed from that payment's own record; and not to confirm again or start a new "
+                "checkout."
+            ),
+            **_payment_detail(payment),
         )
 
     order: dict[str, Any] = placed or {}
-    if not created:
-        existing = await store.read("orders", order["id"]) or {}
+    if inserted == "conflict":
+        existing = order
         # Same repair as on the resume path, for the same reason: the cart is ordered
         # whether or not *this* call is the one that ordered it, and a refusal that left
         # it reading "active" would hide a committed order just as effectively.

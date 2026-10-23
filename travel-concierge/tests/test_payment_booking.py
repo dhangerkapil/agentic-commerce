@@ -12,14 +12,17 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
+import re
 
 import pytest
 from fastapi.testclient import TestClient
 
 from travel_concierge import api, identity, outcome, planner, policy, store, telemetry
 from travel_concierge.agent import CLIENT_USER_HEADER
-from travel_concierge.payments import principal, provider
+from travel_concierge.payments import ledger, principal, provider
 from travel_concierge.tools import booking
+from test_payments import Rail, keys, rail, tenant_env  # noqa: F401 - the Visa rail, wired to fakes
 
 PLAN = "Plan a week in Barcelona from Lisbon in April for two, budget 4500"
 USER = "pay-traveller"
@@ -297,7 +300,7 @@ def test_the_ui_config_reports_the_rail_and_its_prerequisites_without_values(cli
     assert visa["implemented"] is True and visa["selected"] is False and visa["ready"] is False
     names = {item["name"] for item in visa["prerequisites"]}
     assert {"verified_sign_in", "signer_registration", "consumer_authentication", "vic_to_smartpay"} <= names
-    assert {"credential_reader", "ceremony_intake", "reversal_reporting"} <= names
+    assert {"credential_reader", "ceremony_verifier", "reversal_reporting", "owed_report_delivery"} <= names
     assert all(set(item) == {"name", "state", "owner", "detail"} for item in visa["prerequisites"])
 
 
@@ -345,3 +348,191 @@ def test_shutdown_waits_for_the_cancelled_vault_probe_before_closing_shared_cred
                 break
             c.get("/api/health")
     assert order == ["probe_started", "probe_unwound", "shutdown"]
+
+
+# --------------------------------------------------------------------------------
+# An authorized payment and its booking: written together, or recovered without paying again
+# --------------------------------------------------------------------------------
+
+def _visa_ready(rail, hold_id: str, total: float) -> principal.PaymentPrincipal:
+    """The Visa rail, wired to fakes, with an active instruction for exactly this approval."""
+    payer = rail.bind(user=USER, session=SESSION)
+    asyncio.run(rail.instruct(payer, hold=hold_id, amount=provider.Purchase.money(total)))
+    provider.set_provider(rail.provider)
+    return payer
+
+
+def _booking_store_fails(monkeypatch, failures: int, *, lands: bool = False) -> dict[str, int]:
+    """The next ``failures`` booking inserts raise; with ``lands``, each is written first."""
+    real = store.create
+    seen = {"n": 0}
+
+    async def create(container, doc):
+        if container == "bookings" and seen["n"] < failures:
+            seen["n"] += 1
+            if lands:
+                await real(container, doc)
+            raise RuntimeError("offline injected booking store outage")
+        return await real(container, doc)
+
+    monkeypatch.setattr(store, "create", create)
+    return seen
+
+
+def _unrecorded(client, rail, monkeypatch) -> tuple[str, str, dict]:
+    """Authorize, then let every in-turn booking insert fail. Returns (itinerary_id, hold_id, result)."""
+    itinerary_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    _booking_store_fails(monkeypatch, booking.BOOKING_INSERT_ATTEMPTS)
+    _agree()
+    return itinerary_id, hold_id, _confirm(itinerary_id, hold_id)
+
+
+def test_a_booking_insert_that_fails_once_is_written_in_the_same_turn(client, rail, monkeypatch):
+    """Codex's reproduction, at the booking: one insert failure after the authorization left
+    the payment held with no booking. The insert is retried within a bound."""
+    itinerary_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    seen = _booking_store_fails(monkeypatch, 1)
+    _agree()
+    booked = _confirm(itinerary_id, hold_id)
+    assert booked.get("booking_status") == "confirmed", booked
+    assert seen["n"] == 1
+    (row,) = _bookings()
+    assert (row["payment"]["status"], row["payment"]["simulated"]) == ("authorized", False)
+    assert [r["path"] for r in rail.processor.requests] == ["/pts/v2/payments"]
+
+
+def test_a_booking_write_that_landed_although_the_store_raised_is_not_written_twice(client, rail, monkeypatch):
+    itinerary_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    _booking_store_fails(monkeypatch, 1, lands=True)
+    _agree()
+    booked = _confirm(itinerary_id, hold_id)
+    assert booked.get("booking_status") == "confirmed", booked
+    (row,) = _bookings()
+    assert row["confirmationId"] == hold_id and row["bookingReference"] == booked["booking_reference"]
+
+
+def test_an_authorized_payment_whose_booking_cannot_be_written_is_recovered_without_paying_again(
+    client, rail, monkeypatch,
+):
+    itinerary_id, hold_id, result = _unrecorded(client, rail, monkeypatch)
+    _refused(result, "booking_record_unknown")
+    assert (result["payment_status"], result["payment_exposure"], result["payment_new_attempt"]) == (
+        "authorized", "HELD", True)
+    assert "not to confirm again" in result["remedy"] and "nothing is held" not in result["remedy"]
+    assert result["payment_references"]["processorTransactionId"] == "txn-1"
+    assert _bookings() == []
+    business_ref = booking.booking_document_id(itinerary_id)
+    record = asyncio.run(ledger.read(business_ref, USER))
+    assert (record["state"], record["exposure"]) == ("authorized", "HELD")
+    assert (record["recovery"]["id"], record["recovery"]["itineraryId"], record["recovery"]["confirmationId"]) == (
+        business_ref, itinerary_id, hold_id)
+    state, _ = asyncio.run(outcome.reconcile(session_id=SESSION, user_id=USER, turn_id="turn-yes"))
+    assert state["state"] == "unknown"
+    sent = (len(rail.processor.requests), len(rail.mcp.posts))
+
+    _agree("turn-yes-again")
+    again = _confirm(itinerary_id, hold_id)
+    _refused(again, "payment_previous_attempt_authorized")
+    assert (again["payment_exposure"], again["payment_new_attempt"]) == ("HELD", False)
+
+    rail.bind(user="someone-else", session=SESSION)
+    assert asyncio.run(booking.recover_booking(itinerary_id))["state"] == "refused"
+    assert _bookings() == []
+
+    rail.bind(user=USER, session=SESSION)
+    recovered = asyncio.run(booking.recover_booking(itinerary_id))
+    assert (recovered["recovered"], recovered["state"]) == (True, "committed")
+    assert recovered["booking"]["payment"] == {"provider": "visa_sandbox", "simulated": False, "status": "authorized"}
+    assert "authorized in the Visa and Cybersource sandbox and not captured" in recovered["booking"]["disclaimer"]
+    (row,) = _bookings()
+    assert (row["confirmationId"], row["itineraryId"], row["payment"]["status"]) == (hold_id, itinerary_id, "authorized")
+    assert row["payment"]["references"]["processorTransactionId"] == "txn-1" and row["recoveredAt"]
+    assert row["consentRecord"] == record["recovery"]["consentRecord"]
+    assert (len(rail.processor.requests), len(rail.mcp.posts)) == sent
+    assert asyncio.run(store.read("confirmations", hold_id, USER)) is None
+    repeat = asyncio.run(booking.recover_booking(itinerary_id))
+    assert (repeat["recovered"], repeat["state"]) == (False, "committed") and len(_bookings()) == 1
+    state, row = asyncio.run(outcome.reconcile(session_id=SESSION, user_id=USER, turn_id="turn-yes"))
+    assert state["state"] == "committed" and row is not None
+
+
+def test_recovery_needs_nothing_the_process_that_paid_kept_in_memory(client, rail, keys, monkeypatch):
+    itinerary_id, _, result = _unrecorded(client, rail, monkeypatch)
+    _refused(result, "booking_record_unknown")
+    restarted = Rail(keys)
+    provider.set_provider(restarted.provider)
+    rail.bind(user=USER, session=SESSION)
+    recovered = asyncio.run(booking.recover_booking(itinerary_id))
+    assert (recovered["recovered"], recovered["state"]) == (True, "committed")
+    assert restarted.processor.requests == [] and restarted.mcp.posts == []
+    assert len(_bookings()) == 1
+
+
+def test_a_recovery_that_meets_the_store_still_failing_stays_unknown(client, rail, monkeypatch):
+    itinerary_id, _, result = _unrecorded(client, rail, monkeypatch)
+    _refused(result, "booking_record_unknown")
+    _booking_store_fails(monkeypatch, 10)
+    recovered = asyncio.run(booking.recover_booking(itinerary_id))
+    assert (recovered["recovered"], recovered["state"]) == (False, "unknown")
+    assert _bookings() == []
+
+
+def test_recovery_leaves_an_unknown_payment_unknown_and_writes_nothing(client, rail):
+    itinerary_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    rail.processor.mode = "timeout"
+    _agree()
+    _refused(_confirm(itinerary_id, hold_id), "payment_unknown")
+    recovered = asyncio.run(booking.recover_booking(itinerary_id))
+    assert (recovered["recovered"], recovered["state"], recovered["exposure"]) == (False, "unknown", "POSSIBLE")
+    assert _bookings() == []
+    _agree("turn-yes-again")
+    again = _confirm(itinerary_id, hold_id)
+    _refused(again, "payment_previous_attempt_unresolved")
+    assert (again["payment_exposure"], again["payment_new_attempt"]) == ("POSSIBLE", False)
+    assert "may be holding money" in again["remedy"]
+    assert [r["path"] for r in rail.processor.requests] == ["/pts/v2/payments"]
+
+
+@pytest.mark.parametrize(("status", "exposure", "code"), [
+    ("unknown", "POSSIBLE", "payment_previous_attempt_unresolved"),
+    ("unknown", "HELD", "payment_previous_attempt_unresolved"),
+    ("authorized", "HELD", "payment_previous_attempt_authorized"),
+], ids=["unknown-possible", "unknown-held", "authorized"])
+def test_a_refused_repeat_never_tells_the_traveller_nothing_is_held(status, exposure, code):
+    refused = provider.PaymentOutcome(
+        "visa_sandbox", False, status, exposure, "An earlier attempt.", code="payment_outcome_unknown",
+        references={"ledger": "pay-x", "attempt": "1", "newAttempt": "not_sent", "processorTransactionId": "txn-1"},
+        new_attempt=False)
+    error = booking._unpaid_error(refused).to_result()
+    assert error["error_code"] == code
+    words = json.dumps(error).lower()
+    assert "nothing is held" not in words and "new booking request is needed" not in words
+    assert re.search(r"not (to )?confirm again", error["remedy"])
+    assert error["payment_new_attempt"] is False and error["payment_references"]["processorTransactionId"] == "txn-1"
+    assert "newAttempt" not in error["payment_references"]
+
+
+def test_only_an_outcome_that_proves_nothing_is_held_says_so():
+    nothing = provider.PaymentOutcome("visa_sandbox", False, "not_sent", "NONE", "Not sent.", code="credential_not_issued")
+    assert "nothing is held" in booking._unpaid_error(nothing).to_result()["remedy"]
+    unknown = provider.PaymentOutcome("visa_sandbox", False, "unknown", "NONE", "Unknown.", code="credential_outcome_unknown")
+    assert "nothing is held" not in booking._unpaid_error(unknown).to_result()["remedy"]
+
+
+def test_the_recovery_and_report_routes_write_nothing_for_a_caller_who_cannot_pay(client, monkeypatch):
+    _quote(client)
+    for rail_name in ("simulated", "visa_sandbox"):
+        monkeypatch.setenv("AC_PAYMENT_PROVIDER", rail_name)
+        provider.reset_provider()
+        for path in ("/api/payments/recover", "/api/payments/report"):
+            response = client.post(path, json={"session_id": SESSION}, headers={CLIENT_USER_HEADER: USER})
+            assert response.status_code == 409, (rail_name, path, response.text)
+            body = response.json()
+            assert body.get("recovered", body.get("delivered")) is False
+    assert _bookings() == [] and asyncio.run(store.query("payments", USER, limit=10)) == []
+    assert client.post("/api/payments/recover", json={"session_id": ""},
+                       headers={CLIENT_USER_HEADER: USER}).status_code == 422

@@ -1109,13 +1109,24 @@ class _CrashingStore(_RacingStore):
     class Stopped(RuntimeError):
         """What the caller would have seen, if the caller had still been there."""
 
+    class Killed(BaseException):
+        """A stop nothing in the process survives: the container itself went away.
+
+        ``Stopped`` is a write failing while the code is still running, and the code may
+        handle that — the order insert, for one, is retried within a bound. A process that
+        dies is handled by nothing in it, so it is modelled as a ``BaseException``, which no
+        ``except Exception`` catches and no retry can see.
+        """
+
     def __init__(self) -> None:
         super().__init__()
         self._crash: tuple[str, str] | None = None
+        self._kill = False
         self.crashed = 0
 
-    def arm(self, op: str, container: str) -> None:
+    def arm(self, op: str, container: str, *, kill: bool = False) -> None:
         self._crash = (op, container)
+        self._kill = kill
 
     def hold(self, op: str, container: str, parties: int = 2) -> None:
         """Arm the inherited barrier. ``arm`` means the crash on this class."""
@@ -1126,7 +1137,7 @@ class _CrashingStore(_RacingStore):
             return
         self._crash = None
         self.crashed += 1
-        raise self.Stopped(f"the process stopped at {op} {container}")
+        raise (self.Killed if self._kill else self.Stopped)(f"the process stopped at {op} {container}")
 
     async def create(self, container, doc):
         self._maybe_stop("create", container)
@@ -1352,18 +1363,36 @@ def test_a_crash_before_the_order_is_written_still_refuses(crashing, client):
     is no order to hand back, so the answer is still "that confirmation is not valid" —
     and it is the honest one, because the shopper can simply ask again. A recovery that
     started inventing orders here would be worse than the defect it fixed.
+
+    The stop is a process going away, which nothing in it can retry: on the simulated rail
+    nothing was paid. (On a real rail the payment's ledger record keeps the purchase from
+    being repeated, and its own stored record is what the order is recovered from.)
     """
     cart_id, confirmation_id = _quote(client)
 
     _as_turn("consent-user", "consent", "turn-yes", "yes, place the order")
-    crashing.arm("create", "orders")
-    _refused(_confirm(cart_id, confirmation_id), "internal_error")
+    crashing.arm("create", "orders", kill=True)
+    with pytest.raises(_CrashingStore.Killed):
+        _confirm(cart_id, confirmation_id)
     assert crashing.crashed == 1
     assert _orders("consent-user") == []
 
     _refused(_confirm(cart_id, confirmation_id), "unknown_confirmation")
     assert _orders("consent-user") == []
     assert _cart(cart_id, "consent-user")["status"] != "ordered"
+
+
+def test_a_store_error_at_the_order_write_is_tried_again_and_the_order_written_once(crashing, client):
+    """A write that fails while the process keeps running is not a stop: the insert is
+    insert-if-absent, so trying it again within a bound is safe, and the order is placed."""
+    cart_id, confirmation_id = _quote(client)
+
+    _as_turn("consent-user", "consent", "turn-yes", "yes, place the order")
+    crashing.arm("create", "orders")
+    placed = _confirm(cart_id, confirmation_id)
+    assert placed.get("order_status") == "confirmed", placed
+    assert crashing.crashed == 1
+    assert len(_orders("consent-user")) == 1
 
 
 def test_a_dead_token_from_a_different_hold_does_not_collect_the_order(crashing, client):

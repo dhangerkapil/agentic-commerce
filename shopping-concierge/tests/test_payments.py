@@ -850,7 +850,7 @@ def test_no_assurance_is_accepted_while_visas_ceremony_is_not_configured(tenant_
     with pytest.raises(assurance.AssuranceError) as refused:
         assurance.accept_ceremony(payer, hold={"id": "cnf-1"}, intent="create", result=sample)
     assert refused.value.code == "assurance_ceremony_not_configured"
-    assert assurance.ceremony_configured() is False
+    assert assurance.ceremony_configured() is False and assurance.ceremony_verifier_written() is False
     demo = principal.bind(_identity(verified=False), SESSION)
     with pytest.raises(assurance.AssuranceError) as refused:
         assurance.accept_ceremony(demo, hold={"id": "cnf-1"}, intent="create", result=sample)
@@ -1076,6 +1076,8 @@ class FakeProcessor:
     def __init__(self) -> None:
         self.mode = "approve"
         self.search_hits: list[dict] = []
+        #: The status Transaction Search answers with; anything but 201 carries no results.
+        self.search_status = 201
         #: Transaction Details records, by transaction id.
         self.transactions: dict[str, dict] = {}
         #: ``reversed``, ``declined``, ``timeout`` or ``unreachable``.
@@ -1119,6 +1121,8 @@ class FakeProcessor:
                 return httpx.Response(201, json={"id": "rev-1", "status": "DECLINED"})
             return httpx.Response(201, json={"id": "rev-1", "status": "REVERSED"})
         if request.url.path == "/tss/v2/searches":
+            if self.search_status != 201:
+                return httpx.Response(self.search_status)
             return httpx.Response(201, json={"_embedded": {"transactionSummaries": self.search_hits}})
         if request.url.path.startswith("/tss/v2/transactions/"):
             found = self.transactions.get(request.url.path.rsplit("/", 1)[-1])
@@ -1321,7 +1325,11 @@ async def test_a_lost_authorization_is_unknown_and_nothing_is_ever_sent_for_it_a
         await rail.provider.preflight(_purchase(hold="cnf-2"))
     assert refused.value.code == "payment_outcome_unknown"
     again = await rail.provider.execute(_purchase(hold="cnf-2"))
-    assert (again.status, again.code) == ("not_sent", "payment_outcome_unknown")
+    # Nothing new is sent, and the refusal carries the earlier attempt's outcome rather than
+    # a blank "not sent": that attempt may still hold money.
+    assert (again.status, again.exposure, again.code, again.new_attempt, again.committed) == (
+        "unknown", "POSSIBLE", "payment_outcome_unknown", False, False)
+    assert again.references["newAttempt"] == "not_sent" and again.references["attempt"] == "1"
     assert rail.sent() == before
     assert [r["id"] for r in await ledger.unresolved(USER)] == [record["id"]]
 
@@ -1540,10 +1548,12 @@ async def test_a_credential_answer_that_does_not_prove_non_execution_is_never_re
     assert (await ledger.read(BUSINESS_REF, USER))["state"] == ledger.UNKNOWN
     before = rail.sent()
 
-    # Zero reopen: a fresh approval and instruction for the same purchase sends nothing.
+    # Zero reopen: a fresh approval and instruction for the same purchase sends nothing, and
+    # the refusal says the earlier attempt is unresolved rather than that nothing was sent.
     await rail.instruct(payer, hold="cnf-2")
     again = await rail.provider.execute(_purchase(hold="cnf-2"))
-    assert (again.status, again.code) == ("not_sent", "payment_outcome_unknown")
+    assert (again.status, again.exposure, again.code, again.new_attempt) == (
+        "unknown", "NONE", "payment_outcome_unknown", False)
     with pytest.raises(ledger.NoReplay):
         await _claim(payer)
     assert rail.sent() == before
@@ -1804,6 +1814,8 @@ async def test_a_lost_authorization_settles_on_exactly_one_record_that_matches_i
     rail.processor.mode = "timeout"
     await rail.provider.execute(_purchase())
     rail.processor.search_hits = [UNRELATED_EUR_REFUND, _our_authorization()]
+    # The search finds it; its own Details record, read by id, is what it settles on.
+    rail.processor.transactions["txn-a"] = _our_authorization()
     settled = await rail.provider.reconcile(BUSINESS_REF)
     assert settled == {"reconciled": True, "state": "authorized", "transactionId": "txn-a", "source": "search"}
     record = await ledger.read(BUSINESS_REF, USER)
@@ -1817,7 +1829,7 @@ async def test_a_lost_authorization_settles_on_exactly_one_record_that_matches_i
     assert (await rail.provider.reconcile(BUSINESS_REF))["reason"] == "not_unknown"
 
 
-async def test_a_known_transaction_is_retrieved_rather_than_searched_for(rail):
+async def test_a_known_transaction_is_retrieved_and_its_lifecycle_searched(rail):
     payer = rail.bind()
     await rail.instruct(payer)
     rail.processor.mode = "review"
@@ -1835,7 +1847,10 @@ async def test_a_known_transaction_is_retrieved_rather_than_searched_for(rail):
     rail.processor.transactions["txn-1"] = _our_authorization(id="txn-1")
     assert (await rail.provider.reconcile(BUSINESS_REF))["source"] == "retrieve"
     assert (await ledger.read(BUSINESS_REF, USER))["state"] == "authorized"
-    assert {(r["method"], r["path"]) for r in rail.processor.requests[before:]} == {("GET", "/tss/v2/transactions/txn-1")}
+    # The known id is retrieved, and the exact reference is always searched as well, so a
+    # reversal or capture beside it would be seen. Read-only either way.
+    assert {(r["method"], r["path"]) for r in rail.processor.requests[before:]} == {
+        ("GET", "/tss/v2/transactions/txn-1"), ("POST", "/tss/v2/searches")}
 
 
 async def test_a_stored_transaction_id_that_is_not_one_is_searched_for_and_never_put_in_a_path(rail):
@@ -1848,8 +1863,12 @@ async def test_a_stored_transaction_id_that_is_not_one_is_searched_for_and_never
     await store.upsert("payments", {k: v for k, v in record.items() if not k.startswith("_")})
     before = len(rail.processor.requests)
     rail.processor.search_hits = [_our_authorization()]
+    rail.processor.transactions["txn-a"] = _our_authorization()
     assert (await rail.provider.reconcile(BUSINESS_REF))["source"] == "search"
-    assert {(r["method"], r["path"]) for r in rail.processor.requests[before:]} == {("POST", "/tss/v2/searches")}
+    # The stored value never reaches a path; the search's own valid id is what is read.
+    assert {(r["method"], r["path"]) for r in rail.processor.requests[before:]} == {
+        ("POST", "/tss/v2/searches"), ("GET", "/tss/v2/transactions/txn-a")}
+    assert (await ledger.read(BUSINESS_REF, USER))["reconciliation"][-1]["storedTransactionInvalid"] is True
 
 
 async def test_an_unknown_credential_with_no_authorization_is_never_settled_from_processor_records(rail):
@@ -2160,6 +2179,656 @@ async def test_vault_p12_secrets_are_read_as_stored_and_anything_else_is_refused
 
 
 # --------------------------------------------------------------------------------
+# An instruction is used by exactly one of a purchase and a cancellation
+# --------------------------------------------------------------------------------
+
+def _gate_first(monkeypatch, target, name: str) -> tuple[asyncio.Event, asyncio.Event]:
+    """Hold the first call to ``target.name`` until released."""
+    entered, release = asyncio.Event(), asyncio.Event()
+    real = getattr(target, name)
+    count = 0
+
+    async def gated(*args, **kwargs):
+        nonlocal count
+        count += 1
+        if count == 1:
+            entered.set()
+            await release.wait()
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(target, name, gated)
+    return entered, release
+
+
+def _gate_transition(monkeypatch, state: str) -> tuple[asyncio.Event, asyncio.Event]:
+    """Hold the first conditional write that moves a record to ``state``, after its read."""
+    entered, release = asyncio.Event(), asyncio.Event()
+    real = ledger.transition
+
+    async def gated(doc, **changes):
+        if changes.get("state") == state and not release.is_set():
+            entered.set()
+            await release.wait()
+        return await real(doc, **changes)
+
+    monkeypatch.setattr(ledger, "transition", gated)
+    return entered, release
+
+
+async def _stored_instruction(hold: str = "cnf-1") -> dict:
+    return await store.read("payments", provider.instruction_doc_id(hold), USER) or {}
+
+
+async def test_a_cancellation_that_finishes_first_leaves_the_purchase_nothing_to_send(keys, rail, monkeypatch):
+    """Codex's reproduction: the purchase read the instruction active, a cancellation finished
+    while its session was opening, and the purchase then issued, authorized and overwrote
+    ``cancelled`` with ``used``. Now it takes the instruction only by a conditional write,
+    finds nothing to take, and sends nothing: no credential, no processor call."""
+    subject = _instruction_rail(keys)
+    payer = subject.bind()
+    await subject.instruct(payer)
+    entered, release = _gate_first(monkeypatch, subject.provider, "_open_session")
+    pending = asyncio.create_task(subject.provider.execute(_purchase()))
+    await asyncio.wait_for(entered.wait(), 5)
+    cancelled = await subject.provider.cancel_instruction(hold_id="cnf-1", evidence=_cancel_evidence(payer))
+    assert cancelled["state"] == "cancelled"
+    release.set()
+    outcome = await pending
+    assert (outcome.status, outcome.exposure, outcome.committed, outcome.code) == (
+        "not_sent", "NONE", False, "instruction_not_available")
+    assert subject.mcp.calls("get-transaction-credentials") == [] and subject.processor.requests == []
+    instruction = await _stored_instruction()
+    assert instruction["state"] == "cancelled" and not instruction.get("usedBy")
+    assert (await ledger.read(BUSINESS_REF, USER))["state"] == ledger.NOT_SENT
+
+
+async def test_a_purchase_that_took_the_instruction_first_makes_a_cancellation_refuse(keys, rail, monkeypatch):
+    subject = _instruction_rail(keys)
+    payer = subject.bind()
+    await subject.instruct(payer)
+    entered, release = _gate_first(monkeypatch, subject.provider, "_issue_authorize_report")
+    pending = asyncio.create_task(subject.provider.execute(_purchase()))
+    await asyncio.wait_for(entered.wait(), 5)
+    assert (await _stored_instruction())["state"] == "in_use"
+    with pytest.raises(ledger.NoReplay) as refused:
+        await subject.provider.cancel_instruction(hold_id="cnf-1", evidence=_cancel_evidence(payer))
+    assert refused.value.code == "instruction_not_active"
+    release.set()
+    outcome = await pending
+    assert (outcome.status, outcome.committed) == ("authorized", True)
+    assert subject.mcp.calls("cancel-purchase-instruction") == []
+    instruction = await _stored_instruction()
+    assert (instruction["state"], instruction["usedBy"]) == ("used", BUSINESS_REF)
+
+
+@pytest.mark.parametrize("first", ["cancellation", "purchase"])
+async def test_when_both_read_the_instruction_active_only_the_first_write_is_used(keys, rail, monkeypatch, first):
+    """Both orders of the two conditional writes, each held after its read: whichever lands
+    first wins, the other is refused before it sends anything, and neither final state is
+    overwritten by the loser."""
+    subject = _instruction_rail(keys)
+    payer = subject.bind()
+    await subject.instruct(payer)
+    entered, release = _gate_transition(monkeypatch, "in_use" if first == "cancellation" else "cancelling")
+    if first == "cancellation":
+        pending = asyncio.create_task(subject.provider.execute(_purchase()))
+        await asyncio.wait_for(entered.wait(), 5)
+        cancelled = await subject.provider.cancel_instruction(hold_id="cnf-1", evidence=_cancel_evidence(payer))
+        assert cancelled["state"] == "cancelled"
+        release.set()
+        outcome = await pending
+        assert (outcome.status, outcome.code, outcome.committed) == ("not_sent", "instruction_changed", False)
+        assert subject.mcp.calls("get-transaction-credentials") == [] and subject.processor.requests == []
+        assert len(subject.mcp.calls("cancel-purchase-instruction")) == 1
+        final = "cancelled"
+    else:
+        pending = asyncio.create_task(
+            subject.provider.cancel_instruction(hold_id="cnf-1", evidence=_cancel_evidence(payer)))
+        await asyncio.wait_for(entered.wait(), 5)
+        outcome = await subject.provider.execute(_purchase())
+        assert (outcome.status, outcome.committed) == ("authorized", True)
+        release.set()
+        with pytest.raises(ledger.NoReplay) as refused:
+            await pending
+        assert refused.value.code == "instruction_changed"
+        assert subject.mcp.calls("cancel-purchase-instruction") == []
+        final = "used"
+    assert (await _stored_instruction())["state"] == final
+
+
+@pytest.mark.parametrize("state", ["in_use", "in_doubt", "used", "cancelling", "cancel_unknown", "cancelled"])
+async def test_an_instruction_that_is_not_active_is_never_used_by_a_purchase(rail, state):
+    payer = rail.bind()
+    await rail.instruct(payer, state=state)
+    outcome = await rail.provider.execute(_purchase())
+    assert (outcome.status, outcome.exposure, outcome.committed) == ("not_sent", "NONE", False)
+    assert rail.sent() == (0, 0)
+    assert (await _stored_instruction())["state"] == state
+
+
+async def test_an_instruction_taken_for_an_attempt_that_never_sent_is_let_go(rail, monkeypatch):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    _fail_when(monkeypatch, ledger, "begin_step", lambda claim, op, **_: op == "issue_credentials")
+    outcome = await rail.provider.execute(_purchase())
+    assert (outcome.status, outcome.exposure) == ("not_sent", "NONE")
+    assert rail.mcp.calls("get-transaction-credentials") == []
+    assert (await _stored_instruction())["state"] == "active"
+
+
+# --------------------------------------------------------------------------------
+# A refused repeat carries the earlier attempt's money, never a blank "nothing held"
+# --------------------------------------------------------------------------------
+
+async def test_a_repeat_after_an_authorization_says_it_is_held_and_sends_nothing(rail):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    assert (await rail.provider.execute(_purchase())).status == "authorized"
+    before = rail.sent()
+    await rail.instruct(payer, hold="cnf-2")
+    again = await rail.provider.execute(_purchase(hold="cnf-2"))
+    assert (again.status, again.exposure, again.committed, again.new_attempt, again.may_hold_money) == (
+        "authorized", "HELD", False, False, True)
+    assert again.code == "payment_already_authorized"
+    assert (again.references["processorTransactionId"], again.references["transactionReference"]) == (
+        "txn-1", BUSINESS_REF + "-a1")
+    assert rail.sent() == before
+    assert (await _stored_instruction("cnf-2"))["state"] == "active"
+
+
+@pytest.mark.parametrize(("record", "expected"), [
+    ({"state": "dispatching", "exposure": "NONE", "steps": []}, ("unknown", "POSSIBLE")),
+    ({"state": "unknown", "exposure": "HELD",
+      "steps": [{"op": "authorize", "state": "unknown", "exposure": "HELD", "processorTransactionId": "txn-9",
+                 "clientReference": BUSINESS_REF + "-a1"}]}, ("unknown", "HELD")),
+    # Left by an earlier, defective build: an authorization filed as failed_safe.
+    ({"state": "failed_safe", "exposure": "NONE",
+      "steps": [{"op": "authorize", "state": "authorized", "processorTransactionId": "txn-9",
+                 "clientReference": BUSINESS_REF + "-a1"}]}, ("unknown", "HELD")),
+], ids=["dispatching", "held-for-review", "legacy-failed-safe"])
+async def test_a_repeat_against_an_unresolved_record_keeps_what_it_may_hold(rail, record, expected):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    await store.upsert("payments", {
+        "id": ledger.purchase_doc_id(BUSINESS_REF), "userId": USER, "kind": "purchase", "businessRef": BUSINESS_REF,
+        "provider": "visa_sandbox", "owner": payer.owner(), "purchase": _purchase().summary(), "attempt": 1,
+        "history": [], **record,
+    })
+    again = await rail.provider.execute(_purchase())
+    assert (again.status, again.exposure, again.new_attempt, again.committed) == (*expected, False, False)
+    assert again.references["newAttempt"] == "not_sent"
+    assert rail.sent() == (0, 0)
+
+
+async def test_a_repeat_against_someone_elses_record_describes_none_of_their_money(rail):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    await store.upsert("payments", {
+        "id": ledger.purchase_doc_id(BUSINESS_REF), "userId": USER, "kind": "purchase", "businessRef": BUSINESS_REF,
+        "provider": "visa_sandbox", "owner": dict(payer.owner(), app="another-application"),
+        "purchase": _purchase().summary(), "attempt": 1, "history": [], "state": "authorized", "exposure": "HELD",
+        "processorTransactionId": "txn-theirs", "steps": [],
+    })
+    again = await rail.provider.execute(_purchase())
+    assert (again.status, again.exposure, again.code) == ("not_sent", "NONE", "payment_ledger_owner_mismatch")
+    assert "processorTransactionId" not in again.references and "attempt" not in again.references
+    assert rail.sent() == (0, 0)
+
+
+async def test_a_repeat_whose_record_cannot_be_read_is_unknown_never_none(rail, monkeypatch):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.processor.mode = "timeout"
+    await rail.provider.execute(_purchase())
+    # The claim reads the record and refuses; the read that would describe it then fails.
+    reads = {"n": 0}
+
+    def second_read(*_, **__) -> bool:
+        reads["n"] += 1
+        return reads["n"] == 2
+
+    _fail_when(monkeypatch, ledger, "read", second_read)
+    again = await rail.provider.execute(_purchase())
+    assert (again.status, again.exposure, again.new_attempt, again.code) == (
+        "unknown", "POSSIBLE", False, "payment_outcome_unknown")
+    assert reads["n"] == 2
+
+
+# --------------------------------------------------------------------------------
+# Reconciliation settles only on consistent lifecycle evidence
+# --------------------------------------------------------------------------------
+
+def _related(**changes) -> dict:
+    """A later record about the same attempt — by default a successful reversal of it."""
+    record = _our_authorization(id="txn-rev", status="REVERSED", applicationInformation={
+        "applications": [{"name": "ics_auth_reversal", "rCode": "1", "reasonCode": "100"}]})
+    record.update(changes)
+    return record
+
+
+@pytest.mark.parametrize(("hits", "reason"), [
+    # Codex's fixture: the exact authorization and a successful same-attempt reversal of it.
+    ([_our_authorization(), _related(originalTransactionId="txn-a")], "related_lifecycle_record"),
+    ([_our_authorization(), _related(status="VOIDED", applicationInformation={
+        "applications": [{"name": "ics_void", "rCode": "1"}]})], "related_lifecycle_record"),
+    ([_our_authorization(), _related(status="TRANSMITTED", applicationInformation={
+        "applications": [{"name": "ics_credit", "rCode": "1"}]})], "related_lifecycle_record"),
+    ([_our_authorization(), _related(status="PENDING", applicationInformation={
+        "applications": [{"name": "ics_bill", "rCode": "1"}]})], "related_lifecycle_record"),
+    # Under another reference, but naming the authorization: still about it.
+    ([_our_authorization(), _related(clientReferenceInformation={"code": "operator-1"},
+                                     _links={"relatedTransactions": [{"href": "/tss/v2/transactions/txn-a"}]})],
+     "related_lifecycle_record"),
+    # Same reference, nothing undoing it, and not an authorization that succeeded: ambiguity.
+    ([_our_authorization(), _our_authorization(id="txn-b", applicationInformation={
+        "applications": [{"name": "ics_auth", "rCode": "0", "reasonCode": "481"}]})], "ambiguous_related_records"),
+], ids=["reversal", "void", "refund", "capture", "reversal-by-link", "second-declined-auth"])
+async def test_a_related_lifecycle_record_or_ambiguity_prevents_settling_as_authorized(rail, hits, reason):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.processor.mode = "timeout"
+    await rail.provider.execute(_purchase())
+    rail.processor.search_hits = hits
+    rail.processor.transactions["txn-a"] = _our_authorization()
+    looked = await rail.provider.reconcile(BUSINESS_REF)
+    assert (looked["reconciled"], looked["reason"]) == (False, reason)
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert (record["state"], record["exposure"]) == ("unknown", "POSSIBLE")
+    assert record["reconciliation"][-1]["reason"] == reason
+    assert all(r["method"] in ("GET", "POST") and "reversals" not in r["path"] for r in rail.processor.requests[1:])
+
+
+async def test_a_retrieved_record_must_name_the_transaction_that_was_asked_for(rail):
+    # Codex's fixture: the retrieve for txn-1 answers with a different transaction.
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.processor.mode = "review"
+    await rail.provider.execute(_purchase())
+    rail.processor.transactions["txn-1"] = _our_authorization(id="different-transaction")
+    rail.processor.search_hits = [_our_authorization(id="txn-1")]
+    looked = await rail.provider.reconcile(BUSINESS_REF)
+    assert (looked["reconciled"], looked["reason"]) == (False, "retrieved_id_mismatch")
+    assert (await ledger.read(BUSINESS_REF, USER))["state"] == "unknown"
+
+
+async def test_a_known_transaction_is_never_settled_from_some_other_record(rail):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.processor.mode = "review"
+    await rail.provider.execute(_purchase())
+    # txn-1 cannot be read; the search offers a different, otherwise perfect, authorization.
+    rail.processor.search_hits = [_our_authorization(id="txn-other")]
+    looked = await rail.provider.reconcile(BUSINESS_REF)
+    assert (looked["reconciled"], looked["reason"]) == (False, "known_transaction_not_matched")
+
+
+@pytest.mark.parametrize(("details", "reason"), [
+    (None, "lifecycle_not_checked"),
+    (_our_authorization(id="txn-z"), "retrieved_id_mismatch"),
+    (_our_authorization(orderInformation={"amountDetails": {"totalAmount": "12.00", "currency": "USD"}}),
+     "details_do_not_match"),
+    (_our_authorization(_links={"relatedTransactions": [{"href": "https://apitest.cybersource.com/tss/v2/transactions/txn-c",
+                                                         "method": "GET"}]}), "linked_related_transactions"),
+    (_our_authorization(_links={"relatedTransactions": [{"method": "GET"}]}), "linked_related_transactions"),
+], ids=["details-unreadable", "details-other-id", "details-other-amount", "details-link-a-capture", "details-unreadable-link"])
+async def test_a_search_match_settles_only_on_its_own_details_record(rail, details, reason):
+    """The search finds the attempt's one exact authorization; its Transaction Details record,
+    read by id, must agree and link to nothing else before it is settled."""
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.processor.mode = "timeout"
+    await rail.provider.execute(_purchase())
+    rail.processor.search_hits = [_our_authorization()]
+    if details is not None:
+        rail.processor.transactions["txn-a"] = details
+    looked = await rail.provider.reconcile(BUSINESS_REF)
+    assert (looked["reconciled"], looked["reason"]) == (False, reason)
+    assert (await ledger.read(BUSINESS_REF, USER))["state"] == "unknown"
+
+
+async def test_a_search_that_does_not_answer_settles_nothing(rail):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.processor.mode = "review"
+    await rail.provider.execute(_purchase())
+    rail.processor.transactions["txn-1"] = _our_authorization(id="txn-1")
+    rail.processor.search_status = 503
+    looked = await rail.provider.reconcile(BUSINESS_REF)
+    assert (looked["reconciled"], looked["reason"]) == (False, "lifecycle_not_checked")
+    assert (await ledger.read(BUSINESS_REF, USER))["state"] == "unknown"
+
+
+def test_linked_transactions_reads_only_the_related_links():
+    own = {"id": "txn-a", "_links": {"self": {"href": "/tss/v2/transactions/txn-a"},
+                                     "relatedTransactions": [{"href": "/tss/v2/transactions/txn-a"},
+                                                             {"href": "/tss/v2/transactions/txn-c/"},
+                                                             {"href": "/tss/v2/transactions/not an id"}]}}
+    assert processor.linked_transactions(own) == ["txn-c", "unreadable"]
+    assert processor.linked_transactions({"id": "txn-a", "_links": {"relatedTransactions": []}}) == []
+    assert processor.linked_transactions({"id": "txn-a"}) == []
+    assert processor.linked_transactions("not a record") == []
+
+
+# --------------------------------------------------------------------------------
+# Owed reports: by hand, once, and only when provably never sent
+# --------------------------------------------------------------------------------
+
+async def _authorized_owing(rail, monkeypatch, report: str) -> principal.PaymentPrincipal:
+    """An authorized purchase whose report to Visa stands at ``report``, reached the way it is."""
+    payer = rail.bind()
+    await rail.instruct(payer)
+    received = rail.mcp.handlers["confirmations"]
+    failing = {"on": True}
+    if report == "pending":
+        _fail_when(monkeypatch, provider.VisaSandboxProvider, "_report", lambda *_, **__: failing["on"])
+    elif report == "not_reported":
+        rail.mcp.handlers["confirmations"] = lambda request, body: httpx.Response(401)
+    elif report == "report_unknown":
+        rail.mcp.handlers["confirmations"] = _raise(httpx.ReadTimeout)
+    elif report == "report_tool_error":
+        rail.mcp.handlers["confirmations"] = lambda request, body: _tool_ok(body, {"error": "x"}, is_error=True)
+    outcome = await rail.provider.execute(_purchase())
+    assert (outcome.status, outcome.exposure) == ("authorized", "HELD")
+    assert (await ledger.read(BUSINESS_REF, USER))["report"] == report
+    failing["on"] = False
+    rail.mcp.handlers["confirmations"] = received
+    return payer
+
+
+@pytest.mark.parametrize("report", ["pending", "not_reported"])
+async def test_an_owed_report_that_never_left_is_delivered_once_by_hand(rail, monkeypatch, report):
+    await _authorized_owing(rail, monkeypatch, report)
+    first = [c["params"]["arguments"] for c in rail.mcp.calls("confirmations")]
+    delivered = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert delivered == {"delivered": True, "report": "reported", "attempt": 1, "remaining": 0}
+    calls = [c["params"]["arguments"] for c in rail.mcp.calls("confirmations")]
+    assert len(calls) == len(first) + 1
+    sent = calls[-1]
+    # Built from the allowlisted inputs kept with the money: the same confirmation as the
+    # one that never left, and never a credential.
+    if first:
+        assert sent["confirmationData"] == first[0]["confirmationData"]
+    assert sent["confirmationData"][0]["paymentConfirmationData"]["transactionStatus"] == "APPROVED"
+    text = json.dumps(sent)
+    assert TOKEN_NUMBER not in text and CRYPTOGRAM not in text
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert record["report"] == "reported" and set(record["reportInputs"]) <= ledger.REPORT_INPUT_FIELDS
+    assert (record["state"], record["exposure"]) == ("authorized", "HELD")
+    # Once: a delivered report is not deliverable again, and nothing more is sent.
+    again = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert (again["delivered"], again["reason"]) == (False, "report_not_deliverable")
+    assert len(rail.mcp.calls("confirmations")) == len(first) + 1
+    assert [r["path"] for r in rail.processor.requests] == ["/pts/v2/payments"]
+
+
+@pytest.mark.parametrize("report", ["report_unknown", "report_tool_error"])
+async def test_a_report_that_may_have_reached_visa_is_never_sent_again(rail, monkeypatch, report):
+    await _authorized_owing(rail, monkeypatch, report)
+    before = rail.sent()
+    refused = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert (refused["delivered"], refused["reason"]) == (False, "report_not_deliverable")
+    assert rail.sent() == before
+    assert (await ledger.read(BUSINESS_REF, USER))["report"] == report
+
+
+async def test_a_report_whose_step_may_have_left_is_refused_even_if_marked_owed(rail, monkeypatch):
+    await _authorized_owing(rail, monkeypatch, "report_unknown")
+    record = await ledger.read(BUSINESS_REF, USER)
+    record["report"] = "pending"
+    await store.upsert("payments", {k: v for k, v in record.items() if not k.startswith("_")})
+    before = rail.sent()
+    refused = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert (refused["delivered"], refused["reason"]) == (False, "report_may_have_been_sent")
+    assert rail.sent() == before
+
+
+async def test_two_deliveries_of_one_owed_report_send_it_once(rail, monkeypatch):
+    await _authorized_owing(rail, monkeypatch, "pending")
+    results = await asyncio.gather(rail.provider.deliver_owed_report(BUSINESS_REF),
+                                   rail.provider.deliver_owed_report(BUSINESS_REF))
+    assert sorted(r["delivered"] for r in results) == [False, True]
+    assert {r.get("reason") for r in results if not r["delivered"]} <= {"report_in_progress", "report_not_deliverable"}
+    assert len(rail.mcp.calls("confirmations")) == 1
+
+
+async def test_an_owed_report_is_not_sent_while_visas_report_schema_is_unpinned(keys, rail, monkeypatch):
+    await _authorized_owing(rail, monkeypatch, "pending")
+    # The same Visa endpoint, reached by a build that has not pinned the report schema.
+    unpinned = Rail(keys, contract_pins=lambda: {k: v for k, v in PINS.items() if k != "confirmations"},
+                    mcp_transport=httpx.MockTransport(rail.mcp))
+    refused = await unpinned.provider.deliver_owed_report(BUSINESS_REF)
+    assert refused["delivered"] is False and refused["reason"] != "report_not_deliverable"
+    assert rail.mcp.calls("confirmations") == []
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert record["report"] == "pending" and record["reportFailure"] == refused["reason"]
+    # Given back exactly: deliverable later, once the schema is pinned.
+    assert (await rail.provider.deliver_owed_report(BUSINESS_REF))["delivered"] is True
+
+
+async def test_an_owed_report_is_delivered_only_for_its_own_customer(rail, monkeypatch):
+    await _authorized_owing(rail, monkeypatch, "pending")
+    rail.bind(user="someone-else")
+    refused = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert (refused["delivered"], refused["reason"]) == (False, "not_found")
+    assert rail.mcp.calls("confirmations") == []
+
+
+async def test_an_owed_report_without_its_inputs_is_not_rebuilt_from_guesses(rail, monkeypatch):
+    await _authorized_owing(rail, monkeypatch, "pending")
+    record = await ledger.read(BUSINESS_REF, USER)
+    record["reportInputs"] = {**record["reportInputs"], "cardNumber": TOKEN_NUMBER}
+    await store.upsert("payments", {k: v for k, v in record.items() if not k.startswith("_")})
+    refused = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert (refused["delivered"], refused["reason"]) == (False, "report_inputs_missing")
+    assert rail.mcp.calls("confirmations") == []
+
+
+async def test_a_reconciled_authorization_owes_a_report_built_from_what_it_can_name(rail):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.processor.mode = "timeout"
+    await rail.provider.execute(_purchase())
+    rail.processor.search_hits = [_our_authorization()]
+    rail.processor.transactions["txn-a"] = _our_authorization()
+    assert (await rail.provider.reconcile(BUSINESS_REF))["reconciled"] is True
+    inputs = (await ledger.read(BUSINESS_REF, USER))["reportInputs"]
+    # The processor's own codes were never received, so they are absent, not invented.
+    assert "responseCode" not in inputs and "authorizationCode" not in inputs
+    assert (inputs["transactionReferenceId"], inputs["instructionId"]) == (ATTEMPT_REF, "visa-instr-1")
+    assert (await rail.provider.deliver_owed_report(BUSINESS_REF))["delivered"] is True
+
+
+async def _declined_unreported(rail) -> principal.PaymentPrincipal:
+    """A declined attempt whose report never left: Visa's confirmations refused it unexecuted."""
+    payer = rail.bind()
+    await rail.instruct(payer)
+    received = rail.mcp.handlers["confirmations"]
+    rail.processor.mode = "decline"
+    rail.mcp.handlers["confirmations"] = lambda request, body: httpx.Response(401)
+    declined = await rail.provider.execute(_purchase())
+    assert (declined.status, declined.exposure, declined.references["report"]) == (
+        "declined", "NOT_AUTHORIZED", "not_reported")
+    rail.processor.mode = "approve"
+    rail.mcp.handlers["confirmations"] = received
+    return payer
+
+
+async def test_a_retry_after_a_decline_keeps_the_report_visa_is_still_owed_for_it(rail):
+    """The code review's probe: a decline whose report never left, then a retry that is
+    authorized. The retry moved the declined attempt into ``history``, which nothing that
+    tracks or delivers reports read, so Visa would never have been told about the decline.
+    It is carried, keyed by attempt, still tracked, and delivered once."""
+    payer = await _declined_unreported(rail)
+    await rail.instruct(payer, hold="cnf-2")
+    retried = await rail.provider.execute(_purchase(hold="cnf-2"))
+    assert (retried.status, retried.references["report"]) == ("authorized", "reported")
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert (record["attempt"], record["report"]) == (2, "reported")
+    (carried,) = record["earlierReports"]
+    assert (carried["attempt"], carried["state"], carried["report"]) == (1, "declined", "not_reported")
+    assert carried["reportInputs"]["transactionReferenceId"] == BUSINESS_REF + "-a1"
+    assert all("earlierReports" not in entry for entry in record["history"])
+    assert [r["id"] for r in await ledger.unreported(USER)] == [record["id"]]
+
+    reports = len(rail.mcp.calls("confirmations"))
+    delivered = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert delivered == {"delivered": True, "report": "reported", "attempt": 1, "remaining": 0}
+    assert len(rail.mcp.calls("confirmations")) == reports + 1
+    sent = rail.mcp.calls("confirmations")[-1]["params"]["arguments"]["confirmationData"][0]
+    assert sent["transactionReferenceId"] == BUSINESS_REF + "-a1"
+    assert sent["paymentConfirmationData"]["transactionStatus"] == "DECLINED"
+    record = await ledger.read(BUSINESS_REF, USER)
+    # Recorded with the attempt it reports; the current attempt's own report is untouched.
+    assert record["earlierReports"][0]["report"] == "reported" and record["report"] == "reported"
+    assert [s["state"] for s in record["earlierReports"][0]["steps"]] == ["not_executed", "succeeded"]
+    assert [s["op"] for s in record["steps"]].count("report") == 1
+    assert await ledger.unreported(USER) == []
+    again = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert (again["delivered"], again["reason"]) == (False, "report_not_deliverable")
+    assert len(rail.mcp.calls("confirmations")) == reports + 1
+    assert [r["path"] for r in rail.processor.requests] == ["/pts/v2/payments", "/pts/v2/payments"]
+
+
+async def test_a_delivery_overtaken_by_a_retry_sends_nothing_and_its_report_stays_deliverable(rail, monkeypatch):
+    """The second case in the review: a retry landing while a delivery holds its claim. The
+    retry's write moves the record's version, so the delivery can no longer record its step
+    and sends nothing; nor can it write over the new attempt's report. The report it had
+    claimed is carried as not reported, and a later delivery sends it, once."""
+    payer = await _declined_unreported(rail)
+    entered, release = _gate_first(monkeypatch, rail.provider, "_open_session")
+    pending = asyncio.create_task(rail.provider.deliver_owed_report(BUSINESS_REF))
+    await asyncio.wait_for(entered.wait(), 5)
+    assert (await ledger.read(BUSINESS_REF, USER))["report"] == "reporting"
+    await rail.instruct(payer, hold="cnf-2")
+    retried = await rail.provider.execute(_purchase(hold="cnf-2"))
+    assert (retried.status, retried.references["report"]) == ("authorized", "reported")
+    reports = len(rail.mcp.calls("confirmations"))
+    release.set()
+    overtaken = await pending
+    assert (overtaken["delivered"], overtaken["report"], overtaken["attempt"]) == (False, "not_reported", 1)
+    assert len(rail.mcp.calls("confirmations")) == reports
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert (record["attempt"], record["report"]) == (2, "reported")
+    assert record["earlierReports"][0]["report"] == "not_reported"
+    delivered = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert (delivered["delivered"], delivered["attempt"]) == (True, 1)
+    assert len(rail.mcp.calls("confirmations")) == reports + 1
+
+
+def _settled_record(payer, **fields) -> dict:
+    """A purchase record for attempt 1, settled as ``fields`` say, for the ledger itself."""
+    return {
+        "id": ledger.purchase_doc_id(BUSINESS_REF), "userId": USER, "kind": "purchase", "businessRef": BUSINESS_REF,
+        "provider": "visa_sandbox", "owner": payer.owner(), "purchase": dict(PURCHASE), "attempt": 1, "history": [],
+        "state": "declined", "exposure": "NOT_AUTHORIZED",
+        "steps": [{"op": "authorize", "state": "declined", "exposure": "NOT_AUTHORIZED"}], **fields,
+    }
+
+
+@pytest.mark.parametrize(("report", "steps", "carried"), [
+    ("pending", [], "pending"),
+    ("not_reported", ["not_executed"], "not_reported"),
+    ("reporting", [], "not_reported"),
+    ("reporting", ["not_executed"], "not_reported"),
+    ("reporting", ["dispatching"], "report_unknown"),
+    ("report_unknown", ["unknown"], "report_unknown"),
+    ("report_tool_error", ["tool_error"], "report_tool_error"),
+    ("reported", ["succeeded"], None),
+    ("not_applicable", [], None),
+], ids=["pending", "not-reported", "claimed-nothing-recorded", "claimed-after-a-refused-try",
+        "claimed-step-recorded", "unknown", "tool-error", "reported", "none-owed"])
+async def test_a_reopen_carries_exactly_the_reports_still_owed_or_uncertain(payer, report, steps, carried):
+    await store.upsert("payments", _settled_record(payer, report=report, reportInputs={"orderId": BUSINESS_REF},
+                                                   steps=[{"op": "authorize", "state": "declined",
+                                                           "exposure": "NOT_AUTHORIZED"},
+                                                          *({"op": "report", "state": s} for s in steps)]))
+    claim = await _claim(payer)
+    assert claim.attempt == 2 and "report" not in claim.doc and "reportInputs" not in claim.doc
+    if carried is None:
+        assert "earlierReports" not in claim.doc
+        assert await ledger.unreported(USER) == []
+        return
+    (entry,) = claim.doc["earlierReports"]
+    assert (entry["attempt"], entry["state"], entry["report"]) == (1, "declined", carried)
+    assert [s["state"] for s in entry["steps"]] == steps and entry["reportInputs"] == {"orderId": BUSINESS_REF}
+    assert [r["id"] for r in await ledger.unreported(USER)] == [claim.doc["id"]]
+
+
+async def test_a_carried_report_survives_every_later_retry(payer):
+    await store.upsert("payments", _settled_record(payer, report="not_reported"))
+    second = await _claim(payer)
+    await ledger.settle(second, state=ledger.DECLINED, exposure="NOT_AUTHORIZED", report="reported")
+    third = await _claim(payer)
+    assert third.attempt == 3
+    assert [(e["attempt"], e["report"]) for e in third.doc["earlierReports"]] == [(1, "not_reported")]
+    assert len(third.doc["history"]) == 2 and all("earlierReports" not in h for h in third.doc["history"])
+
+
+async def test_no_report_is_delivered_while_an_attempt_is_in_flight_on_the_record(rail):
+    payer = await _declined_unreported(rail)
+    await _claim(payer)
+    before = rail.sent()
+    refused = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert (refused["delivered"], refused["reason"], refused["attempt"]) == (False, "attempt_in_progress", 2)
+    assert rail.sent() == before
+    assert (await ledger.read(BUSINESS_REF, USER))["earlierReports"][0]["report"] == "not_reported"
+
+
+async def test_the_simulated_rail_has_no_reports_to_deliver_and_no_purchase_to_recover(clean_store, monkeypatch):
+    monkeypatch.delenv("AC_PAYMENT_PROVIDER", raising=False)
+    provider.reset_provider()
+    assert await provider.deliver_owed_report(BUSINESS_REF) == {"delivered": False, "reason": "payment_rail_not_visa"}
+    assert await provider.committed_purchase(BUSINESS_REF) == {"state": "not_applicable"}
+
+
+# --------------------------------------------------------------------------------
+# What a recovery may write an order from
+# --------------------------------------------------------------------------------
+
+async def test_an_authorized_purchase_offers_exactly_the_record_its_claim_stored(rail):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    prepared = {"id": BUSINESS_REF, "userId": USER, "confirmationId": "cnf-1", "lines": [{"sku": "s-1"}]}
+    purchase = provider.Purchase(domain="order", business_ref=BUSINESS_REF, hold_id="cnf-1", amount="120.00",
+                                 currency="USD", description="1 item(s)", recovery=prepared)
+    assert (await rail.provider.execute(purchase)).status == "authorized"
+    before = rail.sent()
+    found = await rail.provider.committed_purchase(BUSINESS_REF)
+    assert found["state"] == "authorized" and found["recovery"] == prepared
+    assert found["recovery"] is not prepared
+    assert (found["payment"]["status"], found["payment"]["exposure"], found["payment"]["simulated"]) == (
+        "authorized", "HELD", False)
+    assert found["payment"]["references"]["processorTransactionId"] == "txn-1"
+    assert rail.sent() == before
+    rail.bind(user="someone-else")
+    assert (await rail.provider.committed_purchase(BUSINESS_REF))["state"] == "not_found"
+
+
+async def test_a_purchase_that_is_not_authorized_offers_nothing_to_write(rail):
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.processor.mode = "timeout"
+    await rail.provider.execute(_purchase())
+    assert await rail.provider.committed_purchase(BUSINESS_REF) == {
+        "state": "unknown", "ledgerState": "unknown", "exposure": "POSSIBLE"}
+    rail.processor.mode = "decline"
+    other = BUSINESS_REF + "-2"
+    await rail.instruct(payer, hold="cnf-2")
+    declined = provider.Purchase(domain="order", business_ref=other, hold_id="cnf-2", amount="120.00",
+                                 currency="USD", description="1 item(s)")
+    assert (await rail.provider.execute(declined)).status == "declined"
+    assert (await rail.provider.committed_purchase(other))["state"] == "not_committed"
+    # Authorized without a stored record (an attempt from before recovery records): nothing to write from.
+    rail.processor.mode = "approve"
+    third = BUSINESS_REF + "-3"
+    await rail.instruct(payer, hold="cnf-3")
+    plain = provider.Purchase(domain="order", business_ref=third, hold_id="cnf-3", amount="120.00",
+                              currency="USD", description="1 item(s)")
+    assert (await rail.provider.execute(plain)).status == "authorized"
+    assert await rail.provider.committed_purchase(third) == {"state": "unrecoverable", "reason": "no_recovery_record"}
+
+
+# --------------------------------------------------------------------------------
 # Selection and readiness
 # --------------------------------------------------------------------------------
 
@@ -2181,10 +2850,23 @@ async def test_the_default_rail_is_simulated_moves_no_money_and_writes_no_ledger
 
 def test_unfinished_engineering_is_listed_as_engineering_not_as_something_visa_owes():
     owners = {p["name"]: (p["owner"], p["state"]) for p in readiness.summary()["visa_sandbox"]["prerequisites"]}
-    for name in ("credential_reader", "ceremony_intake", "reversal_reporting"):
+    for name in ("credential_reader", "ceremony_verifier", "reversal_reporting"):
         assert owners[name] == ("engineering", "missing"), name
-    assert owners["consumer_authentication"] == ("visa", "missing")
+    # Built and tested offline, and not established against Visa: never "ok", never Visa's.
+    assert owners["owed_report_delivery"] == ("engineering", "unverified")
     assert owners["tool_schemas_pinned"][0] == "engineering"
+
+
+def test_an_unwritten_verifier_never_reads_as_visas_settings_missing(monkeypatch):
+    # The verifier is ours; the ICC/VPP settings are Visa's and nothing here can observe them.
+    # Whichever way our verifier stands, the Visa-owned item stays unverified, and only the
+    # engineering item moves.
+    for written in (False, True):
+        monkeypatch.setattr(readiness, "ceremony_verifier_written", lambda written=written: written)
+        owners = {p["name"]: (p["owner"], p["state"]) for p in readiness.summary()["visa_sandbox"]["prerequisites"]}
+        assert owners["consumer_authentication"] == ("visa", "unverified")
+        assert owners["ceremony_verifier"] == ("engineering", "ok" if written else "missing")
+    assert "ceremony_intake" not in owners
 
 
 async def test_an_unrecognised_provider_refuses_every_purchase(monkeypatch):

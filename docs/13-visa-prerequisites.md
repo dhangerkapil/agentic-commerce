@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-23 09:30 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-23 18:10 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -10,14 +10,18 @@ both applications):
 - **Built and tested offline, against fakes on the wire:** server-side token minting with a Key Vault signer;
   Visa's encryption-key validation; the MCP session lifecycle with an explicit `DELETE`; a tool-contract
   registry; a payment ledger written before every step; caller binding and isolation; the assurance gate,
-  with evidence bound to its intent and spent once; a fail-closed assurance intake endpoint; the Cybersource
-  sandbox authorization; outcome reporting; exact read-only reconciliation; and one owned reversal. The
-  guarantees in [What we built](#what-we-built) are what those tests check. They are not observed live.
+  with evidence bound to its intent and spent once; exclusive use of a purchase instruction by either one
+  purchase or one cancellation; a fail-closed assurance intake endpoint; the Cybersource sandbox
+  authorization; outcome reporting; lifecycle-checked read-only reconciliation; one owned reversal; an owned,
+  manual recovery that writes the order or booking an authorized payment paid for; and manual delivery of an
+  owed outcome report that provably never left. The guarantees in [What we built](#what-we-built) are what
+  those tests check. They are not observed live.
 - **Unfinished engineering**, ours to finish and not something Visa owes: reading an issued credential (it
   waits on an observed `get-transaction-credentials` answer); verifying the passkey ceremony's result (the
   intake refuses until a verifier exists); reporting a reversal to Visa (what `confirmations` expects for one
-  is unobserved); resending an owed outcome report; reviewing and pinning the tool schemas after discovery;
-  and the screens for cancelling or changing an instruction.
+  is unobserved); reviewing and pinning the tool schemas after discovery, which is also what lets an owed
+  report be sent at all; the screens for cancelling or changing an instruction; and screens for the recovery
+  and owed-report routes, which are authenticated API routes only.
 - **Provider-controlled:** the assigned VIC project and its MLE Key-ID, signer registration, ICC/VPP settings
   for the passkey experience, Appendices B and C with the minimal discovery claims, and a VIC-issued credential
   authorizing through the merchant's Smartpay configuration.
@@ -136,7 +140,7 @@ Provisioning is reproducible from [`scripts/provision_payment_vault.sh`](../scri
 (dry run by default). The deployment selects the simulated rail. Switching to the Visa sandbox rail is one azd
 variable, `AC_PAYMENT_PROVIDER=visa_sandbox`, and is pointless until the provider items above exist and the
 unfinished engineering is done: every purchase would be refused before the shopper's approval is used, which
-the trust panel then says, naming each missing item and who owns it.
+the trust panel then says, naming each item that is not ready, its state and who owns it.
 
 The vault holds two kinds of secret, and they are treated differently. The signing key is non-exportable:
 its private half never leaves Key Vault. Every other value — the organization's Visa credentials once they
@@ -179,27 +183,48 @@ these paths has run against Visa.
   to exactly one attempt.
 - **Money moves only forward, and reporting is tracked beside it.** The processor's answer is recorded before
   the outcome report is attempted. Nothing after it — reporting, auditing, cleanup, or a store write that fails
-  — changes it. A granted authorization stays `authorized`/`HELD` with its processor reference, and the order or
-  booking is written. After the hold is redeemed, the payment and the order (or booking) insert run as one unit
-  that a cancelled turn — a closed browser, a stream deadline — cannot split. The unit finishes behind the
-  cancelled turn, and the read-only status check finds what it wrote. A process that dies between the two is
-  the one case left: the purchase then reads as unknown, never as "not placed", and the owned reversal
-  releases the hold. Whether Visa was told is a separate `report` field (`reported`, `not_reported`,
-  `report_unknown`, `report_tool_error`). A purchase is attempted again only after a decline, a proven
-  non-execution or an authoritative reversal. Any record whose authorization steps show money held, or
-  possibly held, blocks a new attempt, whatever its state word says.
-- **Exact reconciliation, read-only.** An unknown authorization is settled from the processor's own records
-  only when **exactly one** record matches the attempt in every respect:
-  1. this attempt's exact reference and our merchant ID;
-  2. an `ics_auth` application that succeeded;
-  3. the purchase's total and currency;
-  4. no reversal, void, refund or capture on the record;
-  5. no partial authorized amount.
+  — changes it: a granted authorization stays `authorized`/`HELD` with its processor reference. Whether Visa was
+  told is a separate `report` field (`pending`, `reported`, `not_reported`, `report_unknown`,
+  `report_tool_error`). A purchase is attempted again only after a decline, a proven non-execution or an
+  authoritative reversal. Any record whose authorization steps show money held, or possibly held, blocks a new
+  attempt, whatever its state word says.
+- **An authorized payment and its order (or booking) are not one transaction, and the gap has an owned
+  recovery.** The exact purchase and consent the order will be written from are stored with the payment's
+  ledger claim, in the same write, before anything is sent. After the hold is redeemed, the payment and the
+  insert run as one unit that a cancelled turn — a closed browser, a stream deadline — cannot split; that
+  protects against cancellation only. The insert is tried three times within the turn, insert-if-absent, so a
+  write that landed before an error is recognised rather than duplicated. If the store still fails, or the
+  process stops between the authorization and the insert, the payment stays authorized and held, the turn
+  reads as unknown (never "not placed"), and the customer is told not to confirm again or start over. The order
+  or booking is then written by an owned recovery route (`POST /api/payments/recover`, authenticated, for the
+  caller's own cart or itinerary) from the stored record: insert-if-absent, with no new approval, hold or
+  authorization, and an unknown payment is left unknown. Nothing runs the recovery on a timer, and nothing
+  reverses an authorization automatically: the owned reversal below is a separate, deliberate provider
+  operation whose own outcome can be unresolved.
+- **A refused repeat keeps the earlier attempt's money in view.** A repeated purchase sends nothing new, and
+  its answer carries the earlier attempt's own status, exposure and references — unknown with what it may
+  hold, or authorized and held — so the customer is never told "nothing is held, start a new checkout" while
+  an earlier attempt may hold money.
+- **Reconciliation, read-only, settled only on consistent lifecycle evidence.** An unknown authorization is
+  settled as `authorized` only when all of these hold:
+  1. a transaction ID the attempt already received, if it is a valid ID, is retrieved, and the record returned
+     names that same ID;
+  2. the search by the attempt's exact reference answered;
+  3. **exactly one** record matches the attempt in every respect: this attempt's exact reference and our
+     merchant ID; an `ics_auth` application that succeeded; the purchase's total and currency; no reversal,
+     void, refund or capture on the record; no partial authorized amount — and it is the known transaction
+     when there is one;
+  4. no other record carries the attempt's reference or names the matching authorization. A related reversal,
+     void, refund or capture leaves it unresolved (`related_lifecycle_record`); any other related record is
+     ambiguity (`ambiguous_related_records`);
+  5. the authorization's own Transaction Details record — read by ID when only the search found it — names
+     the same ID, still matches every criterion, and links to no related transaction
+     (`_links.relatedTransactions`).
 
-  A transaction ID the attempt already received is retrieved first; otherwise the code searches by the exact
-  reference. No record, several, a wrong or partial one, or a reversed one leaves the purchase unresolved,
-  with each rejected record's reasons noted. An empty search settles nothing, because indexes lag. An unknown
-  credential issuance, where no authorization was ever sent, is never settled from processor records.
+  Anything else leaves the purchase unresolved, with the reason and each rejected record's mismatches noted.
+  An empty search settles nothing, because indexes lag. An unknown credential issuance, where no
+  authorization was ever sent, is never settled from processor records. Not verified against the sandbox:
+  how soon Transaction Search and the Details links reflect a later reversal or capture.
 - **One owned reversal.** It is sent at most once per authorization, unless an earlier try is proved never to
   have been sent. It moves the purchase to `reversed` only on the processor's answer that it is reversed.
   Reporting that reversal to Visa is unfinished engineering; it is recorded as owed.
@@ -211,21 +236,37 @@ these paths has run against Visa.
   until the ceremony can be verified. Evidence states what it is for: `create` an instruction for one hold, or
   `cancel` one named instruction. A check refuses any other hold, amount, merchant, card, instruction, owner
   or intent. The evidence is spent atomically before the call it authorizes is sent, and a cancellation moves
-  the instruction to `cancelling` only if nobody changed it in the meantime, so two cannot both be sent. An
-  instruction or cancellation whose answer is a tool error or unknown is never retried.
+  the instruction to `cancelling` only if nobody changed it in the meantime, so two cannot both be sent. A
+  purchase takes the instruction the same way (`active` → `in_use`) immediately before it requests a
+  credential, so a purchase and a cancellation cannot both use it: whichever write lands first wins, the other
+  sends nothing, and neither final write lands over a state the other reached. An instruction or cancellation
+  whose answer is a tool error or unknown is never retried.
 - Outcome reporting to Visa (`confirmations`) with only the processor's own fields, for approvals and
-  declines.
+  declines. The report's inputs are stored with the money, from an allowlist that excludes any credential. A
+  report that provably never left — `pending`, or `not_reported` with its one step refused before execution —
+  can be delivered by hand, once, through `POST /api/payments/report` (authenticated, for the caller's own
+  purchase, claimed atomically so two deliveries cannot both send). A report whose delivery is uncertain
+  (`report_unknown`, `report_tool_error`, or a step that may have left) is never sent again. Nothing schedules
+  it, and it sends nothing until the `confirmations` schema has been observed and pinned. A retry of the
+  purchase — after a decline, say — keeps the earlier attempt's report, owed or uncertain, addressable by
+  attempt (`earlierReports`), so it is neither dropped nor confused with the new attempt's; delivery is
+  refused while an attempt is in flight on the record. A report for an
+  authorization known only from reconciliation carries what the attempt can name itself; the processor's own
+  codes, never received, are left out rather than invented. Whether Visa accepts such a report is unverified.
 - **Engineering policy, not a Visa requirement:** we may also pin Visa's token-encryption certificate (its
   fingerprint or issuing CA, which the toolkit supports as an option) and alert when it rotates. That is our
   own hardening choice (`AC_VISA_JWKS_CERT_SHA256`, unset). Visa has not stated it as a prerequisite, and not
   pinning says nothing about our enablement.
 
 **Not finished.** The unfinished engineering listed at the top is shown on the trust panel as `engineering`
-items: credential reader, ceremony intake, reversal reporting, tool schemas. Card enrollment (`enroll-card`)
-and changing an instruction are not built, because they wait on Visa material. Cancelling an instruction is
-implemented in the provider but not offered in the UI, since no instruction can exist before the ceremony
-does. A paid order or booking is never voided automatically; the same-turn guard flags it for reconciliation
-instead of deleting it.
+items, each with its state: credential reader, ceremony verifier, reversal reporting and tool schemas
+(`missing here`), and owed report delivery (`unverified`: built and tested offline, never sent to Visa).
+Visa-owned items this build cannot observe — signer registration, the ICC/VPP settings for consumer
+authentication, VIC to Smartpay — read `unverified`, never `missing`: our unwritten verifier is not evidence
+that Visa's settings are absent. Card enrollment (`enroll-card`) and changing an instruction are not built,
+because they wait on Visa material. Cancelling an instruction is implemented in the provider but not offered in
+the UI, since no instruction can exist before the ceremony does. A paid order or booking is never voided
+automatically; the same-turn guard flags it for reconciliation instead of deleting it.
 
 **Correction (2026-10-23, morning).** An earlier version of this page called generating our own signing key an
 invented credential, listed a certificate pin for Visa's token-encryption key as a Visa prerequisite, and read
@@ -249,3 +290,25 @@ tests check. An independent code review of the corrections then found one more d
 the processor authorized could stop the order (or booking) from being written, leaving money held with no
 order. The payment and its insert now run as one unit that finishes behind a cancelled turn, with a
 regression test in each application.
+
+**Correction (2026-10-23, 18:10 UTC).** The version reviewed at 16:51 UTC still overstated what was finished and
+what was guaranteed, and the reviewer reproduced five defects offline:
+
+- A purchase could read its instruction as active, lose the race to a cancellation that finished first, and
+  then request a credential, authorize, and overwrite `cancelled` with `used`.
+- A repeated purchase refused by the ledger was reported as `not_sent`/`NONE`, and checkout then told the
+  shopper nothing was held and to start a new checkout, while the earlier attempt was unknown or authorized.
+- Reconciliation settled an exact authorization as `authorized` although a successful same-attempt reversal of
+  it was among the records, and it did not require a retrieved record to name the transaction asked for.
+- An ordinary order-insert failure after the authorization left money held with no order and nothing that
+  could write it; this page called process death "the one case left" and implied the reversal would release
+  the hold.
+- An owed outcome report could not be delivered at all; and the trust panel derived a Visa-owned `missing`
+  from our own unwritten verifier.
+
+Each is now fixed as described above, with offline regression tests in both applications and the reviewer's
+own reproductions rerun. An independent code review of these fixes found one more defect: a retry after a
+decline dropped the decline's still-owed report from everything that tracks or delivers reports. Earlier
+attempts' reports are now carried by attempt, with a regression test that fails without the fix. The
+fail-closed engineering that does not need Visa is not finished: the items under *Unfinished engineering*
+remain.

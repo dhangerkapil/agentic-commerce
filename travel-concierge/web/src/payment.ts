@@ -21,15 +21,25 @@ const OWNERS: Record<string, string> = {
   engineering: 'engineering', deployment: 'deployment', visa: 'Visa', customer: 'the customer',
 }
 
-/** What the Visa rail still needs, grouped by who can provide it. Engineering included. */
+/*
+ * A prerequisite's state, in a word or two. "unverified" is not "missing": it means not
+ * established either way from the evidence here, and it is what a Visa setting this build
+ * cannot observe always reads as. Kept apart so the panel never turns one into the other.
+ */
+const STATES: Record<string, string> = {
+  missing: 'missing here', unverified: 'unverified', not_checked: 'not checked',
+  invalid: 'invalid', unreachable: 'unreachable',
+}
+
+/** What the Visa rail still needs, grouped by who can provide it and how it stands. Engineering included. */
 function stillNeeded(rail?: PaymentRail): string {
   const groups = new Map<string, string[]>()
   for (const p of rail?.visa_sandbox?.prerequisites ?? []) {
     if (p.state === 'ok') continue
-    const who = OWNERS[p.owner] ?? p.owner
-    groups.set(who, [...(groups.get(who) ?? []), words(p.name)])
+    const group = `${OWNERS[p.owner] ?? p.owner} (${STATES[p.state] ?? words(p.state)})`
+    groups.set(group, [...(groups.get(group) ?? []), words(p.name)])
   }
-  return [...groups].map(([who, names]) => `${who}: ${names.join(', ')}`).join('; ')
+  return [...groups].map(([group, names]) => `${group}: ${names.join(', ')}`).join('; ')
 }
 
 /** The short form, for a banner line or a timeline row. */
