@@ -246,7 +246,9 @@ from any copy of the repository that is published.
     locally through the hosted server code; neither was triggered live.
   - **Unrehearsed:** how the playground displays any of this was not observed.
 - **Diagrams:** `architectures/drawio/showcase/00-overview.png` and the two journey PNGs. The
-  journeys draw the success path only. The dashed Payments and Merchant boxes are not built.
+  journeys draw the success path only. The diagrams predate phase 2: their dashed Payments box
+  is now built and deployed switched off (simulated rail), and the dashed Merchant box is
+  still not built. Say so when you show them.
 
 ## The payment story
 
