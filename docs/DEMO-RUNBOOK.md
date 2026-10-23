@@ -6,9 +6,10 @@ detail is in the [appendix](#appendix-engineering-detail).
 
 > **Status: partial UI rehearsal completed on 2026-10-22, with corrections deployed and
 > re-observed on 2026-10-23. Acceptance and runbook hash agreement remain pending. Phase 2 has
-> not started, and its Visa prerequisites are not yet in place (see
-> [docs/13](13-visa-prerequisites.md)).** The [rehearsal record](#rehearsal-record)
-> distinguishes observed passes, observed defects and unobserved paths.
+> not started. Its Visa prerequisites are unverified: not established from the evidence
+> available to us, and not proved absent (see [docs/13](13-visa-prerequisites.md)).** The
+> [rehearsal record](#rehearsal-record) distinguishes observed passes, observed defects and
+> unobserved paths.
 >
 > The 2026-10-22 rehearsal found four product defects, fixed in the 2026-10-23 builds:
 > - T2 could add a hotel whose rating and price differed from what the reply quoted;
@@ -258,7 +259,7 @@ Say this plainly, in this order:
    assurance requirements, and the processor sandbox boundary. Then acceptance evidence
    agreed in advance: one authorized sandbox journey per domain with correlated, redacted
    provider responses, and read-only reconciliation of interrupted outcomes. What was checked
-   on 2026-10-23, and the specific items still needed from Visa, are in
+   on 2026-10-23, and what remains to be established with Visa, are in
    [docs/13](13-visa-prerequisites.md).
 
 Never describe a simulated order, a green check, an agent identity or a processor
@@ -350,7 +351,7 @@ delivery, not here.
   the [UI rehearsal](12-decision1-rollout-and-evaluation.md#ui-rehearsal-2026-10-22),
   its [corrections](12-decision1-rollout-and-evaluation.md#phase-1-rehearsal-corrections-2026-10-23)
   and the [residual corrections](12-decision1-rollout-and-evaluation.md#phase-1-residual-corrections-2026-10-23).
-- **Visa prerequisites, and what is needed from Visa:**
-  [docs/13](13-visa-prerequisites.md).
+- **Visa prerequisites** (what is verified, what is not, and what remains to be established
+  with Visa): [docs/13](13-visa-prerequisites.md).
 - **How the diagrams were made:**
   [architectures/drawio/showcase/PROVENANCE.md](../architectures/drawio/showcase/PROVENANCE.md).
