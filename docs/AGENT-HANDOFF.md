@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-23 UTC**, updated after the second round of Visa payment-safety corrections (the 16:51Z review's residuals). Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-23 UTC**, updated after the third round of Visa payment-lifecycle corrections (the 19:08Z review's residuals). Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,13 +9,38 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: Visa payment-safety residuals (2026-10-23, evening)
+### Latest continuation: Visa payment-lifecycle residuals, third round (2026-10-23, night)
+
+The reviewer's full review at 19:08Z (of `e04b251`/`b620d17`) verified progress: cancellation
+exclusivity, ordinary unknown repeats, exact purchase recovery, historical reports on ordinary
+paths, readiness attribution, both API/web deployments, the hosted Shopping 17 and Travel 21
+advice-only answers, and the current Trust rendering. It withheld Visa acceptance and runbook
+`0ff3c89e…0d18`, and reproduced five residuals offline. This batch fixes them in both apps,
+with offline fixtures only, corrects the runbook's attribution and recovery rows, and replaces
+unsupported lifecycle guarantees in docs/13 with verified status and its limits. Phase-1
+acceptance stays bound to `73f753a` and runbook `a7c81829…3a7c`. Details:
+[docs/13](13-visa-prerequisites.md), including
+[Limits of what the tests show](13-visa-prerequisites.md#limits-of-what-the-tests-show).
+
+| Work | Status |
+| --- | --- |
+| Fixed | <ul><li>**One report acquisition, at exact versions.** Every payment-record write is conditional on the version its writer holds, and the writer keeps only the version its own write returned (matched by a per-write id), never one read back later. Inline, manual and earlier-attempt reports share one acquisition; the step is recorded on that version before anything is sent; an overtaken actor sends nothing and gives back only its own acquisition.</li><li>**Writing the order and releasing its authorization exclude each other.** Checkout, booking and recovery claim finalization on the payment record (conditional, bound to the attempt that paid, refused once any reversal step exists); the reversal refuses while a claim is held or the order is recorded.</li><li>**A held payment is described as held.** One with no stored order (legacy) answers `payment_previous_attempt_authorized` with `payment_recoverable` false and follow-up wording, never "request checkout again". A failure reading or creating the record at the claim answers unknown/possibly held, with nothing sent.</li><li>**Reconciliation needs consistent success.** `rCode`, reason code and reply flag must all say success where present, and every record of the matched transaction must agree (`conflicting_records`).</li><li>**A failed write publishes nothing** (copy-on-write); a report step that landed with its answer lost is closed, by its own client reference, as never sent.</li></ul> |
+| Found by code review, fixed | <ul><li>A claim taken over from a writer still inserting could be given back on "absent", so a reversal and that writer's order could both land. A taken-over claim is never given back now, and a late "recorded" is bound to its attempt and never written onto another attempt or one under way.</li><li>A late report give-back was written onto a new attempt under way, leaving that record in flight for good. Nothing is written onto an attempt under way now.</li><li>Both have regression tests that fail on the pre-fix logic (negative control run).</li></ul> |
+| Wording | A refusal after an authorization says "released" only when the payment record shows the reversal, and otherwise that funds may be held. New guardrail descriptions: `order_not_finalized`, `booking_not_finalized` |
+| Tests | <ul><li>The reviewer's 19:08Z test files, adapted only to point at the live tree: provider 35/35, Shopping recovery 8/8, reconciliation 5/5, Travel recovery 8/8.</li><li>Affected suites (payments, checkout/booking, gates, API, identity, output hygiene): Shopping 691, Travel 657 passed.</li><li>Full suites: recorded in the runbook's current-build section. The five known baseline failures per app remain; neither suite is green.</li></ul> |
+| Deployed and observed | See the runbook's [current-build section](DEMO-RUNBOOK.md#deployed-2026-10-23-corrected-build-current) |
+| Not done | <ul><li>Any Visa MCP operation: discovery is blocked locally before any request (no MLE Key-ID).</li><li>Our engineering: reading an issued credential, the ceremony verifier, reporting a reversal, pinning tool schemas (which also gates owed-report delivery), and screens for instruction cancellation, recovery and owed reports.</li><li>Not fenced: an order insert the store reports failed, a read finds absent, but the store applies later (order and payment record are separate documents).</li><li>Provider items: the VIC project and its MLE Key-ID, signer registration, ICC/VPP settings, Appendices B and C with the minimal discovery claims, a VIC-issued credential through Smartpay.</li><li>Runbook hash agreement for this batch.</li></ul> |
+
+### Previous continuation: Visa payment-safety residuals (2026-10-23, evening)
 
 The reviewer's full review at 16:51Z verified the morning corrections (session cleanup, token,
 assurance binding, monotonic authorization) and the scoped deployments and rehearsal. It withheld
 Visa acceptance and the runbook candidate `40788a2e…4950`, and reproduced five residuals offline.
-This batch fixes them in both apps, with offline fixtures only, and corrects readiness and the docs.
-It does not finish the fail-closed engineering that does not need Visa: see *Not done*. Phase-1
+This batch addressed them in both apps, with offline fixtures only, and corrected readiness and the
+docs. The 19:08Z review then reproduced residuals in its reporting, recovery and reconciliation
+corrections (the latest continuation above); the rows below describe this batch as delivered,
+not what was later verified. It does not finish the fail-closed engineering that does not need
+Visa: see *Not done*. Phase-1
 acceptance stays bound to `73f753a` and runbook `a7c81829…3a7c`. Details:
 [docs/13](13-visa-prerequisites.md) and the
 [runbook's current-build section](DEMO-RUNBOOK.md#deployed-2026-10-23-corrected-build-current).
@@ -37,7 +62,7 @@ fix, the publication evidence and the limited processor test within their scope.
 accept the Visa work or the runbook candidate `1c475a21…7a39`. It reproduced five payment and
 cleanup defects offline. This batch fixes them in both apps, advances the fail-closed
 engineering that does not need Visa (it did not finish it: the 16:51Z review found five more
-residuals, fixed in the latest continuation above, and unfinished engineering remains), and
+residuals, fixed in the evening continuation above, and unfinished engineering remains), and
 corrects the docs. Phase-1 acceptance stays bound to
 `73f753a` and runbook `a7c81829…3a7c`. Details: [docs/13](13-visa-prerequisites.md) and the
 [runbook's current-build section](DEMO-RUNBOOK.md#deployed-2026-10-23-corrected-build-current).

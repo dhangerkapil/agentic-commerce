@@ -445,6 +445,34 @@ AUTH_APPLICATION = "ics_auth"
 #: any of them is not an open authorization of ours: this code never captures.
 _UNDOING_APPLICATIONS = frozenset({"ics_auth_reversal", "ics_void", "ics_credit", "ics_bill"})
 _UNDOING_WORDS = ("revers", "void", "refund", "credit", "captur", "settle")
+#: Words in a status that say the operation did not succeed. A record's ``status`` and each
+#: application's are descriptions rather than codes, so they can only contradict success.
+_FAILED_WORDS = ("declin", "reject", "invalid", "fail", "error", "review", "cancel", "pending_authentication")
+#: The result codes that mean success. ``rCode`` is documented as ``-1`` error, ``0``
+#: declined, ``1`` successful; reason code ``100`` is success; ``SOK`` is the success reply
+#: flag in Cybersource's Simple Order naming that ``rFlag`` carries over.
+_SUCCESS_RCODE, _SUCCESS_REASON, _SUCCESS_RFLAG = "1", "100", "SOK"
+
+
+def _says_failure(status: str) -> bool:
+    lowered = status.lower()
+    return any(word in lowered for word in _FAILED_WORDS)
+
+
+def _result_of(fields: dict[str, Any]) -> str:
+    """Whether one application's result fields agree on success: ``""`` when every field present
+    says success and at least one code does; otherwise why not. One positive field never
+    outweighs another that says the opposite."""
+    rcode, reason = _text(fields.get("rCode")), _text(fields.get("reasonCode"))
+    rflag, status = _text(fields.get("rFlag")).upper(), _text(fields.get("status"))
+    if not rcode and not reason:
+        return "authorization_result_missing"
+    agreeing = ((not rcode or rcode == _SUCCESS_RCODE) and (not reason or reason == _SUCCESS_REASON)
+                and (not rflag or rflag == _SUCCESS_RFLAG) and not _says_failure(status))
+    if agreeing:
+        return ""
+    partly = rcode == _SUCCESS_RCODE or reason == _SUCCESS_REASON or rflag == _SUCCESS_RFLAG
+    return "authorization_result_inconsistent" if partly else "authorization_not_successful"
 
 
 def _text(value: Any) -> str:
@@ -464,12 +492,14 @@ def authorization_mismatches(
     """Why a Transaction Search or Retrieve record is *not* exactly our authorization.
 
     Empty means every criterion held: the record names this attempt's exact reference and
-    our merchant; it is an authorization (``ics_auth``) that succeeded (``rCode`` 1 or
-    reason 100 on that application); its total and currency equal the purchase's; nothing
-    on it reverses, voids, refunds or captures it; and, where the processor reports the
-    authorized amount, it is the whole amount. A field the record does not carry fails its
-    criterion: absence is never agreement. Field names follow Cybersource's Transaction
-    Search and Details API.
+    our merchant; it is an authorization (``ics_auth``) whose result fields all agree it
+    succeeded — ``rCode`` 1, reason ``100``, reply flag ``SOK``, no failure in its status,
+    each where present, and at least one code present — with any record-level result fields
+    agreeing too; nothing about the record reports a failure, a reversal, a void, a refund
+    or a capture; its total and currency equal the purchase's; and, where the processor
+    reports the authorized amount, it is the whole amount. A field the record does not carry
+    fails its criterion: absence is never agreement. Field names follow Cybersource's
+    Transaction Search and Details API.
     """
     if not isinstance(record, dict):
         return ["not_a_record"]
@@ -485,11 +515,22 @@ def authorization_mismatches(
     auths = [a for a in applications if _text(a.get("name")).lower() == AUTH_APPLICATION]
     if not auths:
         out.append("operation")
-    elif not any(_text(a.get("rCode")) == "1" or _text(a.get("reasonCode")) == "100" for a in auths):
-        out.append("authorization_not_successful")
+    else:
+        results = [_result_of(a) for a in auths]
+        # Record-level result fields are not required, but where present they may not contradict.
+        level = {k: app_info.get(k) for k in ("rCode", "reasonCode", "rFlag") if _text(app_info.get(k))}
+        if level and _result_of({"rCode": _SUCCESS_RCODE, **level}):
+            results.append("authorization_result_inconsistent")
+        failed = [r for r in results if r]
+        if failed:
+            out.append("authorization_result_inconsistent"
+                       if len(failed) < len(results) or "authorization_result_inconsistent" in failed
+                       else failed[0])
     status = _text(record.get("status")).lower()
     if names & _UNDOING_APPLICATIONS or any(word in status for word in _UNDOING_WORDS):
         out.append("reversed_voided_refunded_or_captured")
+    elif _says_failure(status):
+        out.append("status_not_successful")
     order = record.get("orderInformation") if isinstance(record.get("orderInformation"), dict) else {}
     details = order.get("amountDetails") if isinstance(order.get("amountDetails"), dict) else {}
     expected = _amount(amount)

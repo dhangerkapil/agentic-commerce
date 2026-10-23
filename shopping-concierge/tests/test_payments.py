@@ -2514,12 +2514,19 @@ def test_linked_transactions_reads_only_the_related_links():
 # --------------------------------------------------------------------------------
 
 async def _authorized_owing(rail, monkeypatch, report: str) -> principal.PaymentPrincipal:
-    """An authorized purchase whose report to Visa stands at ``report``, reached the way it is."""
+    """An authorized purchase whose report to Visa stands at ``report``, reached the way it is.
+
+    ``pending``: the write that would have taken the report failed, so it was never taken.
+    ``reporting``: it was taken, and the actor stopped before recording a step (here, its
+    report call raised before anything was recorded) — provably never sent."""
     payer = rail.bind()
     await rail.instruct(payer)
     received = rail.mcp.handlers["confirmations"]
     failing = {"on": True}
     if report == "pending":
+        _fail_when(monkeypatch, ledger, "commit",
+                   lambda claim, change, **_: failing["on"] and claim.doc.get("report") == "pending")
+    elif report == "reporting":
         _fail_when(monkeypatch, provider.VisaSandboxProvider, "_report", lambda *_, **__: failing["on"])
     elif report == "not_reported":
         rail.mcp.handlers["confirmations"] = lambda request, body: httpx.Response(401)
@@ -2535,7 +2542,7 @@ async def _authorized_owing(rail, monkeypatch, report: str) -> principal.Payment
     return payer
 
 
-@pytest.mark.parametrize("report", ["pending", "not_reported"])
+@pytest.mark.parametrize("report", ["pending", "reporting", "not_reported"])
 async def test_an_owed_report_that_never_left_is_delivered_once_by_hand(rail, monkeypatch, report):
     await _authorized_owing(rail, monkeypatch, report)
     first = [c["params"]["arguments"] for c in rail.mcp.calls("confirmations")]
@@ -2690,15 +2697,16 @@ async def test_a_retry_after_a_decline_keeps_the_report_visa_is_still_owed_for_i
 
 
 async def test_a_delivery_overtaken_by_a_retry_sends_nothing_and_its_report_stays_deliverable(rail, monkeypatch):
-    """The second case in the review: a retry landing while a delivery holds its claim. The
-    retry's write moves the record's version, so the delivery can no longer record its step
-    and sends nothing; nor can it write over the new attempt's report. The report it had
-    claimed is carried as not reported, and a later delivery sends it, once."""
+    """A retry landing while a delivery is opening its session, before it takes the report.
+    The retry's write moves the record's version, so the delivery's acquisition — conditional
+    on the version it read — fails, it sends nothing, and it cannot write over the new
+    attempt's report. The report is carried as not reported, and a later delivery sends it,
+    once."""
     payer = await _declined_unreported(rail)
     entered, release = _gate_first(monkeypatch, rail.provider, "_open_session")
     pending = asyncio.create_task(rail.provider.deliver_owed_report(BUSINESS_REF))
     await asyncio.wait_for(entered.wait(), 5)
-    assert (await ledger.read(BUSINESS_REF, USER))["report"] == "reporting"
+    assert (await ledger.read(BUSINESS_REF, USER))["report"] == "not_reported"
     await rail.instruct(payer, hold="cnf-2")
     retried = await rail.provider.execute(_purchase(hold="cnf-2"))
     assert (retried.status, retried.references["report"]) == ("authorized", "reported")
@@ -2774,11 +2782,446 @@ async def test_no_report_is_delivered_while_an_attempt_is_in_flight_on_the_recor
     assert (await ledger.read(BUSINESS_REF, USER))["earlierReports"][0]["report"] == "not_reported"
 
 
+# --------------------------------------------------------------------------------
+# One report acquisition, held at the exact version its own write produced
+# --------------------------------------------------------------------------------
+
+def _task() -> str:
+    task = asyncio.current_task()
+    return task.get_name() if task else ""
+
+
+def _hold_write_response(monkeypatch, when) -> tuple[asyncio.Event, asyncio.Event]:
+    """Let the first purchase-record write that ``when`` picks land, then hold back its answer.
+
+    The write is in the store; only its response is late — the window in which another
+    actor's write lands before this one's writer goes on."""
+    written, release = asyncio.Event(), asyncio.Event()
+    real = store.upsert
+    fired = {"done": False}
+
+    async def held(container, doc, **kwargs):
+        stored = await real(container, doc, **kwargs)
+        if not fired["done"] and container == "payments" and doc.get("kind") == "purchase" and when(doc):
+            fired["done"] = True
+            written.set()
+            await release.wait()
+        return stored
+
+    monkeypatch.setattr(store, "upsert", held)
+    return written, release
+
+
+@pytest.mark.parametrize("late", ["inline_settled", "inline_acquired", "manual_acquired"])
+async def test_one_report_is_sent_once_whichever_write_answer_is_late(rail, monkeypatch, late):
+    """The review's inline/manual race and its mirror images. One actor's write lands and its
+    answer is held back while another actor writes. The late actor then holds only the
+    version its own write produced — never a later one read back — so its next write fails
+    and it sends nothing: one report call, one succeeded step."""
+    if late == "manual_acquired":
+        await _authorized_owing(rail, monkeypatch, "pending")
+        written, release = _hold_write_response(
+            monkeypatch, lambda doc: doc.get("report") == "reporting" and _task() == "late")
+        pending = asyncio.create_task(rail.provider.deliver_owed_report(BUSINESS_REF), name="late")
+        await asyncio.wait_for(written.wait(), 5)
+        other = await rail.provider.deliver_owed_report(BUSINESS_REF)
+        assert other["delivered"] is True
+        release.set()
+        assert await pending == {"delivered": False, "reason": "report_in_progress", "report": "pending", "attempt": 1}
+    else:
+        payer = rail.bind()
+        await rail.instruct(payer)
+        state = "pending" if late == "inline_settled" else "reporting"
+        written, release = _hold_write_response(monkeypatch, lambda doc: doc.get("report") == state and _task() == "late")
+        pending = asyncio.create_task(rail.provider.execute(_purchase()), name="late")
+        await asyncio.wait_for(written.wait(), 5)
+        other = await rail.provider.deliver_owed_report(BUSINESS_REF)
+        assert other["delivered"] is True
+        release.set()
+        outcome = await pending
+        assert (outcome.status, outcome.exposure, outcome.references["report"]) == (
+            "authorized", "HELD", "report_in_progress")
+    assert len(rail.mcp.calls("confirmations")) == 1
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert record["report"] == "reported" and (record["state"], record["exposure"]) == ("authorized", "HELD")
+    assert [s["state"] for s in record["steps"] if s["op"] == "report"] == ["succeeded"]
+
+
+async def test_a_late_delivery_never_adopts_the_attempt_that_reopened_its_purchase(rail, monkeypatch):
+    """The review's historical case: a delivery's write takes attempt 1's report and its answer
+    is held back; the purchase is retried, and attempt 2 authorizes and reports. The late
+    delivery holds only attempt 1's version, so it sends nothing into attempt 2's record; the
+    report it had taken is carried as never sent, and the next delivery sends it, once."""
+    payer = await _declined_unreported(rail)
+    before = len(rail.mcp.calls("confirmations"))
+    written, release = _hold_write_response(
+        monkeypatch, lambda doc: doc.get("report") == "reporting" and _task() == "late")
+    pending = asyncio.create_task(rail.provider.deliver_owed_report(BUSINESS_REF), name="late")
+    await asyncio.wait_for(written.wait(), 5)
+    await rail.instruct(payer, hold="cnf-2")
+    assert (await rail.provider.execute(_purchase(hold="cnf-2"))).status == "authorized"
+    release.set()
+    late = await pending
+    assert (late["delivered"], late["reason"], late["attempt"]) == (False, "report_in_progress", 1)
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert record["earlierReports"][0]["report"] == "not_reported"
+    assert [s["state"] for s in record["steps"] if s["op"] == "report"] == ["succeeded"]
+    final = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert (final["delivered"], final["attempt"]) == (True, 1)
+    sent = [c["params"]["arguments"]["confirmationData"][0]["transactionReferenceId"]
+            for c in rail.mcp.calls("confirmations")[before:]]
+    assert (sent.count(BUSINESS_REF + "-a1"), sent.count(BUSINESS_REF + "-a2")) == (1, 1)
+    assert (await rail.provider.deliver_owed_report(BUSINESS_REF))["delivered"] is False
+
+
+async def test_a_report_given_back_late_never_writes_into_an_attempt_under_way(rail, monkeypatch):
+    """The code review's interleaving: a delivery took a carried report (attempt 1's), and its
+    answer was held back while a retry reopened the purchase as attempt 3. The delivery's step
+    write and its give-back both failed on its version; it then read the record again and
+    wrote the give-back onto attempt 3's version, so attempt 3's next write failed: it
+    answered "nothing sent" while its record stayed in flight for good. Nothing is written
+    onto an attempt under way now. The report stays taken by nobody's step, and a later
+    delivery sends it once."""
+    payer = await _declined_unreported(rail)
+    await rail.instruct(payer, hold="cnf-2")
+    rail.processor.mode = "decline"
+    assert (await rail.provider.execute(_purchase(hold="cnf-2"))).status == "declined"
+    rail.processor.mode = "approve"
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert record["attempt"] == 2
+    assert [(e["attempt"], e["report"]) for e in record["earlierReports"]] == [(1, "not_reported")]
+    await rail.instruct(payer, hold="cnf-3")
+    before = len(rail.mcp.calls("confirmations"))
+    real = store.upsert
+    acquired, answer, reopened, go = asyncio.Event(), asyncio.Event(), asyncio.Event(), asyncio.Event()
+    landed = {"late": 0}
+
+    async def interleave(container, doc, **kwargs):
+        purchase = container == "payments" and doc.get("kind") == "purchase"
+        if purchase and _task() == "attempt3" and reopened.is_set() and not go.is_set():
+            await go.wait()  # attempt 3's first write after its reopen waits for the delivery to finish
+        stored = await real(container, doc, **kwargs)
+        if purchase and _task() == "attempt3" and int(doc.get("attempt") or 0) == 3:
+            reopened.set()
+        if purchase and _task() == "late":
+            landed["late"] += 1
+            if landed["late"] == 1:  # the delivery's acquisition: in the store, its answer held back
+                acquired.set()
+                await answer.wait()
+        return stored
+
+    monkeypatch.setattr(store, "upsert", interleave)
+    late = asyncio.create_task(rail.provider.deliver_owed_report(BUSINESS_REF), name="late")
+    await asyncio.wait_for(acquired.wait(), 5)
+    attempt3 = asyncio.create_task(rail.provider.execute(_purchase(hold="cnf-3")), name="attempt3")
+    await asyncio.wait_for(reopened.wait(), 5)
+    answer.set()
+    given_back = await asyncio.wait_for(late, 5)
+    assert (given_back["delivered"], given_back["reason"], given_back["attempt"]) == (False, "report_in_progress", 1)
+    assert landed["late"] == 1, "nothing but the acquisition may land from the late delivery"
+    go.set()
+    outcome = await asyncio.wait_for(attempt3, 5)
+    assert (outcome.status, outcome.exposure, outcome.new_attempt) == ("authorized", "HELD", True)
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert (record["state"], record["attempt"]) == ("authorized", 3)
+    carried = record["earlierReports"][0]
+    assert (carried["attempt"], carried["report"]) == (1, "reporting")
+    # Only attempt 1's own report step, refused unexecuted (the 401); the late delivery's never landed.
+    assert [s["state"] for s in carried.get("steps") or [] if s.get("op") == "report"] == ["not_executed"]
+    delivered = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert (delivered["delivered"], delivered["attempt"]) == (True, 1)
+    sent = [c["params"]["arguments"]["confirmationData"][0]["transactionReferenceId"]
+            for c in rail.mcp.calls("confirmations")[before:]]
+    assert (sent.count(BUSINESS_REF + "-a1"), sent.count(BUSINESS_REF + "-a3")) == (1, 1)
+    assert (await rail.provider.deliver_owed_report(BUSINESS_REF))["delivered"] is False
+
+
+@pytest.mark.parametrize("landed", [False, True], ids=["write-never-landed", "write-landed-answer-lost"])
+async def test_a_report_whose_step_was_not_recorded_is_proved_unsent_and_stays_deliverable(rail, monkeypatch, landed):
+    """The review's P2: a failed step write left an unsent ``dispatching`` step in memory, and a
+    later write published it, so the report was refused as possibly sent although no report
+    call was ever made. A failed write now publishes nothing; a step write that landed but
+    whose answer was lost is closed, by the actor's own client reference, as never sent."""
+    payer = rail.bind()
+    await rail.instruct(payer)
+    real = store.upsert
+    injected = {"n": 0}
+
+    async def fails_on_report_step(container, doc, **kwargs):
+        if not injected["n"] and container == "payments" and any(s.get("op") == "report" for s in doc.get("steps") or []):
+            injected["n"] += 1
+            if landed:
+                await real(container, doc, **kwargs)
+            raise RuntimeError("offline: the report-step write " + ("landed; its answer was lost" if landed else
+                                                                    "never reached the store"))
+        return await real(container, doc, **kwargs)
+
+    monkeypatch.setattr(store, "upsert", fails_on_report_step)
+    outcome = await rail.provider.execute(_purchase())
+    assert (outcome.status, outcome.references["report"], injected["n"]) == ("authorized", "not_reported", 1)
+    assert rail.mcp.calls("confirmations") == []
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert record["report"] == "not_reported"
+    steps = [(s["state"], s.get("proof")) for s in record["steps"] if s["op"] == "report"]
+    assert steps == ([("not_executed", "never_sent")] if landed else [])
+    delivered = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert delivered["delivered"] is True and len(rail.mcp.calls("confirmations")) == 1
+
+
+@pytest.mark.parametrize("fails", ["first_read_of_existing_record", "create", "read_back_of_new_record"])
+async def test_a_purchase_record_that_cannot_be_claimed_or_read_is_unknown_and_nothing_is_sent(rail, monkeypatch, fails):
+    """The review's last P2: a failure at the claim's first read escaped as an exception. It
+    now answers unknown, possibly held — no new dispatch, and nothing about any record that
+    could not be read, so nothing of another owner's is described."""
+    payer = rail.bind()
+    await rail.instruct(payer)
+    hold = "cnf-1"
+    if fails == "first_read_of_existing_record":
+        rail.processor.mode = "timeout"
+        await rail.provider.execute(_purchase())
+        hold = "cnf-2"
+        await rail.instruct(payer, hold=hold)
+    if fails == "create":
+        _fail_when(monkeypatch, store, "create", lambda container, doc: container == "payments"
+                   and doc.get("kind") == "purchase")
+    else:
+        _fail_when(monkeypatch, store, "read", lambda container, item_id, *_, **__: container == "payments"
+                   and str(item_id).startswith("pay-"))
+    before = rail.sent()
+    outcome = await rail.provider.execute(_purchase(hold=hold))
+    assert (outcome.status, outcome.exposure, outcome.code, outcome.new_attempt, outcome.committed) == (
+        "unknown", "POSSIBLE", "payment_record_unavailable", False, False)
+    assert set(outcome.references) == {"ledger", "newAttempt"}
+    assert rail.sent() == before
+
+
+async def test_a_writer_holds_the_version_its_write_produced_never_a_later_one(payer, monkeypatch):
+    """The root of the review's report races: the answer to a write was replaced by reading
+    the record again, which can return a later version another actor wrote — and the first
+    writer then went on with authority it no longer held."""
+    claim = await _claim(payer)
+    real = store.upsert
+    foreign: dict = {}
+
+    async def another_writes_right_after(container, doc, **kwargs):
+        stored = await real(container, doc, **kwargs)
+        if container == "payments" and doc.get("note") == "mine" and not foreign:
+            later = {k: v for k, v in stored.items() if not k.startswith("_")}
+            foreign["doc"] = await real(container, {**later, "note": "theirs", "writeId": "another-actor"})
+        return stored
+
+    monkeypatch.setattr(store, "upsert", another_writes_right_after)
+    mine = await ledger.transition(claim.doc, note="mine")
+    assert mine["note"] == "mine" and mine["_etag"] != foreign["doc"]["_etag"]
+    with pytest.raises(store.PreconditionFailed):
+        await ledger.transition(mine, note="mine again")
+    assert (await ledger.read(BUSINESS_REF, USER))["note"] == "theirs"
+
+
+# --------------------------------------------------------------------------------
+# Writing the paid order and releasing its authorization exclude each other
+# --------------------------------------------------------------------------------
+
+async def _authorized(rail) -> principal.PaymentPrincipal:
+    payer = rail.bind()
+    await rail.instruct(payer)
+    purchase = provider.Purchase(domain="order", business_ref=BUSINESS_REF, hold_id="cnf-1", amount="120.00",
+                                 currency="USD", description="1 item(s)",
+                                 recovery={"id": BUSINESS_REF, "userId": USER, "confirmationId": "cnf-1"})
+    assert (await rail.provider.execute(purchase)).status == "authorized"
+    return payer
+
+
+@pytest.mark.parametrize(("ending", "reason"), [
+    (None, "order_being_recorded"), ("uncertain", "order_being_recorded"), ("recorded", "order_recorded"),
+], ids=["claimed", "uncertain", "recorded"])
+async def test_an_authorization_whose_order_may_be_written_is_never_reversed(rail, ending, reason):
+    await _authorized(rail)
+    claim = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="checkout")
+    assert claim["state"] == "claimed"
+    if ending:
+        assert (await rail.provider.finish_finalization(BUSINESS_REF, claim["token"], outcome=ending))["state"] == ending
+    before = len(rail.processor.requests)
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": reason}
+    assert len(rail.processor.requests) == before
+    assert (await ledger.read(BUSINESS_REF, USER))["state"] == "authorized"
+
+
+async def test_a_claim_given_back_after_a_verified_absence_lets_a_reversal_win_and_no_order_follows(rail):
+    await _authorized(rail)
+    claim = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="checkout")
+    assert (await rail.provider.finish_finalization(BUSINESS_REF, claim["token"], outcome="absent"))["state"] == "released"
+    assert (await rail.provider.reverse(BUSINESS_REF))["reversed"] is True
+    refused = await rail.provider.claim_finalization(BUSINESS_REF, by="recovery")
+    assert (refused["state"], refused["reason"], refused["ledgerState"]) == ("refused", "not_authorized", "reversed")
+
+
+@pytest.mark.parametrize("step_state", ["dispatching", "unknown", "declined", "reversed"])
+async def test_no_order_is_claimed_once_a_reversal_has_begun(rail, step_state):
+    await _authorized(rail)
+    doc = await ledger.read(BUSINESS_REF, USER)
+    doc["steps"].append({"op": "reverse", "state": step_state, "clientReference": ATTEMPT_REF})
+    await store.upsert("payments", {k: v for k, v in doc.items() if not k.startswith("_")})
+    refused = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1)
+    assert (refused["state"], refused["reason"]) == ("refused", "reversal_unresolved")
+    found = await rail.provider.committed_purchase(BUSINESS_REF)
+    assert (found["state"], found["exposure"], found["reason"], found["recoverable"]) == (
+        "unknown", "POSSIBLE", "reversal_unresolved", False)
+
+
+async def test_a_reversal_landing_between_the_claims_read_and_write_wins_and_no_order_is_claimed(rail, monkeypatch):
+    await _authorized(rail)
+    real = ledger.transition
+    reversal: dict = {}
+
+    async def reverse_first(doc, **changes):
+        if "finalization" in changes and not reversal:
+            reversal["answer"] = await rail.provider.reverse(BUSINESS_REF)
+        return await real(doc, **changes)
+
+    monkeypatch.setattr(ledger, "transition", reverse_first)
+    refused = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1)
+    assert reversal["answer"]["reversed"] is True
+    assert (refused["state"], refused["reason"], refused["ledgerState"]) == ("refused", "not_authorized", "reversed")
+
+
+async def test_a_claim_landing_between_the_reversals_read_and_write_wins_and_nothing_is_reversed(rail, monkeypatch):
+    await _authorized(rail)
+    real = ledger.begin_step
+    claimed: dict = {}
+
+    async def claim_first(claim, op, **kwargs):
+        if op == "reverse" and not claimed:
+            claimed["answer"] = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1)
+        return await real(claim, op, **kwargs)
+
+    monkeypatch.setattr(ledger, "begin_step", claim_first)
+    before = len(rail.processor.requests)
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "reversal_in_progress"}
+    assert claimed["answer"]["state"] == "claimed" and len(rail.processor.requests) == before
+
+
+async def test_a_writer_that_was_taken_over_never_gives_the_claim_back(rail):
+    await _authorized(rail)
+    first = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="checkout")
+    second = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
+    assert first["token"] != second["token"]
+    assert (await rail.provider.finish_finalization(BUSINESS_REF, first["token"], outcome="absent"))["state"] == "superseded"
+    assert (await rail.provider.reverse(BUSINESS_REF))["reason"] == "order_being_recorded"
+    held = (await ledger.read(BUSINESS_REF, USER))["finalization"]
+    assert (held["state"], held["token"], held["tookOver"]["token"]) == ("inserting", second["token"], first["token"])
+
+
+async def test_a_claim_is_bound_to_the_attempt_that_paid(rail):
+    await _authorized(rail)
+    refused = await rail.provider.claim_finalization(BUSINESS_REF, attempt=2)
+    assert (refused["state"], refused["reason"]) == ("refused", "attempt_changed")
+
+
+async def test_a_writer_that_took_a_claim_over_never_gives_it_back(rail):
+    """The code review's interleaving: a recovery took over the claim of a writer that was
+    still inserting, found no order and gave the claim back; the reversal then went ahead,
+    and the first writer's insert landed after it — an order, and its authorization
+    released. The writer taken over may still be inserting, so a claim taken over is never
+    given back: its ``absent`` is recorded as ``uncertain`` and the reversal stays refused."""
+    await _authorized(rail)
+    first = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="checkout")
+    second = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
+    absent = await rail.provider.finish_finalization(BUSINESS_REF, second["token"], outcome="absent", attempt=1)
+    assert absent["state"] == "uncertain"
+    before = len(rail.processor.requests)
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "order_being_recorded"}
+    landed = await rail.provider.finish_finalization(BUSINESS_REF, first["token"], outcome="recorded", attempt=1)
+    assert landed["state"] == "recorded"
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "order_recorded"}
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert (record["state"], record["finalization"]["state"]) == ("authorized", "recorded")
+    assert len(rail.processor.requests) == before
+
+
+async def test_an_order_recorded_late_is_never_written_onto_another_attempt(rail):
+    """Recording an order is bound to the attempt its claim was for. In the review's
+    interleaving a late ``recorded`` took the reopened attempt's number, refusing that
+    attempt's reversal; written while an attempt is under way, it would also fail that
+    attempt's next write. Neither record is written."""
+    payer = await _authorized(rail)
+    stale = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="checkout")
+    released = await rail.provider.finish_finalization(BUSINESS_REF, stale["token"], outcome="absent", attempt=1)
+    assert released["state"] == "released"
+    assert (await rail.provider.reverse(BUSINESS_REF))["reversed"] is True
+    await rail.instruct(payer, hold="cnf-2")
+    assert (await rail.provider.execute(_purchase(hold="cnf-2"))).status == "authorized"
+    late = await rail.provider.finish_finalization(BUSINESS_REF, stale["token"], outcome="recorded", attempt=1)
+    assert late == {"state": "attempt_changed", "attempt": 2}
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert (record["attempt"], record.get("finalization")) == (2, None)
+    in_flight = await store.upsert("payments", {**{k: v for k, v in record.items() if not k.startswith("_")},
+                                                "state": ledger.DISPATCHING})
+    during = await rail.provider.finish_finalization(BUSINESS_REF, stale["token"], outcome="recorded", attempt=2)
+    assert during == {"state": "attempt_changed", "attempt": 2}
+    assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == in_flight["_etag"]
+
+
+# --------------------------------------------------------------------------------
+# Reconciliation settles only on consistent, authoritative success
+# --------------------------------------------------------------------------------
+
+@pytest.mark.parametrize(("change", "mismatch"), [
+    ({"status": "DECLINED"}, "status_not_successful"),
+    ({"status": "AUTHORIZED_PENDING_REVIEW"}, "status_not_successful"),
+    ({"applicationInformation": {"applications": [
+        {"name": "ics_auth", "rCode": "0", "reasonCode": "100", "rFlag": "DDECLINE"}]}}, "authorization_result_inconsistent"),
+    ({"applicationInformation": {"applications": [
+        {"name": "ics_auth", "rCode": "1", "reasonCode": "481"}]}}, "authorization_result_inconsistent"),
+    ({"applicationInformation": {"applications": [
+        {"name": "ics_auth", "rCode": "1", "rFlag": "DREVIEW"}]}}, "authorization_result_inconsistent"),
+    ({"applicationInformation": {"reasonCode": "481", "applications": [
+        {"name": "ics_auth", "rCode": "1", "reasonCode": "100", "rFlag": "SOK"}]}}, "authorization_result_inconsistent"),
+    ({"applicationInformation": {"applications": [
+        {"name": "ics_auth", "rCode": "1", "reasonCode": "100"},
+        {"name": "ics_auth", "rCode": "0", "reasonCode": "481"}]}}, "authorization_result_inconsistent"),
+    ({"applicationInformation": {"applications": [{"name": "ics_auth", "rFlag": "SOK"}]}}, "authorization_result_missing"),
+    ({"applicationInformation": {"applications": [
+        {"name": "ics_auth", "rCode": "-1", "reasonCode": "480"}]}}, "authorization_not_successful"),
+], ids=["status-declined", "status-review", "rcode0-dflag-reason100", "rcode1-reason481", "rcode1-dreview",
+        "record-level-481", "two-auths-disagree", "no-result-code", "error"])
+def test_an_authorization_succeeds_only_when_every_result_field_agrees(change, mismatch):
+    """The review's counterexamples: one positive field (reason 100) settled a record whose
+    status said DECLINED, or whose rCode said 0 and reply flag DDECLINE."""
+    criteria = {"reference": ATTEMPT_REF, "merchant_id": "testmerchant", "amount": "120.00", "currency": "USD"}
+    assert processor.authorization_mismatches(_our_authorization(**change), **criteria) == [mismatch]
+    assert processor.authorization_mismatches(_our_authorization(), **criteria) == []
+
+
+async def test_records_of_one_transaction_that_disagree_leave_it_unresolved(rail):
+    """The review's counterexample: the retrieved record said authorized and the search's own
+    copy of the same transaction said REVERSED; the copy was dropped and AUTHORIZED settled."""
+    payer = rail.bind()
+    await rail.instruct(payer)
+    rail.processor.mode = "review"
+    await rail.provider.execute(_purchase())
+    rail.processor.transactions["txn-1"] = _our_authorization(id="txn-1")
+    rail.processor.search_hits = [_our_authorization(id="txn-1", status="REVERSED")]
+    looked = await rail.provider.reconcile(BUSINESS_REF)
+    assert (looked["reconciled"], looked["reason"], looked["transactionId"]) == (False, "conflicting_records", "txn-1")
+    assert looked["contradicting"] == [{"transactionId": "txn-1", "mismatches": ["reversed_voided_refunded_or_captured"]}]
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert (record["state"], record["exposure"], record["reconciliation"][-1]["reason"]) == (
+        "unknown", "HELD", "conflicting_records")
+    # The search's own agreeing copy of the retrieved transaction is the same match, not a second one.
+    rail.processor.search_hits = [_our_authorization(id="txn-1")]
+    assert (await rail.provider.reconcile(BUSINESS_REF))["reconciled"] is True
+
+
 async def test_the_simulated_rail_has_no_reports_to_deliver_and_no_purchase_to_recover(clean_store, monkeypatch):
     monkeypatch.delenv("AC_PAYMENT_PROVIDER", raising=False)
     provider.reset_provider()
     assert await provider.deliver_owed_report(BUSINESS_REF) == {"delivered": False, "reason": "payment_rail_not_visa"}
     assert await provider.committed_purchase(BUSINESS_REF) == {"state": "not_applicable"}
+    # No money is taken, so no order needs coordinating with a reversal.
+    claim = await provider.claim_finalization(BUSINESS_REF)
+    assert claim == {"state": "not_applicable"}
+    assert await provider.finish_finalization(BUSINESS_REF, claim, outcome="recorded") == {"state": "not_applicable"}
 
 
 # --------------------------------------------------------------------------------
@@ -2809,8 +3252,11 @@ async def test_a_purchase_that_is_not_authorized_offers_nothing_to_write(rail):
     await rail.instruct(payer)
     rail.processor.mode = "timeout"
     await rail.provider.execute(_purchase())
-    assert await rail.provider.committed_purchase(BUSINESS_REF) == {
-        "state": "unknown", "ledgerState": "unknown", "exposure": "POSSIBLE"}
+    unknown = await rail.provider.committed_purchase(BUSINESS_REF)
+    assert (unknown["state"], unknown["ledgerState"], unknown["exposure"], unknown["recoverable"]) == (
+        "unknown", "unknown", "POSSIBLE", False)
+    assert (unknown["payment"]["status"], unknown["payment"]["exposure"]) == ("unknown", "POSSIBLE")
+    assert "recovery" not in unknown
     rail.processor.mode = "decline"
     other = BUSINESS_REF + "-2"
     await rail.instruct(payer, hold="cnf-2")
@@ -2818,14 +3264,18 @@ async def test_a_purchase_that_is_not_authorized_offers_nothing_to_write(rail):
                                  currency="USD", description="1 item(s)")
     assert (await rail.provider.execute(declined)).status == "declined"
     assert (await rail.provider.committed_purchase(other))["state"] == "not_committed"
-    # Authorized without a stored record (an attempt from before recovery records): nothing to write from.
+    # Authorized without a stored record (an attempt from before recovery records): the money is
+    # still described as held; only the order cannot be rebuilt from it.
     rail.processor.mode = "approve"
     third = BUSINESS_REF + "-3"
     await rail.instruct(payer, hold="cnf-3")
     plain = provider.Purchase(domain="order", business_ref=third, hold_id="cnf-3", amount="120.00",
                               currency="USD", description="1 item(s)")
     assert (await rail.provider.execute(plain)).status == "authorized"
-    assert await rail.provider.committed_purchase(third) == {"state": "unrecoverable", "reason": "no_recovery_record"}
+    legacy = await rail.provider.committed_purchase(third)
+    assert (legacy["state"], legacy["exposure"], legacy["recoverable"], legacy["reason"]) == (
+        "authorized", "HELD", False, "no_recovery_record")
+    assert legacy["payment"]["references"]["processorTransactionId"] == "txn-1" and "recovery" not in legacy
 
 
 # --------------------------------------------------------------------------------

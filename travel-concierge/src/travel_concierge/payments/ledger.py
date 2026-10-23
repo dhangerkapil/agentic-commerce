@@ -29,6 +29,19 @@ The rules, each of which closes a way to pay twice or to lose a payment:
   ``earlierReports``, keyed by attempt, with that attempt's money state, report steps and
   allowlisted inputs, and is tracked and delivered from there exactly as the current
   attempt's would be.
+* **A writer holds exactly the version it wrote.** Every write is conditional on the version
+  its writer holds, and afterwards the writer holds the version the store returned for that
+  write — never one read back later, which can be another actor's. A write that fails
+  publishes nothing: changes are made to a copy and adopted only once stored, so a later
+  write cannot carry an unsent step or any other change that never landed.
+* **Writing the paid order and releasing its authorization exclude each other.**
+  ``finalization`` records the claim to write the order or booking for the exact
+  authorized attempt. A reversal is refused while a claim is held or the record is written,
+  and a claim is refused once any reversal step exists. Both decisions are conditional
+  writes on this one record. A claim is given back only by the writer that made it, never
+  by one that took it over from a writer that may still be inserting. The order itself is
+  another document, so one case is not fenced: an insert the store reported failed, that a
+  read then found absent (the claim is given back), but that the store applies later.
 """
 
 from __future__ import annotations
@@ -37,6 +50,8 @@ import copy
 import hashlib
 import json
 import time
+import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -62,6 +77,12 @@ BLOCKING = frozenset({DISPATCHING, UNKNOWN})
 REPORT_OUTSTANDING = frozenset({"pending", "not_reported", "reporting", "report_unknown", "report_tool_error"})
 #: Of those, the ones that prove the report never left, and so may be delivered by hand.
 REPORT_DELIVERABLE = frozenset({"pending", "not_reported"})
+#: The states from which the one right to send a report may be taken, provided no report
+#: step that may have reached Visa exists: never attempted, refused before execution, or
+#: acquired by an actor that never recorded a step. Taking it from ``reporting`` is safe
+#: because every write is conditional on the exact version its writer holds: the actor that
+#: held it can no longer record a step, and a report is never sent before its step is recorded.
+REPORT_ACQUIRABLE = REPORT_DELIVERABLE | {"reporting"}
 #: The only fields an outcome report is rebuilt from: the processor's own answer and the
 #: purchase's identifiers. No credential, card number, cryptogram or token is ever kept.
 REPORT_INPUT_FIELDS = frozenset({
@@ -188,6 +209,7 @@ async def claim(
     payment is authorized and the order cannot be written, it is completed from this.
     """
     now = _now()
+    claim_id = uuid.uuid4().hex
     doc = {
         "id": purchase_doc_id(business_ref),
         "userId": principal.user_id,
@@ -203,11 +225,18 @@ async def claim(
         "history": [],
         "createdAt": now,
         "updatedAt": now,
+        "claimId": claim_id,
+        "writeId": claim_id,
     }
     if recovery is not None:
         doc["recovery"] = recovery
     if await store.create(CONTAINER, doc):
-        return Claim(await read(business_ref, principal.user_id) or doc)
+        # The store answers an insert with yes or no, not with the version it stored, so the
+        # version is read once — and held only if it is still this claim's own write.
+        created = await read(business_ref, principal.user_id)
+        if not created or created.get("writeId") != claim_id or not created.get("_etag"):
+            raise NoReplay("payment_in_progress", "the new purchase record changed before this attempt could hold it")
+        return Claim(created)
 
     existing = await read(business_ref, principal.user_id)
     if existing is None:
@@ -249,87 +278,117 @@ async def claim(
         "state": DISPATCHING, "exposure": "NONE", "steps": [],
         "attempt": int(existing.get("attempt") or 1) + 1,
         "purchase": purchase, "provider": provider, "owner": principal.owner(),
-        "updatedAt": now,
+        "updatedAt": now, "claimId": claim_id,
     })
     # Per-attempt facts belong to the attempt they describe, which ``history`` now holds; a
     # new attempt that kept them would read an earlier transaction id or report as its own.
-    for key in ("report", "reportInputs", "processorTransactionId", "failure", "downgradeRefused",
-                "reconciliation", "reconciled", "reversalReport"):
+    for key in ("report", "reportInputs", "reportAcquisition", "processorTransactionId", "failure",
+                "downgradeRefused", "reconciliation", "reconciled", "reversalReport", "finalization"):
         reopened.pop(key, None)
     if recovery is not None:
         reopened["recovery"] = recovery
     else:
         reopened.pop("recovery", None)
-    for key in [k for k in reopened if k.startswith("_")]:
-        reopened.pop(key)
     try:
-        await store.upsert(CONTAINER, reopened, if_match=str(existing.get("_etag") or ""))
+        return Claim(await _put(reopened, if_match=str(existing.get("_etag") or "")))
     except store.PreconditionFailed:
         raise NoReplay("payment_in_progress", "another attempt claimed this purchase first") from None
-    return Claim(await read(business_ref, principal.user_id) or reopened)
 
 
-async def _write(claim_: Claim) -> None:
-    doc = {k: v for k, v in claim_.doc.items() if not k.startswith("_")}
-    doc["updatedAt"] = _now()
-    etag = str(claim_.doc.get("_etag") or "")
-    if etag:
-        await store.upsert(CONTAINER, doc, if_match=etag)
-    else:
-        await store.upsert(CONTAINER, doc)
-    claim_.doc = await store.read(CONTAINER, doc["id"], doc["userId"]) or doc
+def holder(doc: dict[str, Any], earlier: int | None) -> dict[str, Any]:
+    """The part of a purchase record that holds one attempt's report: the record itself for
+    the current attempt, or an earlier attempt's carried report (its index in
+    ``earlierReports``)."""
+    return doc if earlier is None else doc[EARLIER_REPORTS][earlier]
 
 
-def _steps(claim_: Claim, earlier: int | None) -> list[dict[str, Any]]:
-    """The steps of this attempt, or of an earlier attempt's carried report (its index in
-    ``earlierReports``), so a report's delivery is recorded with the attempt it reports."""
-    holder = claim_.doc if earlier is None else claim_.doc[EARLIER_REPORTS][earlier]
-    return holder.setdefault("steps", [])
+async def _put(doc: dict[str, Any], *, if_match: str) -> dict[str, Any]:
+    """Write ``doc`` — conditional on ``if_match`` when given — and return the version this write made.
+
+    The store answers a write with the document it stored, ``_etag`` included, and that exact
+    version is what the writer holds afterwards. It is never replaced by reading the record
+    again: a read after the write can return a later version written by another actor, and a
+    writer that adopted it would go on acting with authority it does not hold. A store that
+    does not answer with the document is read once, and that version is held only if it still
+    carries this write's own ``writeId``.
+    """
+    body = {k: v for k, v in doc.items() if not k.startswith("_")}
+    body["updatedAt"] = _now()
+    body["writeId"] = uuid.uuid4().hex
+    stored = await (store.upsert(CONTAINER, body, if_match=if_match) if if_match else store.upsert(CONTAINER, body))
+    if isinstance(stored, dict) and stored.get("writeId") == body["writeId"] and stored.get("_etag"):
+        return stored
+    fresh = await store.read(CONTAINER, str(body["id"]), str(body["userId"]))
+    if fresh and fresh.get("writeId") == body["writeId"] and fresh.get("_etag"):
+        return fresh
+    raise store.PreconditionFailed(f"{CONTAINER}/{body['id']} was written over before this write could be held")
+
+
+async def commit(claim_: Claim, change: Callable[[dict[str, Any]], None]) -> None:
+    """Apply ``change`` to a copy of the version this claim holds, and write it conditionally.
+
+    Only a write that landed is adopted. When it fails, the claim keeps the version it had,
+    so nothing that was not stored — a step that was never recorded, say — can be published
+    later by another write.
+    """
+    draft = copy.deepcopy(claim_.doc)
+    change(draft)
+    claim_.doc = await _put(draft, if_match=str(claim_.doc.get("_etag") or ""))
 
 
 async def begin_step(
     claim_: Claim, op: str, *, request_fingerprint: str, client_reference: str, earlier: int | None = None,
 ) -> int:
-    """Record ``op`` as dispatching, durably, before it is sent. Returns its index."""
-    steps = _steps(claim_, earlier)
-    steps.append({
-        "op": op, "state": DISPATCHING, "startedAt": _now(),
-        "requestFingerprint": request_fingerprint, "clientReference": client_reference,
-    })
-    index = len(steps) - 1
-    await _write(claim_)
+    """Record ``op`` as dispatching, durably, before it is sent. Returns its index.
+
+    Raises if the write did not land, and then the step exists nowhere: not in the store, and
+    not in the claim, from which a later write could otherwise publish it.
+    """
+    index = len(holder(claim_.doc, earlier).get("steps") or [])
+
+    def add(doc: dict[str, Any]) -> None:
+        holder(doc, earlier).setdefault("steps", []).append({
+            "op": op, "state": DISPATCHING, "startedAt": _now(),
+            "requestFingerprint": request_fingerprint, "clientReference": client_reference,
+        })
+
+    await commit(claim_, add)
     return index
 
 
 async def end_step(claim_: Claim, index: int, *, state: str, earlier: int | None = None, **fields: Any) -> None:
-    step = _steps(claim_, earlier)[index]
-    step.update({"state": state, "endedAt": _now(), **{k: v for k, v in fields.items() if v is not None}})
-    await _write(claim_)
+    def end(doc: dict[str, Any]) -> None:
+        holder(doc, earlier)["steps"][index].update(
+            {"state": state, "endedAt": _now(), **{k: v for k, v in fields.items() if v is not None}})
+
+    await commit(claim_, end)
 
 
 async def settle(claim_: Claim, *, state: str, exposure: str, **fields: Any) -> dict[str, Any]:
     """Set the money state. Monotonic: an authorized record stays authorized and held
     unless the new state is an authoritative reversal; a refused downgrade is recorded."""
-    if claim_.doc.get("state") == AUTHORIZED and state not in (AUTHORIZED, REVERSED):
-        fields = {**fields, "downgradeRefused": state}
-        state, exposure = AUTHORIZED, "HELD"
-    claim_.doc.update({"state": state, "exposure": exposure, **fields})
-    await _write(claim_)
+    def apply(doc: dict[str, Any]) -> None:
+        if doc.get("state") == AUTHORIZED and state not in (AUTHORIZED, REVERSED):
+            doc.update({"state": AUTHORIZED, "exposure": "HELD", **fields, "downgradeRefused": state})
+        else:
+            doc.update({"state": state, "exposure": exposure, **fields})
+
+    await commit(claim_, apply)
     return claim_.doc
 
 
 async def record_report(claim_: Claim, report: str, *, earlier: int | None = None, **fields: Any) -> None:
     """Record how reporting to Visa stands, for this attempt or an earlier attempt's carried
     report. Touches no money field."""
-    holder = claim_.doc if earlier is None else claim_.doc[EARLIER_REPORTS][earlier]
-    holder.update({"report": report, **{k: v for k, v in fields.items() if v is not None}})
-    await _write(claim_)
+    def apply(doc: dict[str, Any]) -> None:
+        holder(doc, earlier).update({"report": report, **{k: v for k, v in fields.items() if v is not None}})
+
+    await commit(claim_, apply)
 
 
 async def append_note(claim_: Claim, key: str, entry: dict[str, Any]) -> None:
     """Append an audit entry (a reconciliation look, a refused action) without touching state."""
-    claim_.doc.setdefault(key, []).append(entry)
-    await _write(claim_)
+    await commit(claim_, lambda doc: doc.setdefault(key, []).append(entry))
 
 
 async def unresolved(user_id: str | None = None, *, limit: int = 50) -> list[dict[str, Any]]:
@@ -371,12 +430,11 @@ async def transition(doc: dict[str, Any], **changes: Any) -> dict[str, Any]:
 
     Raises :class:`store.PreconditionFailed` if somebody did — or if ``doc`` carries no
     version to compare, because a check that cannot be made is not passed. Returns the
-    record as stored, with its new version.
+    version this write stored, never a later one read back.
     """
     etag = str(doc.get("_etag") or "")
     if not etag:
         raise store.PreconditionFailed(f"{CONTAINER}/{doc.get('id')} has no version to compare")
-    updated = {k: v for k, v in doc.items() if not k.startswith("_")}
-    updated.update(changes)
-    await store.upsert(CONTAINER, updated, if_match=etag)
-    return await store.read(CONTAINER, str(updated["id"]), str(updated["userId"])) or updated
+    draft = copy.deepcopy(doc)
+    draft.update(changes)
+    return await _put(draft, if_match=etag)

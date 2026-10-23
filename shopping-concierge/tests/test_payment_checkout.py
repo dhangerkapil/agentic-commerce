@@ -546,3 +546,142 @@ def test_the_recovery_and_report_routes_write_nothing_for_a_caller_who_cannot_pa
     assert _orders() == [] and asyncio.run(store.query("payments", USER, limit=10)) == []
     assert client.post("/api/payments/recover", json={"session_id": ""},
                        headers={CLIENT_USER_HEADER: USER}).status_code == 422
+
+
+# --------------------------------------------------------------------------------
+# A held payment's money is described whatever can be rebuilt; the order and the release
+# of its authorization never both happen
+# --------------------------------------------------------------------------------
+
+def test_a_held_payment_with_no_recovery_record_never_invites_a_fresh_approval(client, rail, monkeypatch):
+    """The review's legacy case: an authorized, held payment whose record carries no recovery
+    payload was answered as a spent approval — "request checkout again"."""
+    cart_id, hold_id, result = _unrecorded(client, rail, monkeypatch)
+    _refused(result, "order_record_unknown")
+    business_ref = checkout.order_document_id(cart_id)
+    record = asyncio.run(ledger.read(business_ref, USER))
+    record.pop("recovery")
+    asyncio.run(store.upsert("payments", {k: v for k, v in record.items() if not k.startswith("_")}))
+    before = len(rail.processor.requests)
+    _agree("turn-yes-again")
+    again = _confirm(cart_id, hold_id)
+    _refused(again, "payment_previous_attempt_authorized")
+    assert (again["payment_exposure"], again["payment_recoverable"], again["payment_new_attempt"]) == ("HELD", False, False)
+    assert again["payment_references"]["processorTransactionId"] == "txn-1"
+    words = (again["message"] + " " + again["remedy"]).lower()
+    assert "not to confirm again, approve again or start a new checkout" in words
+    assert "again to get a fresh" not in words and "request checkout again" not in words
+    recovered = asyncio.run(checkout.recover_order(cart_id))
+    assert (recovered["recovered"], recovered["state"], recovered["reason"]) == (False, "unrecoverable", "no_recovery_record")
+    assert recovered["payment"]["exposure"] == "HELD"
+    assert _orders() == [] and len(rail.processor.requests) == before
+
+
+def test_a_written_order_keeps_its_authorization_from_being_reversed(client, rail):
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    _agree()
+    assert _confirm(cart_id, hold_id).get("order_status") == "confirmed"
+    business_ref = checkout.order_document_id(cart_id)
+    held = asyncio.run(ledger.read(business_ref, USER))["finalization"]
+    assert (held["state"], held["attempt"], held["by"]) == ("recorded", 1, "checkout")
+    rail.bind(user=USER, session=SESSION)
+    assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "order_recorded"}
+    assert (asyncio.run(ledger.read(business_ref, USER))["state"], len(_orders())) == ("authorized", 1)
+
+
+def test_an_order_verified_absent_gives_its_claim_back_and_a_reversal_then_bars_any_order(client, rail, monkeypatch):
+    """Every insert failed and a read afterwards found no order: the claim is given back, so
+    the authorization may be released, and once it is no recovery writes the order."""
+    cart_id, hold_id, result = _unrecorded(client, rail, monkeypatch)
+    _refused(result, "order_record_unknown")
+    business_ref = checkout.order_document_id(cart_id)
+    assert asyncio.run(ledger.read(business_ref, USER))["finalization"]["state"] == "released"
+    rail.bind(user=USER, session=SESSION)
+    assert asyncio.run(rail.provider.reverse(business_ref))["reversed"] is True
+    recovered = asyncio.run(checkout.recover_order(cart_id))
+    assert (recovered["recovered"], recovered["state"]) == (False, "not_committed")
+    assert _orders() == []
+
+
+def test_an_order_whose_fate_is_unknown_keeps_its_authorization_and_recovery_finishes_it(client, rail, monkeypatch):
+    """Every insert failed and the order could not be read either: whether it exists is not
+    known, so the claim stays, the reversal stays refused, and recovery writes the order."""
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    real_create, real_read = store.create, store.read
+    broken = {"on": False}
+
+    async def create(container, doc):
+        if container == "orders" and broken.get("armed", True):
+            broken["on"] = True
+            raise RuntimeError("offline: the order store is failing")
+        return await real_create(container, doc)
+
+    async def read(container, item_id, user_id=None):
+        if container == "orders" and broken["on"]:
+            raise RuntimeError("offline: the order store cannot be read either")
+        return await real_read(container, item_id, user_id)
+
+    monkeypatch.setattr(store, "create", create)
+    monkeypatch.setattr(store, "read", read)
+    _agree()
+    _refused(_confirm(cart_id, hold_id), "order_record_unknown")
+    broken.update(on=False, armed=False)
+    business_ref = checkout.order_document_id(cart_id)
+    assert asyncio.run(ledger.read(business_ref, USER))["finalization"]["state"] == "uncertain"
+    rail.bind(user=USER, session=SESSION)
+    assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "order_being_recorded"}
+    recovered = asyncio.run(checkout.recover_order(cart_id))
+    assert (recovered["recovered"], recovered["state"]) == (True, "committed")
+    held = asyncio.run(ledger.read(business_ref, USER))["finalization"]
+    assert (held["state"], held["by"], held["tookOver"]["state"]) == ("recorded", "recovery", "uncertain")
+    assert len(_orders()) == 1 and [r["path"] for r in rail.processor.requests] == ["/pts/v2/payments"]
+
+
+def test_a_reversal_that_lands_before_the_order_is_claimed_leaves_no_order(client, rail, monkeypatch):
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    real = checkout.payments.claim_finalization
+
+    async def reversal_first(business_ref, **kwargs):
+        assert (await rail.provider.reverse(business_ref))["reversed"] is True
+        return await real(business_ref, **kwargs)
+
+    monkeypatch.setattr(checkout.payments, "claim_finalization", reversal_first)
+    _agree()
+    result = _confirm(cart_id, hold_id)
+    _refused(result, "payment_reversed")
+    assert (result["payment_exposure"], result["payment_status"]) == ("NONE", "authorized")
+    assert "new checkout is needed" in result["remedy"]
+    assert _orders() == []
+
+
+def test_a_claim_the_payment_record_cannot_answer_is_never_described_as_a_release(client, rail, monkeypatch):
+    """A refused claim is not always a reversal. When the payment's record cannot answer the
+    claim, the money may be held and nothing began releasing it; recovery writes the order
+    once the record answers, without another authorization."""
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    real = rail.provider.claim_finalization
+    broken = {"on": True}
+
+    async def unavailable(business_ref, **kwargs):
+        if broken["on"]:
+            raise RuntimeError("offline: the payment record cannot be read")
+        return await real(business_ref, **kwargs)
+
+    monkeypatch.setattr(rail.provider, "claim_finalization", unavailable)
+    _agree()
+    result = _confirm(cart_id, hold_id)
+    _refused(result, "payment_lifecycle_unresolved")
+    assert (result["payment_exposure"], result["payment_status"]) == ("POSSIBLE", "authorized")
+    words = (result["message"] + " " + result["remedy"]).lower()
+    assert "funds may be held" in words and "release was begun" not in words
+    assert "not to confirm again, approve again or start a new checkout" in words
+    assert _orders() == []
+    broken["on"] = False
+    rail.bind(user=USER, session=SESSION)
+    recovered = asyncio.run(checkout.recover_order(cart_id))
+    assert (recovered["recovered"], recovered["state"]) == (True, "committed")
+    assert len(_orders()) == 1 and [r["path"] for r in rail.processor.requests] == ["/pts/v2/payments"]

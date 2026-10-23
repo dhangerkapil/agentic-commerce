@@ -29,10 +29,12 @@ detail is in the [appendix](#appendix-engineering-detail).
 >
 > On the 2026-10-23 builds, T1's day plan, T2's hotel swap and the preparation sentence were
 > re-observed live. The recovery guard and the unreadable-record lock were observed only with
-> records injected into the tab; see the record for exactly what was and was not observed. On
-> the current build, S1–S4 and T1, T3–T4 were observed in a browser with the corrected
-> payment-rail wording. The trust-test card shows only on an empty conversation (X1 starts
-> with New conversation). The hosted agents were exercised separately, without a UI.
+> records injected into the tab; see the record for exactly what was and was not observed.
+> S1–S4 and T1, T3–T4 were observed in a browser with the corrected payment-rail wording on
+> the first corrected build (`018fd8d`). The next build (`e04b251`) was checked only through
+> **Trust controls → Explain**, with no journey. The trust-test card shows only on an empty
+> conversation (X1 starts with New conversation). The hosted agents were exercised
+> separately, without a UI.
 
 ## What this demo is, and is not
 
@@ -283,10 +285,14 @@ Say this plainly, in this order:
    endpoints, including the reviewer's reproductions. None has run against Visa. A purchase
    instruction is used by one purchase or one cancellation, never both. A refused repeat
    keeps the earlier attempt's money in view rather than saying nothing is held. If an
-   authorization succeeds and its order cannot be written, the order is written later from
-   the payment's own record, without paying again. Still to build on our side: reading an
-   issued credential, verifying the passkey ceremony, reporting a reversal to Visa, and
-   pinning Visa's tool schemas, which is also what lets an owed report be sent.
+   authorization succeeds and its order cannot be written, the payment stays held and an
+   owned, manual recovery writes the order from the payment's own record, without paying
+   again; while the order may be written, the authorization is not released. An outcome
+   nobody can establish stays unresolved, and is described as *funds may be held*. These
+   are offline results, and docs/13 lists their limits. Still to build on our side: reading
+   an issued credential, verifying the passkey ceremony, reporting a reversal to Visa,
+   pinning Visa's tool schemas (which is also what lets an owed report be sent), and the
+   screens for cancelling an instruction, recovering an order and delivering an owed report.
 4. **What it waits on:** open **Trust controls → Explain** and read the *Payment rail* row:
    *Simulated*, then what the Visa rail still needs, grouped by who owns it and how it
    stands: engineering (ours), deployment, and Visa, each marked *missing here*,
@@ -317,7 +323,8 @@ configuration as a Visa payment or a Visa authorization.
 | An error appears after **Approve** | Treat it as unknown: use the card's **Check status** or **Check what happened**. | Never click **Approve** a second time. |
 | The error bar says *"…this conversation is still working on an earlier message, so this one was not started"* | Nothing was done with that message. An earlier message in the same conversation was still running: the conversation is open in a second tab (for example a duplicated tab), or a turn interrupted by a reload had not finished unwinding. Close any duplicate, wait a moment, then reload this tab: the restore shows the cart or Trip, any approval card, or the receipt. If the message was an approval, a *paused* card appears instead: use **Check what happened**. In rehearsal (a second tab on the same conversation) the bar appeared about 10 s after sending. | Don't resend an approval, and don't work one conversation from two tabs. |
 | You need a clean screen | Click **New conversation**. It does not cancel a placed order or booking, and a waiting hold expires on its own. It is unavailable while an approval's outcome is unresolved; its tooltip says why. | Don't open another tab or window to get past an unresolved (*unknown* / *still not settled*) outcome, and don't repeat that purchase or booking there. The record is kept only in this tab: closing the tab, or clearing the site's data, discards it without settling anything. |
-| *Visa rail only (switched off in this deployment):* a refusal says the payment was authorized and is held but the order or booking could not be recorded (`order_record_unknown` / `booking_record_unknown`), or that an earlier payment is authorized or unresolved (`payment_previous_attempt_…`) | Say the payment is held, not captured, and that nothing will be charged again. The order or booking is written from the payment's own record by the authenticated recovery route, `POST /api/payments/recover` with the conversation's id: manual, for the caller's own cart or trip, idempotent, and it leaves an unresolved payment unresolved. Not part of the demo click path; tested offline only. | Never approve again, prepare a new hold, or start a new checkout or booking for that cart or trip. |
+| *Visa rail only (switched off in this deployment):* a refusal says the payment was **authorized and is held** — the order or booking could not be recorded (`order_record_unknown` / `booking_record_unknown`), or an earlier payment is authorized (`payment_previous_attempt_authorized`) | Say the payment is authorized and held, not captured, and that no new authorization was sent. The order or booking is written from the payment's own record by the authenticated recovery route, `POST /api/payments/recover` with the conversation's id: manual, for the caller's own cart or trip, idempotent, and without another authorization. If the refusal says the order cannot be rebuilt from the record, say it needs follow-up; the payment is still held. Not part of the demo click path; tested offline only. | Never approve again, prepare a new hold, or start a new checkout or booking for that cart or trip. |
+| *Visa rail only (switched off in this deployment):* a refusal says an earlier payment's outcome is **unresolved** (`payment_previous_attempt_unresolved`, `payment_unknown`, `payment_lifecycle_unresolved`) | Say the payment's outcome is not settled and **funds may be held**; nothing new was sent. It is settled from the processor's own records, read-only, never by paying again; recovery leaves it unresolved until then. Do not say the payment is held, or that nothing is held. Not part of the demo click path; tested offline only. | Never approve again, prepare a new hold, or start a new checkout or booking for that cart or trip. |
 
 ## Rehearsal record
 

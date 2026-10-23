@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-23 18:10 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-23 20:10 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -9,13 +9,16 @@ both applications):
 
 - **Built and tested offline, against fakes on the wire:** server-side token minting with a Key Vault signer;
   Visa's encryption-key validation; the MCP session lifecycle with an explicit `DELETE`; a tool-contract
-  registry; a payment ledger written before every step; caller binding and isolation; the assurance gate,
-  with evidence bound to its intent and spent once; exclusive use of a purchase instruction by either one
-  purchase or one cancellation; a fail-closed assurance intake endpoint; the Cybersource sandbox
-  authorization; outcome reporting; lifecycle-checked read-only reconciliation; one owned reversal; an owned,
-  manual recovery that writes the order or booking an authorized payment paid for; and manual delivery of an
-  owed outcome report that provably never left. The guarantees in [What we built](#what-we-built) are what
-  those tests check. They are not observed live.
+  registry; a payment ledger written before every step, in which each writer holds exactly the version its own
+  write produced; caller binding and isolation; the assurance gate, with evidence bound to its intent and
+  spent once; exclusive use of a purchase instruction by either one purchase or one cancellation; a
+  fail-closed assurance intake endpoint; the Cybersource sandbox authorization; outcome reporting under one
+  acquisition shared by every path; read-only reconciliation that settles only on consistent evidence; one
+  owned reversal, excluded while the order may be written; an owned, manual recovery that writes the order or
+  booking an authorized payment paid for; and manual delivery of an owed outcome report that provably never
+  left. The guarantees in [What we built](#what-we-built) are what those tests check, including the
+  reviewer's own reproductions. None is observed live, and the
+  [limits](#limits-of-what-the-tests-show) are part of the statement.
 - **Unfinished engineering**, ours to finish and not something Visa owes: reading an issued credential (it
   waits on an observed `get-transaction-credentials` answer); verifying the passkey ceremony's result (the
   intake refuses until a verifier exists); reporting a reversal to Visa (what `confirmations` expects for one
@@ -180,7 +183,10 @@ these paths has run against Visa.
 - **A ledger written before every step is sent,** with the attempt's own reference, a request fingerprint and
   the provider's correlation. Each attempt carries `<business reference>-a<attempt>` to Visa (as
   `transactionReferenceId`) and to Cybersource (as the merchant reference), so a processor record can be tied
-  to exactly one attempt.
+  to exactly one attempt. Every write is conditional on the version its writer holds, and afterwards the
+  writer holds the version the store returned for that write — never one read back later, which can be
+  another actor's. A write that fails publishes nothing: changes are made to a copy and adopted only once
+  stored, so a later write cannot carry an unsent step.
 - **Money moves only forward, and reporting is tracked beside it.** The processor's answer is recorded before
   the outcome report is attempted. Nothing after it — reporting, auditing, cleanup, or a store write that fails
   — changes it: a granted authorization stays `authorized`/`HELD` with its processor reference. Whether Visa was
@@ -198,9 +204,21 @@ these paths has run against Visa.
   reads as unknown (never "not placed"), and the customer is told not to confirm again or start over. The order
   or booking is then written by an owned recovery route (`POST /api/payments/recover`, authenticated, for the
   caller's own cart or itinerary) from the stored record: insert-if-absent, with no new approval, hold or
-  authorization, and an unknown payment is left unknown. Nothing runs the recovery on a timer, and nothing
-  reverses an authorization automatically: the owned reversal below is a separate, deliberate provider
-  operation whose own outcome can be unresolved.
+  authorization, and an unknown payment is left unknown. A held payment whose record carries no stored order
+  (one from before these records existed) is still described as held, never as an approval to replace; its
+  order needs follow-up. Nothing runs the recovery on a timer, and nothing reverses an authorization
+  automatically: the owned reversal below is a separate, deliberate provider operation whose own outcome can be
+  unresolved.
+- **Writing the paid order and releasing its authorization exclude each other.** Every writer of the order —
+  the checkout or booking itself, and the recovery — first claims finalization on the payment's own record, by
+  a write conditional on the version it read and bound to the attempt that paid; the claim is refused once any
+  reversal step exists. The reversal refuses while a claim is held or once the order is recorded, and writes its
+  own step conditionally, so whichever lands first decides and the other changes nothing. A claim is given back
+  only when every insert failed and a read afterwards found no order, and only by the writer that made it: a
+  writer that took over another's claim (one that stopped, or may still be inserting) never gives it back,
+  because that earlier insert can still land. If the order cannot even be read, the claim stays and the
+  reversal stays refused until a recovery writes the order. A late "order recorded" is bound to the attempt its
+  claim was for, and is never written onto another attempt.
 - **A refused repeat keeps the earlier attempt's money in view.** A repeated purchase sends nothing new, and
   its answer carries the earlier attempt's own status, exposure and references — unknown with what it may
   hold, or authorized and held — so the customer is never told "nothing is held, start a new checkout" while
@@ -210,14 +228,18 @@ these paths has run against Visa.
   1. a transaction ID the attempt already received, if it is a valid ID, is retrieved, and the record returned
      names that same ID;
   2. the search by the attempt's exact reference answered;
-  3. **exactly one** record matches the attempt in every respect: this attempt's exact reference and our
-     merchant ID; an `ics_auth` application that succeeded; the purchase's total and currency; no reversal,
-     void, refund or capture on the record; no partial authorized amount — and it is the known transaction
-     when there is one;
-  4. no other record carries the attempt's reference or names the matching authorization. A related reversal,
+  3. **exactly one** transaction matches the attempt in every respect: this attempt's exact reference and our
+     merchant ID; an `ics_auth` application whose result fields all agree it succeeded (`rCode` 1, reason code
+     100, reply flag `SOK`, each where present, at least one code present, and no record-level code saying
+     otherwise); no status reporting a failure, review, reversal, void, refund or capture; the purchase's total
+     and currency; no partial authorized amount — and it is the known transaction when there is one;
+  4. every record of that transaction agrees: the retrieved record and the search's own copies alike. One that
+     says otherwise — authorized in one, reversed in another — is a contradiction, kept as such
+     (`conflicting_records`);
+  5. no other record carries the attempt's reference or names the matching authorization. A related reversal,
      void, refund or capture leaves it unresolved (`related_lifecycle_record`); any other related record is
      ambiguity (`ambiguous_related_records`);
-  5. the authorization's own Transaction Details record — read by ID when only the search found it — names
+  6. the authorization's own Transaction Details record — read by ID when only the search found it — names
      the same ID, still matches every criterion, and links to no related transaction
      (`_links.relatedTransactions`).
 
@@ -226,8 +248,9 @@ these paths has run against Visa.
   authorization was ever sent, is never settled from processor records. Not verified against the sandbox:
   how soon Transaction Search and the Details links reflect a later reversal or capture.
 - **One owned reversal.** It is sent at most once per authorization, unless an earlier try is proved never to
-  have been sent. It moves the purchase to `reversed` only on the processor's answer that it is reversed.
-  Reporting that reversal to Visa is unfinished engineering; it is recorded as owed.
+  have been sent, and it is refused while the order it paid for may be written (see above). It moves the
+  purchase to `reversed` only on the processor's answer that it is reversed. Reporting that reversal to Visa is
+  unfinished engineering; it is recorded as owed.
 - Caller isolation: tenant, organization, application, person and conversation bound from the verified
   identity; demo identities refused; no tool argument can select who pays or with what.
 - **Assurance, never fabricated.** The public sample's constant `assuranceData` has no constructor here.
@@ -243,14 +266,19 @@ these paths has run against Visa.
   whose answer is a tool error or unknown is never retried.
 - Outcome reporting to Visa (`confirmations`) with only the processor's own fields, for approvals and
   declines. The report's inputs are stored with the money, from an allowlist that excludes any credential. A
-  report that provably never left — `pending`, or `not_reported` with its one step refused before execution —
-  can be delivered by hand, once, through `POST /api/payments/report` (authenticated, for the caller's own
-  purchase, claimed atomically so two deliveries cannot both send). A report whose delivery is uncertain
-  (`report_unknown`, `report_tool_error`, or a step that may have left) is never sent again. Nothing schedules
-  it, and it sends nothing until the `confirmations` schema has been observed and pinned. A retry of the
-  purchase — after a decline, say — keeps the earlier attempt's report, owed or uncertain, addressable by
-  attempt (`earlierReports`), so it is neither dropped nor confused with the new attempt's; delivery is
-  refused while an attempt is in flight on the record. A report for an
+  report is sent only under one acquisition shared by every path — inline after the authorization, and by hand
+  for the current attempt or an earlier one — taken by a write conditional on the exact version its actor
+  holds, with the step recorded on the version that write produced before anything is sent; an actor
+  overtaken by another write sends nothing. A report that provably never left — `pending`, `not_reported`, or
+  taken by an actor that never recorded a step — can be delivered by hand, once, through
+  `POST /api/payments/report` (authenticated, for the caller's own purchase). A step whose write failed is
+  never published by a later write, and one that landed with its answer lost is closed, by the actor's own
+  client reference, as never sent. A report whose delivery is uncertain (`report_unknown`,
+  `report_tool_error`, or a step that may have left) is never sent again. Nothing schedules it, and it sends
+  nothing until the `confirmations` schema has been observed and pinned. A retry of the purchase — after a
+  decline, say — keeps the earlier attempt's report, owed or uncertain, addressable by attempt
+  (`earlierReports`), so it is neither dropped nor confused with the new attempt's; delivery is refused while
+  an attempt is in flight on the record. A report for an
   authorization known only from reconciliation carries what the attempt can name itself; the processor's own
   codes, never received, are left out rather than invented. Whether Visa accepts such a report is unverified.
 - **Engineering policy, not a Visa requirement:** we may also pin Visa's token-encryption certificate (its
@@ -306,9 +334,69 @@ what was guaranteed, and the reviewer reproduced five defects offline:
 - An owed outcome report could not be delivered at all; and the trust panel derived a Visa-owned `missing`
   from our own unwritten verifier.
 
-Each is now fixed as described above, with offline regression tests in both applications and the reviewer's
-own reproductions rerun. An independent code review of these fixes found one more defect: a retry after a
-decline dropped the decline's still-owed report from everything that tracks or delivers reports. Earlier
-attempts' reports are now carried by attempt, with a regression test that fails without the fix. The
-fail-closed engineering that does not need Visa is not finished: the items under *Unfinished engineering*
-remain.
+Each was corrected, with offline regression tests in both applications and the reviewer's own reproductions
+rerun. An independent code review of these fixes found one more defect: a retry after a decline dropped the
+decline's still-owed report from everything that tracks or delivers reports. Earlier attempts' reports are now
+carried by attempt, with a regression test that fails without the fix. The 19:08 UTC review then reproduced
+residuals in the reporting, recovery and reconciliation corrections; they are listed next.
+
+**Correction (2026-10-23, 20:10 UTC).** The version reviewed at 19:08 UTC said each of those defects was fixed.
+The reviewer reproduced five residuals offline:
+
+- An outcome report could be sent twice. A writer that read the record back after its own write could adopt
+  another actor's newer version as its own, so the inline report and a manual delivery could each send it.
+  With a retry in between, a delivery for the first attempt could adopt the second attempt's record and send
+  the first attempt's decline, which then stayed owed and could be sent again.
+- A recovery could write the order (or booking) as authorized and held after the reversal of its authorization
+  had completed; a reversal being sent, unknown or completed did not stop it.
+- A held payment from before the stored recovery records was answered with an invitation to request checkout
+  (or booking) again; and a failure reading the record at the very start of a purchase escaped before a repeat
+  could be answered.
+- Reconciliation settled `authorized` when the search's copy of the same transaction said it was reversed,
+  when the Details record's status said declined, or when `rCode` 0 or reply flag `DDECLINE` came with reason
+  code 100.
+- A step write that failed still changed the record in memory, and a later report write stored that unsent
+  step as dispatching. Manual delivery was then barred for good, although no report had been sent.
+
+Each is corrected in the code as described above. An independent code review of the corrections then found two
+more defects, each corrected with a regression test in both applications that fails without the fix:
+
+- A recovery that took over the claim of a writer still inserting could give the claim back after finding no
+  order, so a reversal could go ahead and the first writer's order land after it.
+- A report given back late was written onto a new attempt already under way, whose own next write then failed,
+  leaving that purchase's record in flight for good while the shopper was told nothing had been sent.
+
+The reviewer's tests from the 19:08 UTC review, reproductions included, pass against the corrected tree in both
+applications, and regression tests for each case are in both applications' own suites. What those tests do not
+show is listed under [Limits of what the tests show](#limits-of-what-the-tests-show). The fail-closed
+engineering that does not need Visa is still not finished: the items under *Unfinished engineering* remain.
+
+## Limits of what the tests show
+
+The lifecycle guarantees above are checked offline only, against fakes on the wire. These limits are part of
+the statement:
+
+- **No Visa MCP result.** No request has reached Visa's MCP server, and no VIC credential has been issued or
+  authorized. The Cybersource sandbox authorization and reversal were a separate test with a documented test
+  card; they are not VIC interoperability.
+- **The store.** The ordering rests on conditional writes: a write lands only on the version its writer holds
+  (`If-Match` on `_etag` in Cosmos DB), and a create refuses an existing id. The races were reproduced with the
+  in-memory store, which applies the same rule; they were not run against Cosmos DB.
+- **The order and the payment record are separate documents,** in separate containers, so no single write
+  covers both. Finalization fences the reversal while the order may be written. One window is not fenced: an
+  insert that the store reported as failed, that a read afterwards did not find, but that the store applies
+  later. The claim has then been given back, and a reversal could go ahead with that order present. Closing it
+  would need both records under one transaction, or an order that stays provisional until its claim is
+  recorded.
+- **A stopped process.** The purchase and consent are stored before anything is sent, and a finalization claim
+  left by a stopped writer can be taken over, because the insert is insert-if-absent under the same id; a
+  claim taken over is never given back, so its authorization stays held until the order is written. Both were
+  tested offline with simulated failures, not by stopping a process. Nothing runs the recovery or a
+  reconciliation on a timer.
+- **The processor's fields.** Reconciliation reads `rCode` as Cybersource's REST models describe it (1
+  succeeded, 0 declined, −1 error) and reason code 100 as success. The reply flag `SOK` comes from the Simple
+  Order API's reply flags; the REST models call the field only a one-word result. Whether every sandbox
+  Transaction Search and Details record carries these fields, and how soon either reflects a later reversal or
+  capture, are unverified. Until then a missing or contradicting field leaves the purchase unresolved.
+- **Reporting.** Nothing is reported to Visa until the `confirmations` schema is observed and pinned, so
+  delivery is tested only against a fake. Whether Visa accepts a report is unverified.
