@@ -49,13 +49,16 @@ from .provider import (
     reset_provider,
     shutdown,
 )
-from .readiness import probe, summary
+from .readiness import observe, probe, summary
+from .settings import payment_settings
 
 __all__ = [
     "PaymentOutcome",
     "PaymentRefusal",
     "Purchase",
     "get_provider",
+    "observe",
+    "payment_settings",
     "probe",
     "reset_provider",
     "shutdown",
