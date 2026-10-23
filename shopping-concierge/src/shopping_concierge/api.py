@@ -367,9 +367,17 @@ def create_app() -> FastAPI:
             cfg.model if mode == "live" else "rule-based planner",
             cfg.prompt_variant,
         )
+        # One look at the payment vault, by this deployment's own identity, in the
+        # background: what /api/config then reports about the vault is what was seen, not
+        # what the settings claim. Names and outcomes only; never a value.
+        observing = (
+            asyncio.create_task(payments.observe()) if payments.payment_settings().key_vault_url else None
+        )
         try:
             yield
         finally:
+            if observing is not None and not observing.done():
+                observing.cancel()
             # Before the store closes: a session closed at shutdown is recorded there.
             await payments.shutdown()
             await store.close()

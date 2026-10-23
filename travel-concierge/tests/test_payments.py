@@ -1407,6 +1407,63 @@ def test_selecting_the_visa_sandbox_selects_it_and_reports_what_blocks_it(monkey
     assert "kv-hidden-name-123" not in text and "visa-contoso-mcp-signer" not in text
 
 
+def _states(summary: dict) -> dict[str, str]:
+    return {p["name"]: p["state"] for p in summary["visa_sandbox"]["prerequisites"]}
+
+
+def test_what_the_deployment_saw_replaces_what_its_configuration_claims(monkeypatch):
+    vault_url = "https://ac-seen-kv.vault.azure.net/"
+    monkeypatch.setenv("AC_PAYMENT_KEY_VAULT_URL", vault_url)
+    monkeypatch.setenv("AC_VISA_ORG_ID", ORG)
+    monkeypatch.setenv("AC_VISA_SIGNER_KEY_NAME", "visa-contoso-mcp-signer")
+    psettings.reset_payment_settings()
+    readiness.reset_observed()
+    try:
+        unseen = readiness.summary()
+        assert _states(unseen)["processor_credentials"] == "not_checked"
+        assert unseen["visa_sandbox"]["observed_at"] is None
+
+        readiness._observed = {
+            "vault_url": vault_url, "observed_at": "2026-10-23T06:00:00+00:00",
+            "vault": {"reachable": True, "visa_bundle_missing_for_vic": ["mle-key-id"],
+                      "processor_secrets_present": ["a", "b", "c"]},
+            "signer": {"present": True}, "visa_jwks": {"valid": True},
+        }
+        seen = readiness.summary()
+        states = _states(seen)
+        assert (states["key_vault"], states["signer_key"], states["processor_credentials"]) == ("ok", "ok", "ok")
+        assert (states["visa_project_credentials"], states["visa_encryption_key"]) == ("missing", "ok")
+        assert seen["visa_sandbox"]["observed_at"] == "2026-10-23T06:00:00+00:00"
+
+        readiness._observed["vault"] = {"reachable": False}
+        assert _states(readiness.summary())["key_vault"] == "unreachable"
+
+        # An observation of a vault the settings no longer name says nothing about this one.
+        monkeypatch.setenv("AC_PAYMENT_KEY_VAULT_URL", "https://ac-other-kv.vault.azure.net/")
+        psettings.reset_payment_settings()
+        assert readiness.summary()["visa_sandbox"]["observed_at"] is None
+    finally:
+        readiness.reset_observed()
+
+
+async def test_an_observation_keeps_names_and_outcomes_and_survives_a_failing_probe(monkeypatch):
+    async def probe_ok(**_):
+        return {"summary": {"provider": "simulated"}, "vault": {"reachable": False, "error": "listing returned 403"}}
+
+    async def probe_raises(**_):
+        raise RuntimeError("boom")
+
+    try:
+        monkeypatch.setattr(readiness, "probe", probe_ok)
+        observed = await readiness.observe()
+        assert "summary" not in observed and observed["observed_at"] and observed["vault"]["reachable"] is False
+        monkeypatch.setattr(readiness, "probe", probe_raises)
+        failed = await readiness.observe()
+        assert failed["error"] == "RuntimeError" and failed["observed_at"]
+    finally:
+        readiness.reset_observed()
+
+
 @pytest.mark.parametrize(("name", "value"), [
     ("AC_VISA_MCP_BASE_URL", "https://mcp.visa.com"),
     ("AC_PAYMENT_KEY_VAULT_URL", "https://example.com/"),

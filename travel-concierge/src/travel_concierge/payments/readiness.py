@@ -2,19 +2,23 @@
 
 Two levels, because they cost different things:
 
-* :func:`summary` is computed from configuration and code alone. It is cheap enough to
-  publish on every ``/api/config`` read, and it is what the UI shows under *Payment rail*.
+* :func:`summary` is computed from configuration and code, plus the last :func:`observe`
+  result when there is one. It is cheap enough to publish on every ``/api/config`` read, and
+  it is what the UI shows under *Payment rail*.
 * :func:`probe` looks at the vault (secret *names* only), the signer key's public half and
-  Visa's published encryption key. It is for verification scripts and operators.
+  Visa's published encryption key. :func:`observe` runs it once, in the background, when an
+  API process with a configured vault starts, so that what ``/api/config`` reports about the
+  vault was seen by *this deployment's* identity rather than assumed from its settings.
 
 Each prerequisite says who can satisfy it — ``engineering``, ``deployment``, ``visa`` or
 ``customer`` — and its state: ``ok``, ``missing``, ``unverified`` (required and not
-established from the evidence available, which is not the same as absent) or
-``not_checked``.
+established from the evidence available, which is not the same as absent),
+``not_checked`` or ``unreachable``.
 """
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from . import contract
@@ -22,9 +26,30 @@ from .assurance import ceremony_configured
 from .settings import SIMULATED, VISA_SANDBOX, payment_settings
 from .token import CLAIMS, REQUIRED, VIC
 
+#: The last :func:`observe` result: names and outcomes only. ``None`` until one has run.
+_observed: dict[str, Any] | None = None
+
 
 def _item(name: str, state: str, owner: str, detail: str) -> dict[str, str]:
     return {"name": name, "state": state, "owner": owner, "detail": detail}
+
+
+def _observed_states() -> dict[str, str]:
+    """Prerequisite states that the last probe actually saw, by prerequisite name."""
+    seen = _observed or {}
+    vault = seen.get("vault") or {}
+    out: dict[str, str] = {}
+    if vault:
+        out["key_vault"] = "ok" if vault.get("reachable") else "unreachable"
+    if vault.get("reachable"):
+        out["signer_key"] = "ok" if (seen.get("signer") or {}).get("present") else "missing"
+        out["visa_project_credentials"] = "missing" if vault.get("visa_bundle_missing_for_vic") else "ok"
+        present = set(vault.get("processor_secrets_present") or [])
+        out["processor_credentials"] = "ok" if len(present) == 3 else "missing"
+    jwks = seen.get("visa_jwks") or {}
+    if jwks:
+        out["visa_encryption_key"] = "ok" if jwks.get("valid") else "invalid"
+    return out
 
 
 def summary() -> dict[str, Any]:
@@ -53,9 +78,17 @@ def summary() -> dict[str, Any]:
               "Visa's passkey experience for consumers, which needs the app's ICC/VPP settings."),
         _item("processor_credentials", "not_checked", "engineering",
               "The existing Cybersource sandbox credentials, held in Key Vault."),
+        _item("visa_encryption_key", "not_checked", "visa",
+              "Visa's published token-encryption key, fetched and validated."),
         _item("vic_to_smartpay", "unverified", "visa",
               "Not yet shown: a VIC-issued sandbox credential authorizing through this merchant's Smartpay configuration."),
     ]
+    # What this deployment's own identity saw replaces what configuration implies. Only for
+    # a provider that would use it; a probe of a vault the settings no longer name is stale.
+    seen = _observed_states() if _observed and _observed.get("vault_url") == ps.key_vault_url else {}
+    for item in prerequisites:
+        if item["name"] in seen:
+            item["state"] = seen[item["name"]]
     blocked = [p["name"] for p in prerequisites if p["state"] != "ok"]
     return {
         "provider": ps.provider,
@@ -67,8 +100,32 @@ def summary() -> dict[str, Any]:
             "settings_problems": ps.problems(),
             "prerequisites": prerequisites,
             "blocked_by": blocked,
+            # When the deployment last looked, or None: then every vault-backed state above
+            # is what the configuration claims, not what was seen.
+            "observed_at": (_observed or {}).get("observed_at") if seen else None,
         },
     }
+
+
+async def observe() -> dict[str, Any]:
+    """Run :func:`probe` once and keep its names-and-outcomes result for :func:`summary`."""
+    global _observed
+    ps = payment_settings()
+    try:
+        result = await probe()
+    except Exception as exc:  # noqa: BLE001 - recorded as an outcome, never raised at startup
+        result = {"error": type(exc).__name__}
+    result.pop("summary", None)
+    result["vault_url"] = ps.key_vault_url
+    result["observed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    _observed = result
+    return result
+
+
+def reset_observed() -> None:
+    """Forget the last observation. Test-support only."""
+    global _observed
+    _observed = None
 
 
 async def probe(*, transport: Any = None, jwks_transport: Any = None) -> dict[str, Any]:
