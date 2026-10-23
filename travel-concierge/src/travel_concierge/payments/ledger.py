@@ -252,7 +252,7 @@ async def claim(
             state=state,
         )
     if state == AUTHORIZED:
-        raise NoReplay("payment_already_authorized", "this purchase is already paid", state=state)
+        raise NoReplay("payment_already_authorized", "this purchase is already authorized and held", state=state)
     if state not in REOPENABLE:
         raise NoReplay("payment_state_unrecognised", "the purchase record is in an unknown state", state=state)
     # The state word is not trusted alone: any attempt in this record or its history whose
