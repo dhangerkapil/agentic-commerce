@@ -151,8 +151,8 @@ export function restoredDetail(pending: PendingApproval): string {
 }
 
 /** What a tab with an unreadable record adds under its explanation, on load and after each re-read. */
-export const UNREADABLE_DETAIL = 'Reading the record again is the only check: it sends nothing, and only a '
-  + "readable record of this browser's can lift the lock."
+export const UNREADABLE_DETAIL = 'Reading the record again is the only check here, and it sends nothing. '
+  + "Once this tab's record can be read, the page can check what became of that approval."
 
 /** Why an approval cannot be sent: its record would not survive a reload of this tab. */
 export const NOT_RECORDED = "This browser couldn't save a record of that approval, so it was not sent. "

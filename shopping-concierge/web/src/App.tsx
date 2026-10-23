@@ -1100,7 +1100,7 @@ export default function App() {
             agentsByTurn={agentsByTurn}
             rubric={config.feedback ?? []}
             rated={rated}
-            starters={config.suggestions ?? []}
+            starters={unsettled ? [] : config.suggestions ?? []}
             restoring={!ready}
             trustTest={ready && !awaiting && !unsettled ? config.trust_test : undefined}
             onStart={send}
