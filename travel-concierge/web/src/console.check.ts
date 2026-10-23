@@ -16,6 +16,17 @@ import { AgentConsole } from './components/AgentConsole'
 import { Conversation } from './components/Conversation'
 import { BookingConfirmed, ConfirmationGate, MandateBanner, holdDeadline } from './components/Transaction'
 import { OutcomeCard, OutcomeUnknown } from './components/Recovery'
+import type { OutcomeState } from './components/Recovery'
+import { ItineraryPanel } from './components/ItineraryPanel'
+import * as recovery from './recovery'
+import { CONFIRM_BOOKING, DECLINE_BOOKING, PREPARE_BOOKING, REQUEST_BOOKING } from './intents'
+import { placementLabel, placements } from './trip'
+import { shortDay } from './format'
+import type { SessionState } from './api'
+import type { Itinerary } from './types'
+// The API's own `/api/session` itinerary for the rehearsal's T1 trip, written and checked
+// against the server by `tests/test_day_plan.py`.
+import t1 from './fixtures/t1-itinerary.json'
 
 const { renderToStaticMarkup } = server as typeof import('react-dom/server')
 
@@ -372,6 +383,186 @@ const noop = () => undefined
     block.includes(unknown) && card.includes(unknown)
     && buttons(block).join('|') === 'Check status' && buttons(card).join('|') === 'Check status',
     `${buttons(block).join('|')} / ${buttons(card).join('|')}`)
+}
+
+{
+  // The day plan, rendered from the server's stored schedule and never from search dates.
+  const T1 = t1 as unknown as Itinerary
+  const plan = T1.schedule!
+  const noop = () => undefined
+  const panel = (it: Itinerary) => markup(createElement(ItineraryPanel, {
+    itinerary: it, awaiting: false, fit: {}, searched: [], canBook: false, blocked: '', follow: false, onBook: noop,
+  }))
+  const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  const dayRows = (html: string) => {
+    const list = /<ol class="plan">([\s\S]*?)<\/ol>/.exec(html)?.[1] ?? ''
+    return list.split('<li class="plan-day').slice(1).map((row) => ({ free: row.startsWith(' is-free'), text: text(`<li ${row}`) }))
+  }
+  const cards = (html: string) => {
+    const list = /<ul class="acts">([\s\S]*?)<\/ul><\/section>/.exec(html)?.[1] ?? ''
+    return new Map(list.split('<li class="act">').slice(1).map((row) => {
+      const title = text(/<p class="act-title">(.*?)<\/p>/.exec(row)?.[1] ?? '')
+      return [title, text(/<p class="act-meta[^"]*">(.*?)<\/p>/.exec(row)?.[1] ?? '')] as [string, string]
+    }))
+  }
+  const BOAT = 'Harbour or river boat trip in Lisbon'
+  const MARKET = 'Guided market visit in Lisbon'
+  const FOOD = 'Neighbourhood food crawl in Lisbon'
+  const WALK = 'Old town walking tour in Lisbon'
+  const ACTS = [BOAT, MARKET, FOOD, WALK]
+  const [d16, d17, d18] = ['2026-11-16', '2026-11-17', '2026-11-18'].map(shortDay)
+
+  expect('schedule fixture: the API payload is the T1 trip with its raw search dates',
+    plan.status === 'current' && T1.days === 5 && T1.activities.every((a) => a.date === '2026-11-16')
+    && T1.activities.length === 4)
+
+  const current = panel(T1)
+  const rows = dayRows(current)
+  expect('schedule: five days, numbered by the plan', rows.length === 5 && rows.every((r, i) => r.text.startsWith(`Day ${i + 1}`)))
+  expect('schedule: arrival day shows the flight landing at 11:51, then the boat, then check-in',
+    rows[0].text.includes(d16) && rows[0].text.includes('Fly BCN → LIS') && rows[0].text.includes('09:45 → lands 11:51')
+    && rows[0].text.indexOf('Fly BCN') < rows[0].text.indexOf(BOAT) && rows[0].text.indexOf(BOAT) < rows[0].text.indexOf('Check in'),
+    rows[0].text)
+  expect('schedule: no morning activity on the arrival day, and only the boat',
+    !rows[0].text.includes('Morning') && [MARKET, FOOD, WALK].every((a) => !rows[0].text.includes(a)), rows[0].text)
+  expect('schedule: 17 November has the market in the morning and the food crawl in the evening',
+    rows[1].text.includes(`${MARKET} Morning`) && rows[1].text.includes(`${FOOD} Evening`), rows[1].text)
+  expect('schedule: 18 November has the walking tour', rows[2].text.includes(`${WALK} Morning`), rows[2].text)
+  expect('schedule: 19 November is free, as generated', rows[3].free && rows[3].text.includes('Free day'), rows[3].text)
+  expect('schedule: departure day returns and checks out, with no activity',
+    rows[4].text.includes('Return LIS → BCN') && rows[4].text.includes('Check out') && ACTS.every((a) => !rows[4].text.includes(a)))
+  const shown = cards(current)
+  expect('schedule: each activity card shows its assigned day and slot',
+    shown.get(BOAT) === `Day 1 · ${d16} · Afternoon · 2h · ★ 4.5`
+    && shown.get(MARKET) === `Day 2 · ${d17} · Morning · 2h · ★ 4.5`
+    && shown.get(FOOD) === `Day 2 · ${d17} · Evening · 3h 30m · ★ 3.9`
+    && shown.get(WALK) === `Day 3 · ${d18} · Morning · 3h · ★ 4.2`, JSON.stringify([...shown]))
+  expect('schedule: no card shows the search date it was found on',
+    [MARKET, FOOD, WALK].every((a) => !shown.get(a)?.includes(d16)))
+  expect('schedule: the stored facts are unchanged — 7/10 and $241.52 for the hotel, $648.21 booked',
+    /\b7\s*\/10 from guests/.test(text(current)) && text(current).includes('$241.52') && T1.pricing.booked_total_usd === 648.21,
+    /Transit House[\s\S]{0,200}/.exec(text(current))?.[0] ?? '')
+
+  const staleTrip: Itinerary = { ...T1, schedule: { ...plan, status: 'stale' } }
+  const stale = panel(staleTrip)
+  expect('schedule: a stale plan puts no activity on any day and says why',
+    stale.includes('The trip changed after this plan was made')
+    && dayRows(stale).every((r) => ACTS.every((a) => !r.text.includes(a)))
+    && dayRows(stale)[3].text.includes('Not planned yet') && !stale.includes('Free day'))
+  expect('schedule: a stale plan\'s cards say it is out of date',
+    [...cards(stale).values()].every((m) => m.startsWith('Day plan out of date')))
+
+  for (const [label, trip] of [
+    ['not generated', { ...T1, schedule: { status: 'not_generated', generated_at: null, days: [], unplaced: [] } }],
+    ['from an older build', { ...T1, schedule: undefined }],
+  ] as Array<[string, Itinerary]>) {
+    const html = panel(trip)
+    expect(`schedule: ${label}, activities wait for a plan`,
+      html.includes('Activities are not on a day yet') && dayRows(html).every((r) => ACTS.every((a) => !r.text.includes(a)))
+      && [...cards(html).values()].every((m) => m.startsWith('Not on a day yet')))
+  }
+
+  const walk = T1.activities.find((a) => a.title === WALK)!
+  const unplacedTrip: Itinerary = {
+    ...T1,
+    schedule: {
+      ...plan,
+      days: plan.days.map((d) => ({ ...d, activities: d.activities.filter((a) => a.offer_id !== walk.offer_id) })),
+      unplaced: [{ offer_id: walk.offer_id, title: WALK, slot: 'morning', reason: 'no free morning slot in a 5-day trip' }],
+    },
+  }
+  const unplaced = panel(unplacedTrip)
+  expect('schedule: an activity the plan could not fit is named with the reason, not given a day',
+    cards(unplaced).get(WALK)?.startsWith('Not scheduled: no free morning slot in a 5-day trip') === true
+    && unplaced.includes('plan-unplaced') && dayRows(unplaced).every((r) => !r.text.includes(WALK)))
+
+  const disagreeing: Itinerary = { ...T1, schedule: { ...plan, days: plan.days.map((d) => ({ ...d, activities: [] })) } }
+  expect('schedule: a "current" plan that does not account for every activity is treated as out of date',
+    [...placements(disagreeing).values()].every((p) => p.kind === 'stale')
+    && panel(disagreeing).includes('The trip changed after this plan was made'))
+  expect('schedule: labels', placementLabel({ kind: 'not_generated' }) === 'Not on a day yet'
+    && placementLabel(undefined) === 'Not on a day yet')
+}
+
+{
+  // recovery.ts: the reset guard and the stored record, with a map for storage. The App's
+  // own wiring of these is exercised in `app.check.ts`; these are the cases a page cannot
+  // reach on demand — a reset that races an approval, or one called from code.
+  const mem = new Map<string, string>()
+  const store: recovery.Store = {
+    getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => { mem.set(k, v) }, removeItem: (k) => { mem.delete(k) },
+  }
+  const unresolved: OutcomeState[] = ['unknown', 'unconfirmed', 'checking', 'undetermined', 'unreadable']
+  expect('recovery: every unresolved state blocks a reset',
+    unresolved.every((s) => recovery.resetBlocker({ outcome: s, pending: null, approvalInFlight: false }) !== ''))
+  expect('recovery: settled or nothing open does not',
+    recovery.resetBlocker({ outcome: 'booked', pending: null, approvalInFlight: false }) === ''
+    && recovery.resetBlocker({ outcome: null, pending: null, approvalInFlight: false }) === '')
+
+  recovery.writePending(store, {
+    session: 's-a', user: 'u-1', state: 'in_flight', detail: '', itineraryId: 'itn-1', turnId: '', totalUsd: 648.21, sentAt: 1,
+  })
+  const racing = recovery.resetBlocker({ outcome: null, pending: recovery.readPending(store, 'u-1'), approvalInFlight: true })
+  const lagging = recovery.resetBlocker({ outcome: null, pending: recovery.readPending(store, 'u-1'), approvalInFlight: false })
+  expect('recovery: a reset racing an approval in flight is refused', racing.startsWith('An approval is on its way'))
+  expect('recovery: a reset reading a stored record before the render is refused', lagging.startsWith('Your last approval is unresolved'))
+
+  const effects: string[] = []
+  const fx: recovery.ResetEffects = {
+    abort: () => { effects.push('abort') },
+    forget: async (id) => { effects.push(`forget:${id}`) },
+    rotate: () => { effects.push('rotate'); return 's-b' },
+    clear: (id) => { effects.push(`clear:${id}`) },
+  }
+  const refused = await recovery.startOver('s-a', lagging, fx)
+  expect('recovery: a refused reset aborts, deletes, rotates and clears nothing',
+    refused === 'refused' && effects.length === 0, effects.join(','))
+  const done = await recovery.startOver('s-a', '', fx)
+  expect('recovery: an allowed reset runs abort, forget, rotate, clear, in that order',
+    done === 'reset' && effects.join(',') === 'abort,forget:s-a,rotate,clear:s-b', effects.join(','))
+
+  recovery.updatePending(store, 'u-1', 's-a', { turnId: 't-approve' })
+  expect('recovery: the approving turn is added to the record', recovery.readPending(store, 'u-1')?.turnId === 't-approve')
+  expect('recovery: another identity at this browser inherits nothing', recovery.readPending(store, 'u-2') === null)
+  recovery.releasePending(store, 'u-1', 's-other')
+  expect('recovery: releasing another conversation leaves this one', recovery.readPending(store, 'u-1')?.session === 's-a')
+  const restored = (state: recovery.PendingApproval['state']) =>
+    recovery.restoredState({ ...recovery.readPending(store, 'u-1')!, state })
+  expect('recovery: a reload never restores a settled state',
+    restored('in_flight') === 'unknown' && restored('unknown') === 'unknown' && restored('checking') === 'undetermined'
+    && restored('undetermined') === 'undetermined' && restored('unreadable') === 'unreadable'
+    && restored('unconfirmed') === 'unconfirmed' && restored('booked') === 'undetermined')
+  mem.set(recovery.RECOVERY_KEY, '{not json')
+  expect('recovery: an unreadable record restores nothing rather than throwing', recovery.readPending(store, 'u-1') === null)
+  recovery.notePending(store, 'u-1', 's-c', { state: 'unknown' })
+  expect('recovery: an unresolved state with no record writes one', recovery.readPending(store, 'u-1')?.session === 's-c')
+  recovery.releasePending(store, 'u-1', 's-c')
+  expect('recovery: released for its own session', recovery.readPending(store, 'u-1') === null)
+
+  const sent: recovery.PendingApproval = {
+    session: 's-a', user: 'u-1', state: 'unknown', detail: '', itineraryId: 'itn-1', turnId: 't-approve', totalUsd: 648.21, sentAt: 1,
+  }
+  const made = (approvedIn: string): Booking => ({
+    confirmed: true, booking_reference: 'AC-1', total_usd: 648.21,
+    consent_record: { ...({} as ConsentRecord), approved_turn_id: approvedIn },
+  })
+  const seen = (fields: Partial<SessionState>): SessionState =>
+    ({ session_id: 's-a', itinerary: null, activity: [], simulated: true, ...fields })
+  const trip = (id: string, status: string) => ({ ...(t1 as unknown as Itinerary), itinerary_id: id, status })
+  expect('conclude: a draft trip is not an answer', recovery.conclude(sent, seen({ itinerary: trip('itn-1', 'draft') })) === 'undetermined')
+  expect('conclude: another conversation is not an answer',
+    recovery.conclude(sent, { ...seen({ itinerary: trip('itn-1', 'booked'), booking: made('t-approve') }), session_id: 's-z' }) === 'undetermined')
+  expect('conclude: a booking of another trip is not an answer',
+    recovery.conclude(sent, seen({ itinerary: trip('itn-9', 'booked'), booking: made('t-approve') })) === 'undetermined')
+  expect('conclude: a booking approved in another turn is not an answer',
+    recovery.conclude(sent, seen({ itinerary: trip('itn-1', 'booked'), booking: made('t-other') })) === 'undetermined')
+  expect('conclude: the booking this approval produced is',
+    recovery.conclude(sent, seen({ itinerary: trip('itn-1', 'booked'), booking: made('t-approve') })) === 'booked')
+
+  const approving = /\b(yes|approve|confirm|book it|book the trip|make the booking|go ahead)\b/i
+  expect('intents: Prepare again asks for a new booking hold, distinct from every other control',
+    new Set([CONFIRM_BOOKING, DECLINE_BOOKING, REQUEST_BOOKING, PREPARE_BOOKING]).size === 4
+    && /\bprepare a new booking\b/i.test(PREPARE_BOOKING) && !approving.test(PREPARE_BOOKING))
 }
 
 if (failures.length) {

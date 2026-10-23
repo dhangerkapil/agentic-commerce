@@ -11,6 +11,8 @@ budget check and the booking confirmation the same number by construction.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -206,6 +208,7 @@ def _summarise(doc: dict[str, Any]) -> dict[str, Any]:
     One function, so a field the agent quotes and a field the traveller sees can never
     diverge. The alternative — the model summarising from its own memory of the tool
     results — is where "your trip comes to $2,100" stops matching the panel next to it.
+    ``days`` is the trip's length, which pricing uses; ``schedule`` is the day plan.
     """
     priced = pricing.price_itinerary(doc)
     out = {
@@ -219,6 +222,7 @@ def _summarise(doc: dict[str, Any]) -> dict[str, Any]:
         "end_date": doc.get("end_date"),
         "travellers": doc.get("travellers", 1),
         "days": priced["days"],
+        "schedule": _schedule_view(doc),
         "flights": doc.get("flights", []),
         "hotels": doc.get("hotels", []),
         "activities": doc.get("activities", []),
@@ -232,6 +236,211 @@ def _summarise(doc: dict[str, Any]) -> dict[str, Any]:
     if doc.get("bookingReference"):
         out["booking_reference"] = doc["bookingReference"]
     return out
+
+
+# --------------------------------------------------------------------------------
+# The day plan
+# --------------------------------------------------------------------------------
+#
+# The plan is the one place an activity gets a day and a time. A search result carries
+# the date it was searched for, which says nothing about when the traveller will do it:
+# the rehearsal's four Lisbon activities were all searched for the arrival day, and a
+# panel that laid them out by that date put two morning tours before the flight left,
+# while the reply described the plan the server had actually made. So the plan is
+# stored with the itinerary, kept current by every change to its contents, and read by
+# the model and the UI from the same field.
+
+#: When each slot starts, in minutes after midnight. The plan places activities on this
+#: clock and the UI orders a day by it (``SLOT_AT`` in ``web/src/trip.ts``).
+SLOT_START_MIN = {"full-day": 540, "morning": 540, "afternoon": 840, "evening": 1140}
+#: Minutes between a flight landing and the first activity that may be scheduled.
+LANDING_BUFFER_MIN = 60
+_SLOT_ORDER = {"full-day": 0, "morning": 1, "afternoon": 2, "evening": 3}
+_HALF_DAY_SLOTS = ("morning", "afternoon", "evening")
+
+
+def _clock(value: Any) -> int | None:
+    """``"11:51"`` as minutes after midnight; ``None`` for anything that is not a time."""
+    hours, sep, minutes = str(value or "").partition(":")
+    if not sep or not hours.isdigit() or not minutes[:2].isdigit():
+        return None
+    return int(hours) * 60 + int(minutes[:2])
+
+
+def _landing_minutes(doc: dict[str, Any], first_day: str) -> int | None:
+    """When the outbound flight lands on the trip's first day, if the trip says."""
+    landings = []
+    for flight in doc.get("flights", []):
+        depart = _clock(flight.get("depart_time"))
+        hours = flight.get("duration_hours")
+        if flight.get("depart_date") == first_day and depart is not None and isinstance(hours, (int, float)):
+            landings.append(depart + round(float(hours) * 60))
+    return min(landings) if landings else None
+
+
+def plan_basis(doc: dict[str, Any]) -> str:
+    """A digest of everything the day plan depends on. A stored plan is current only
+    while it matches the itinerary it is stored with."""
+    def ordered(rows: list[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
+        return sorted(rows, key=lambda row: json.dumps(row, default=str))
+
+    basis = {
+        "dates": [doc.get("start_date"), doc.get("end_date")],
+        "activities": ordered([
+            (a.get("offer_id"), a.get("preferred_slot"), a.get("duration_hours"), a.get("rating"))
+            for a in doc.get("activities", [])
+        ]),
+        "flights": ordered([
+            (f.get("offer_id"), f.get("depart_date"), f.get("depart_time"), f.get("duration_hours"),
+             f.get("return_date"))
+            for f in doc.get("flights", [])
+        ]),
+        "hotels": ordered([
+            (h.get("offer_id"), h.get("title"), h.get("check_in"), h.get("check_out"))
+            for h in doc.get("hotels", [])
+        ]),
+    }
+    return hashlib.sha256(json.dumps(basis, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
+
+
+def lay_out_days(doc: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Dated day rows for an itinerary, and the activities that did not fit. Pure.
+
+    Slots activities into morning, afternoon and evening, respecting each one's
+    preferred slot, and leaving arrival and departure days lighter. On the arrival day
+    nothing starts before the outbound flight has landed, with an hour to spare, when
+    the flight's time is known; otherwise only the afternoon and evening are used.
+    """
+    days = inventory.date_range(doc["start_date"], doc["end_date"])
+    first = days[0].isoformat()
+    landing = _landing_minutes(doc, first)
+
+    # Full-day excursions are placed first. Left to last they never fit, because the
+    # half-day activities will have put something in every day by then.
+    activities = sorted(
+        doc.get("activities", []),
+        key=lambda a: (_SLOT_ORDER.get(a.get("preferred_slot", "afternoon"), 2),
+                       -float(a.get("rating", 0))),
+    )
+
+    # Travel days are constrained by *which* slots are usable, not just how many. A
+    # traveller landing in the afternoon cannot do a morning cooking class, and a plan
+    # that schedules one is worse than no plan — it looks authoritative and is wrong.
+    multi_day = len(days) > 1
+    usable: dict[str, set[str]] = {}
+    capacity: dict[str, int] = {}
+    for i, d in enumerate(days):
+        iso = d.isoformat()
+        if multi_day and i == len(days) - 1:
+            usable[iso], capacity[iso] = {"morning"}, 1
+        elif multi_day and i == 0:
+            usable[iso], capacity[iso] = {"afternoon", "evening"}, 1
+        else:
+            usable[iso], capacity[iso] = set(_HALF_DAY_SLOTS), 2
+    if landing is not None:
+        # Nothing before the traveller has landed and had time to get anywhere; an early
+        # landing frees the arrival morning, a late one can leave the day empty.
+        usable[first] = {
+            slot for slot in _HALF_DAY_SLOTS if SLOT_START_MIN[slot] >= landing + LANDING_BUFFER_MIN
+        }
+
+    plan: dict[str, list[dict[str, Any]]] = {d.isoformat(): [] for d in days}
+    blocked: set[str] = set()
+    unplaced: list[dict[str, Any]] = []
+    for act in activities:
+        slot = act.get("preferred_slot", "afternoon")
+        full_day = slot == "full-day"
+        placed = False
+        for day in plan:
+            if day in blocked:
+                continue
+            if full_day:
+                # Needs an untouched day with the whole day available — so not an
+                # arrival or departure day, and nothing scheduled there already.
+                if plan[day] or capacity[day] < 2 or "morning" not in usable[day]:
+                    continue
+                plan[day].append(act)
+                blocked.add(day)
+                placed = True
+                break
+            if slot not in usable[day]:
+                continue
+            if len(plan[day]) >= capacity[day]:
+                continue
+            if any(p.get("preferred_slot") == slot for p in plan[day]):
+                continue
+            plan[day].append(act)
+            placed = True
+            break
+        if not placed:
+            unplaced.append({
+                "offer_id": act.get("offer_id"),
+                "title": act.get("title"),
+                "slot": slot,
+                "reason": (
+                    f"no clear day for a full-day excursion in a {len(days)}-day trip"
+                    if full_day
+                    else f"no free {slot} slot in a {len(days)}-day trip"
+                ),
+            })
+
+    hotels = doc.get("hotels", [])
+    flights = doc.get("flights", [])
+    rows: list[dict[str, Any]] = []
+    for i, d in enumerate(days):
+        iso = d.isoformat()
+        row: dict[str, Any] = {
+            "date": iso,
+            "day_number": i + 1,
+            "activities": [
+                {"offer_id": a.get("offer_id"), "title": a.get("title"),
+                 "slot": a.get("preferred_slot"), "duration_hours": a.get("duration_hours"),
+                 "price_usd": a.get("price_usd")}
+                for a in plan[iso]
+            ],
+            "accommodation": hotels[0].get("title") if hotels else None,
+        }
+        if i == 0 and flights:
+            row["arrival"] = flights[0].get("title")
+        if i == len(days) - 1 and flights:
+            row["departure"] = "Return flight" if flights[0].get("return_date") else None
+        rows.append(row)
+    return rows, unplaced
+
+
+def _store_day_plan(doc: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Lay the days out and store the plan with the basis it was made from."""
+    rows, unplaced = lay_out_days(doc)
+    doc["days"] = rows
+    doc["day_plan"] = {"basis": plan_basis(doc), "generated_at": _now(), "unplaced": unplaced}
+    return rows, unplaced
+
+
+def _keep_day_plan_current(doc: dict[str, Any]) -> None:
+    """After a change to the trip's contents, re-lay a plan that exists, so no panel or
+    reply can show an assignment the itinerary no longer has."""
+    if isinstance(doc.get("days"), list) and doc.get("start_date") and doc.get("end_date"):
+        _store_day_plan(doc)
+
+
+def _schedule_view(doc: dict[str, Any]) -> dict[str, Any]:
+    """The stored day plan, and whether it still describes this itinerary.
+
+    ``not_generated`` when there is none; ``stale`` when the trip has changed since it
+    was made by a path that did not re-lay it (a document written before plans were kept
+    current, for one). Only a ``current`` plan's assignments are the trip's.
+    """
+    rows = doc.get("days")
+    meta = doc.get("day_plan") or {}
+    if not isinstance(rows, list) or not rows:
+        return {"status": "not_generated", "generated_at": None, "days": [], "unplaced": []}
+    current = bool(meta.get("basis")) and meta.get("basis") == plan_basis(doc)
+    return {
+        "status": "current" if current else "stale",
+        "generated_at": meta.get("generated_at"),
+        "days": rows,
+        "unplaced": meta.get("unplaced", []),
+    }
 
 
 @travel_tool("itinerary")
@@ -322,6 +531,39 @@ async def create_itinerary(
     }
 
 
+def _refuse_below_turn_limits(offer: dict[str, Any]) -> None:
+    """Refuse a hotel that fails a rating floor or nightly cap searched with in this turn.
+
+    The rehearsal that found this: asked for a cheaper hotel "rated at least 8.5", the agent
+    searched with that minimum, searched again without it, added a 7/10 hotel and described
+    it as 8.5. The traveller cannot relax their own limit in the middle of their own turn, so
+    the server holds the agent to it; relaxing it takes a question and a later message.
+    """
+    limits = offercache.hotel_limits()
+    rating = offer.get("guest_rating")
+    nightly = offer.get("nightly_usd")
+    floor = limits.get("min_rating")
+    cap = limits.get("max_nightly_usd")
+    if floor is not None and (not isinstance(rating, (int, float)) or rating < floor):
+        raise ToolError(
+            "hotel_below_requested_minimum",
+            f"{offer.get('title')} ({offer.get('offer_id')}) is rated {rating}/10, below the "
+            f"minimum of {floor:g} searched with in this turn.",
+            "Add a hotel from the search made with that minimum, or tell the traveller none "
+            "qualifies and ask whether to relax it. Do not describe this hotel as meeting it.",
+            offer_id=offer.get("offer_id"), guest_rating=rating, min_rating=floor,
+        )
+    if cap is not None and (not isinstance(nightly, (int, float)) or nightly > cap):
+        raise ToolError(
+            "hotel_above_requested_nightly_cap",
+            f"{offer.get('title')} ({offer.get('offer_id')}) costs ${nightly}/night, above the "
+            f"cap of ${cap:,.2f} searched with in this turn.",
+            "Add a hotel from the search made with that cap, or tell the traveller none "
+            "qualifies and ask whether to raise it.",
+            offer_id=offer.get("offer_id"), nightly_usd=nightly, max_nightly_usd=cap,
+        )
+
+
 @travel_tool("itinerary")
 async def add_to_itinerary(itinerary_id: str, offer_id: str) -> dict[str, Any]:
     """Add a flight, hotel or activity to an itinerary by its offer id.
@@ -356,6 +598,8 @@ async def add_to_itinerary(itinerary_id: str, offer_id: str) -> dict[str, Any]:
         if not field:
             raise ToolError("unsupported_offer_kind", f"Cannot add an offer of kind {offer.get('kind')!r}.",
                             "Only flights, hotels and activities can be added.")
+        if field == "hotels":
+            _refuse_below_turn_limits(offer)
 
         existing = doc.setdefault(field, [])
         if any(item.get("offer_id") == offer_id for item in existing):
@@ -383,6 +627,7 @@ async def add_to_itinerary(itinerary_id: str, offer_id: str) -> dict[str, Any]:
                 doc["origin_city"] = origin["city"]
 
         existing.append(offer)
+        _keep_day_plan_current(doc)
         return None
 
     saved, early = await _mutate(itinerary_id, decide)
@@ -458,6 +703,7 @@ async def remove_from_itinerary(itinerary_id: str, offer_id: str) -> dict[str, A
                 f"Offer {offer_id!r} is not in itinerary {itinerary_id}.",
                 "Call get_trip_state to see what is currently in the itinerary.",
             )
+        _keep_day_plan_current(doc)
         return None
 
     saved, _early = await _mutate(itinerary_id, decide)
@@ -544,124 +790,30 @@ async def generate_day_plan(itinerary_id: str) -> dict[str, Any]:
     """Lay the itinerary's activities out across the days of the trip.
 
     Slots activities into morning / afternoon / evening, respecting each one's
-    preferred slot and duration, and leaving arrival and departure days lighter.
+    preferred slot and duration, nothing before the outbound flight has landed, and
+    leaving arrival and departure days lighter. The plan is stored with the itinerary
+    and kept current by later changes; it is what the traveller's day panel shows.
     Returns the plan and any activities that did not fit, with the reason.
 
     Args:
         itinerary_id: The itinerary to lay out.
     """
     # ``decide`` is re-run from a fresh read whenever the write loses a race, so these
-    # three are declared out here and rebound on every attempt. What the caller gets
-    # back is whatever the winning attempt produced.
+    # are declared out here and rebound on every attempt. What the caller gets back is
+    # whatever the winning attempt produced.
     day_rows: list[dict[str, Any]] = []
     unplaced: list[dict[str, Any]] = []
-    day_count = 0
 
     def decide(doc: dict[str, Any]) -> dict[str, Any] | None:
         # The whole layout is re-derived on every attempt. It is a pure function of
         # the document, so a retry after losing a race lays the days out over the
         # activities that are actually there now rather than re-committing a plan
         # built from a version somebody else has already replaced.
-        nonlocal day_rows, unplaced, day_count
+        nonlocal day_rows, unplaced
         if not doc.get("start_date") or not doc.get("end_date"):
             raise ToolError("no_dates", "This itinerary has no dates to lay out.",
                             "Set the travel dates first.")
-
-        days = inventory.date_range(doc["start_date"], doc["end_date"])
-
-        # Full-day excursions are placed first. Left to last they never fit, because the
-        # half-day activities will have put something in every day by then.
-        _SLOT_ORDER = {"full-day": 0, "morning": 1, "afternoon": 2, "evening": 3}
-        activities = sorted(
-            doc.get("activities", []),
-            key=lambda a: (_SLOT_ORDER.get(a.get("preferred_slot", "afternoon"), 2),
-                           -float(a.get("rating", 0))),
-        )
-
-        # Travel days are constrained by *which* slots are usable, not just how many. A
-        # traveller landing in the afternoon cannot do a morning cooking class, and a plan
-        # that schedules one is worse than no plan — it looks authoritative and is wrong.
-        _ARRIVAL = {"afternoon", "evening"}
-        _DEPARTURE = {"morning"}
-        multi_day = len(days) > 1
-        usable: dict[str, set[str]] = {}
-        capacity: dict[str, int] = {}
-        for i, d in enumerate(days):
-            iso = d.isoformat()
-            if multi_day and i == 0:
-                usable[iso], capacity[iso] = set(_ARRIVAL), 1
-            elif multi_day and i == len(days) - 1:
-                usable[iso], capacity[iso] = set(_DEPARTURE), 1
-            else:
-                usable[iso], capacity[iso] = {"morning", "afternoon", "evening"}, 2
-
-        plan: dict[str, list[dict[str, Any]]] = {d.isoformat(): [] for d in days}
-        blocked: set[str] = set()
-        # Rebound, not appended to: a retry must not carry the previous attempt's
-        # misses into a layout it is about to redo. Unannotated because the name is
-        # ``nonlocal``; the annotation lives on the declaration above.
-        unplaced = []
-
-        for act in activities:
-            slot = act.get("preferred_slot", "afternoon")
-            full_day = slot == "full-day"
-            placed = False
-            for day in plan:
-                if day in blocked:
-                    continue
-                if full_day:
-                    # Needs an untouched day with the whole day available — so not an
-                    # arrival or departure day, and nothing scheduled there already.
-                    if plan[day] or capacity[day] < 2:
-                        continue
-                    plan[day].append(act)
-                    blocked.add(day)
-                    placed = True
-                    break
-                if slot not in usable[day]:
-                    continue
-                if len(plan[day]) >= capacity[day]:
-                    continue
-                if any(p.get("preferred_slot") == slot for p in plan[day]):
-                    continue
-                plan[day].append(act)
-                placed = True
-                break
-            if not placed:
-                unplaced.append({
-                    "offer_id": act.get("offer_id"),
-                    "title": act.get("title"),
-                    "reason": (
-                        f"no clear day for a full-day excursion in a {len(days)}-day trip"
-                        if full_day
-                        else f"no free {slot} slot in a {len(days)}-day trip"
-                    ),
-                })
-
-        hotels = doc.get("hotels", [])
-        flights = doc.get("flights", [])
-        day_rows = []
-        for i, d in enumerate(days):
-            iso = d.isoformat()
-            row: dict[str, Any] = {
-                "date": iso,
-                "day_number": i + 1,
-                "activities": [
-                    {"offer_id": a.get("offer_id"), "title": a.get("title"),
-                     "slot": a.get("preferred_slot"), "duration_hours": a.get("duration_hours"),
-                     "price_usd": a.get("price_usd")}
-                    for a in plan[iso]
-                ],
-                "accommodation": hotels[0].get("title") if hotels else None,
-            }
-            if i == 0 and flights:
-                row["arrival"] = flights[0].get("title")
-            if i == len(days) - 1 and flights:
-                row["departure"] = "Return flight" if flights[0].get("return_date") else None
-            day_rows.append(row)
-
-        doc["days"] = day_rows
-        day_count = len(days)
+        day_rows, unplaced = _store_day_plan(doc)
         return None
 
     # ``mutable=False`` on purpose. Laying out the days writes to the document but
@@ -678,7 +830,7 @@ async def generate_day_plan(itinerary_id: str) -> dict[str, Any]:
         "unplaced_activities": unplaced,
         "message": (
             f"Laid out {sum(len(r['activities']) for r in day_rows)} activities across "
-            f"{day_count} days."
+            f"{len(day_rows)} days."
             + (f" {len(unplaced)} did not fit." if unplaced else "")
         ),
     }

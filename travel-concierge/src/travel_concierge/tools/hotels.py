@@ -58,6 +58,8 @@ async def search_hotels(
         )
 
     guests = max(1, min(int(guests or 2), 8))
+    # Recorded before the search, so a limit with no qualifying hotel still binds the turn.
+    offercache.note_hotel_limits(min_rating=min_rating, max_nightly_usd=max_nightly_usd)
     offers = inventory.search_hotels(
         d["id"], start, end,
         guests=guests,

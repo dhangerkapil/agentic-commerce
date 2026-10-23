@@ -171,7 +171,8 @@ export function OutcomeUnknown({
         No Close on any of these. `not-ordered` used to offer one, and dismissing it put
         the Place order button back — which is the replay this whole block exists to
         prevent, reached by a route that looked like the shopper agreeing the cart was
-        fine. The only way out is an ordered cart or a new conversation.
+        fine. The only way out is an ordered cart: *New conversation* is refused while
+        this is open, and a reload restores it.
       */}
       <div className="gate-actions">
         {state !== 'checking' && (

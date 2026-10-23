@@ -26,7 +26,15 @@ seasonality — through a seeded PRNG. That buys three things at once:
   behaviour the agent must handle rather than an accident. See :func:`route_supported`.
 
 Determinism is a *property under test*: ``tests/test_inventory.py`` asserts that two
-calls with the same arguments produce equal results.
+calls with the same arguments produce equal results. Two more properties are asserted
+there, because the stream is shared across a search's candidates:
+
+* **Filters only select.** Every candidate's facts are drawn before any filter is applied,
+  so a minimum rating or a price cap returns a subset of the unfiltered search with
+  identical terms, never a re-rolled one.
+* **An offer id names one set of terms.** Each id ends in a digest of its offer's terms,
+  so a different stay, party, cabin or quote day can never reuse an id the traveller was
+  shown for other terms. See :func:`_identified`.
 """
 
 from __future__ import annotations
@@ -268,6 +276,32 @@ class Offer:
         }
 
 
+#: Fields that describe how an offer relates to the *query* that found it, not the offer:
+#: which requested amenities a hotel lacks, which stated interests an activity matches.
+#: They are left out of an offer's identity, so asking differently cannot make one offer
+#: look like two.
+_QUERY_RELATIVE = frozenset({"missing_requested_amenities", "matched_interests"})
+
+
+def _identified(stem: str, *, kind: str, title: str, price_usd: float, details: dict[str, Any]) -> Offer:
+    """An offer whose id names exactly one set of terms.
+
+    The readable stem (``ht-LIS-TR0-1116``) does not carry everything that sets a price
+    or a rating: the stay's last night, the guest count, the year, the traveller count,
+    the cabin, the return date, or the day the fare was quoted. Two searches could
+    therefore quote different terms under one stem, and the offer cache, which keeps
+    one entry per id, would silently swap the terms behind an id the traveller had
+    already been shown. The suffix is a digest of the terms themselves, so the same
+    offer always gets the same id and different terms always get a different one.
+    """
+    terms = {"kind": kind, "title": title, "price_usd": round(price_usd, 2),
+             **{k: v for k, v in details.items() if k not in _QUERY_RELATIVE}}
+    digest = hashlib.sha256(
+        json.dumps(terms, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    ).hexdigest()[:6]
+    return Offer(offer_id=f"{stem}-{digest}", kind=kind, title=title, price_usd=price_usd, details=details)
+
+
 _CABIN_MULTIPLIER = {"economy": 1.0, "premium_economy": 1.7, "business": 3.4, "first": 6.1}
 
 #: Rough great-circle-ish distances between the regions in the catalogue, in km.
@@ -426,12 +460,15 @@ def search_flights(
             baggage = round(38 + rng.random() * 34, 2)
 
         total = round((price + baggage) * travellers, 2)
+        # Drawn before the price cap is applied, for the reason given in search_hotels:
+        # a skipped draw shifted every later airline's fare.
+        depart_minute = rng.choice(["00", "15", "30", "45"])
         if max_price is not None and total > max_price:
             continue
 
         offers.append(
-            Offer(
-                offer_id=f"fl-{o['id']}{d['id']}-{depart_on:%m%d}-{airline['code']}{i}",
+            _identified(
+                f"fl-{o['id']}{d['id']}-{depart_on:%m%d}-{airline['code']}{i}",
                 kind="flight",
                 title=(
                     f"{airline['name']} {o['city']} ({o['airports'][0]}) to "
@@ -446,7 +483,7 @@ def search_flights(
                     "destination": d["airports"][0],
                     "depart_date": depart_on.isoformat(),
                     "return_date": return_on.isoformat() if return_on else None,
-                    "depart_time": f"{depart_hour:02d}:{rng.choice(['00', '15', '30', '45'])}",
+                    "depart_time": f"{depart_hour:02d}:{depart_minute}",
                     "duration_hours": round(hours, 1),
                     "stops": stops,
                     "cabin": cabin,
@@ -505,6 +542,12 @@ def search_hotels(
     offers: list[Offer] = []
     for brand in _catalogue()["hotel_brands"]:
         for variant in range(2):
+            # Every fact of every candidate is drawn first, in one fixed order, and only
+            # then are the filters applied. A filter that skipped a candidate's remaining
+            # draws used to shift the stream for every later candidate, so asking for a
+            # minimum rating changed the rating and price of hotels that passed it: the
+            # same offer id carried 8.5 and $238.16 in a filtered search and 7.0 and
+            # $241.52 in an unfiltered one. Filters now only select.
             nightly = brand["base_rate"] * cost_factor * band * (0.88 + rng.random() * 0.3)
             if guests > 2:
                 nightly *= 1 + 0.18 * (guests - 2)
@@ -518,17 +561,18 @@ def search_hotels(
             # are folded in rather than used as a hard AND filter, and the gap is
             # reported so the agent can say what is missing.
             missing = sorted(wanted - set(has))
-
             nightly = round(nightly, 2)
+            distance_km = round(0.3 + rng.random() * 5.5, 1)
+            free_cancellation = brand["tier"] != "budget" or rng.random() > 0.5
+
             if max_nightly is not None and nightly > max_nightly:
                 continue
             if min_rating is not None and rating < min_rating:
                 continue
 
-            distance_km = round(0.3 + rng.random() * 5.5, 1)
             offers.append(
-                Offer(
-                    offer_id=f"ht-{d['id']}-{brand['name'][:2].upper()}{variant}-{start:%m%d}",
+                _identified(
+                    f"ht-{d['id']}-{brand['name'][:2].upper()}{variant}-{start:%m%d}",
                     kind="hotel",
                     title=f"{brand['name']} {d['city']} {'Central' if variant == 0 else 'Riverside'}",
                     price_usd=round(nightly * nights, 2),
@@ -546,7 +590,7 @@ def search_hotels(
                         "distance_to_centre_km": distance_km,
                         "amenities": has,
                         "missing_requested_amenities": missing,
-                        "free_cancellation": brand["tier"] != "budget" or rng.random() > 0.5,
+                        "free_cancellation": free_cancellation,
                     },
                 )
             )
@@ -597,11 +641,13 @@ def search_activities(
         price = round(
             template["base_price"] * cost_factor * (0.9 + rng.random() * 0.3) * travellers, 2
         )
+        # Drawn before the price cap is applied, for the reason given in search_hotels.
+        rating = round(min(5.0, 3.8 + rng.random() * 1.2), 1)
         if max_price is not None and price > max_price:
             continue
         offers.append(
-            Offer(
-                offer_id=f"ac-{d['id']}-{template['kind']}",
+            _identified(
+                f"ac-{d['id']}-{template['kind']}",
                 kind="activity",
                 title=f"{template['label']} in {d['city']}",
                 price_usd=price,
@@ -614,7 +660,7 @@ def search_activities(
                     "matched_interests": sorted(overlap),
                     "travellers": travellers,
                     "per_person_usd": round(price / max(1, travellers), 2),
-                    "rating": round(min(5.0, 3.8 + rng.random() * 1.2), 1),
+                    "rating": rating,
                     "date": when.isoformat() if when else None,
                 },
             )

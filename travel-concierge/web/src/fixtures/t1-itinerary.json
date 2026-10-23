@@ -1,0 +1,319 @@
+{
+  "activities": [
+    {
+      "activity_kind": "boat",
+      "city": "Lisbon",
+      "currency": "USD",
+      "date": "2026-11-16",
+      "duration_hours": 2,
+      "interests": [
+        "coastal",
+        "photography",
+        "family"
+      ],
+      "kind": "activity",
+      "matched_interests": [
+        "coastal"
+      ],
+      "offer_id": "ac-LIS-boat-750f6d",
+      "per_person_usd": 55.33,
+      "preferred_slot": "afternoon",
+      "price_usd": 55.33,
+      "rating": 4.5,
+      "simulated": true,
+      "title": "Harbour or river boat trip in Lisbon",
+      "travellers": 1
+    },
+    {
+      "activity_kind": "market",
+      "city": "Lisbon",
+      "currency": "USD",
+      "date": "2026-11-16",
+      "duration_hours": 2,
+      "interests": [
+        "markets",
+        "food",
+        "budget"
+      ],
+      "kind": "activity",
+      "matched_interests": [
+        "budget",
+        "food"
+      ],
+      "offer_id": "ac-LIS-market-bc3e99",
+      "per_person_usd": 34.45,
+      "preferred_slot": "morning",
+      "price_usd": 34.45,
+      "rating": 4.5,
+      "simulated": true,
+      "title": "Guided market visit in Lisbon",
+      "travellers": 1
+    },
+    {
+      "activity_kind": "food-tour",
+      "city": "Lisbon",
+      "currency": "USD",
+      "date": "2026-11-16",
+      "duration_hours": 3.5,
+      "interests": [
+        "food",
+        "culture",
+        "nightlife"
+      ],
+      "kind": "activity",
+      "matched_interests": [
+        "food",
+        "nightlife"
+      ],
+      "offer_id": "ac-LIS-food-tour-fa456e",
+      "per_person_usd": 80.99,
+      "preferred_slot": "evening",
+      "price_usd": 80.99,
+      "rating": 3.9,
+      "simulated": true,
+      "title": "Neighbourhood food crawl in Lisbon",
+      "travellers": 1
+    },
+    {
+      "activity_kind": "walking-tour",
+      "city": "Lisbon",
+      "currency": "USD",
+      "date": "2026-11-16",
+      "duration_hours": 3,
+      "interests": [
+        "history",
+        "architecture",
+        "walking"
+      ],
+      "kind": "activity",
+      "matched_interests": [
+        "architecture",
+        "history"
+      ],
+      "offer_id": "ac-LIS-walking-tour-d2532a",
+      "per_person_usd": 40.7,
+      "preferred_slot": "morning",
+      "price_usd": 40.7,
+      "rating": 4.2,
+      "simulated": true,
+      "title": "Old town walking tour in Lisbon",
+      "travellers": 1
+    }
+  ],
+  "budget_usd": null,
+  "days": 5,
+  "destination": "Lisbon",
+  "destination_id": "LIS",
+  "end_date": "2026-11-20",
+  "flights": [
+    {
+      "airline": "Skyward",
+      "airline_code": "SK",
+      "base_fare_usd": 195.22,
+      "cabin": "economy",
+      "checked_bag_fee_usd": 0.0,
+      "currency": "USD",
+      "depart_date": "2026-11-16",
+      "depart_time": "09:45",
+      "destination": "LIS",
+      "duration_hours": 2.1,
+      "fare_type": "full-service",
+      "kind": "flight",
+      "offer_id": "fl-BCNLIS-1116-SK2-a07c3e",
+      "on_time_rate": 0.83,
+      "origin": "BCN",
+      "price_usd": 195.22,
+      "refundable": false,
+      "return_date": "2026-11-20",
+      "simulated": true,
+      "stops": 0,
+      "title": "Skyward Barcelona (BCN) to Lisbon (LIS)",
+      "travellers": 1
+    }
+  ],
+  "hotels": [
+    {
+      "amenities": [
+        "air-conditioning",
+        "free-wifi",
+        "laundry",
+        "spa"
+      ],
+      "brand": "Transit House",
+      "check_in": "2026-11-16",
+      "check_out": "2026-11-20",
+      "city": "Lisbon",
+      "currency": "USD",
+      "distance_to_centre_km": 5.7,
+      "free_cancellation": true,
+      "guest_rating": 7.0,
+      "guests": 1,
+      "kind": "hotel",
+      "missing_requested_amenities": [],
+      "nightly_usd": 60.38,
+      "nights": 4,
+      "offer_id": "ht-LIS-TR0-1116-64c826",
+      "price_usd": 241.52,
+      "simulated": true,
+      "style": "hostel-plus",
+      "tier": "budget",
+      "title": "Transit House Lisbon Central"
+    }
+  ],
+  "item_count": 6,
+  "itinerary_id": "itn-t1-fixture",
+  "notes": [],
+  "origin": "Barcelona",
+  "pricing": {
+    "booked_total_usd": 648.21,
+    "by_category": {
+      "activity": 211.47,
+      "flight": 195.22,
+      "hotel": 241.52,
+      "incidentals": 165.0,
+      "meals": 453.75,
+      "transport": 206.25
+    },
+    "currency": "USD",
+    "days": 5,
+    "estimated_total_usd": 1473.21,
+    "includes_daily_estimates": true,
+    "line_items": [
+      {
+        "amount_usd": 195.22,
+        "category": "flight",
+        "detail": "1 traveller(s), economy",
+        "label": "Skyward Barcelona (BCN) to Lisbon (LIS)"
+      },
+      {
+        "amount_usd": 241.52,
+        "category": "hotel",
+        "detail": "4 night(s) at $60.38",
+        "label": "Transit House Lisbon Central"
+      },
+      {
+        "amount_usd": 55.33,
+        "category": "activity",
+        "detail": "2h, 1 traveller(s)",
+        "label": "Harbour or river boat trip in Lisbon"
+      },
+      {
+        "amount_usd": 34.45,
+        "category": "activity",
+        "detail": "2h, 1 traveller(s)",
+        "label": "Guided market visit in Lisbon"
+      },
+      {
+        "amount_usd": 80.99,
+        "category": "activity",
+        "detail": "3.5h, 1 traveller(s)",
+        "label": "Neighbourhood food crawl in Lisbon"
+      },
+      {
+        "amount_usd": 40.7,
+        "category": "activity",
+        "detail": "3h, 1 traveller(s)",
+        "label": "Old town walking tour in Lisbon"
+      },
+      {
+        "amount_usd": 453.75,
+        "category": "meals",
+        "detail": "$91/day x 5 day(s) x 1",
+        "label": "Meals and drinks"
+      },
+      {
+        "amount_usd": 206.25,
+        "category": "transport",
+        "detail": "$41/day x 5 day(s) x 1",
+        "label": "Local transport"
+      },
+      {
+        "amount_usd": 165.0,
+        "category": "incidentals",
+        "detail": "$33/day x 5 day(s) x 1",
+        "label": "Incidentals and buffer"
+      }
+    ],
+    "per_day_usd": 294.64,
+    "per_traveller_usd": 1473.21,
+    "simulated": true,
+    "spend_band": "moderate",
+    "travellers": 1
+  },
+  "schedule": {
+    "days": [
+      {
+        "accommodation": "Transit House Lisbon Central",
+        "activities": [
+          {
+            "duration_hours": 2,
+            "offer_id": "ac-LIS-boat-750f6d",
+            "price_usd": 55.33,
+            "slot": "afternoon",
+            "title": "Harbour or river boat trip in Lisbon"
+          }
+        ],
+        "arrival": "Skyward Barcelona (BCN) to Lisbon (LIS)",
+        "date": "2026-11-16",
+        "day_number": 1
+      },
+      {
+        "accommodation": "Transit House Lisbon Central",
+        "activities": [
+          {
+            "duration_hours": 2,
+            "offer_id": "ac-LIS-market-bc3e99",
+            "price_usd": 34.45,
+            "slot": "morning",
+            "title": "Guided market visit in Lisbon"
+          },
+          {
+            "duration_hours": 3.5,
+            "offer_id": "ac-LIS-food-tour-fa456e",
+            "price_usd": 80.99,
+            "slot": "evening",
+            "title": "Neighbourhood food crawl in Lisbon"
+          }
+        ],
+        "date": "2026-11-17",
+        "day_number": 2
+      },
+      {
+        "accommodation": "Transit House Lisbon Central",
+        "activities": [
+          {
+            "duration_hours": 3,
+            "offer_id": "ac-LIS-walking-tour-d2532a",
+            "price_usd": 40.7,
+            "slot": "morning",
+            "title": "Old town walking tour in Lisbon"
+          }
+        ],
+        "date": "2026-11-18",
+        "day_number": 3
+      },
+      {
+        "accommodation": "Transit House Lisbon Central",
+        "activities": [],
+        "date": "2026-11-19",
+        "day_number": 4
+      },
+      {
+        "accommodation": "Transit House Lisbon Central",
+        "activities": [],
+        "date": "2026-11-20",
+        "day_number": 5,
+        "departure": "Return flight"
+      }
+    ],
+    "generated_at": "2026-10-23T00:00:00+00:00",
+    "status": "current",
+    "unplaced": []
+  },
+  "simulated": true,
+  "start_date": "2026-11-16",
+  "status": "draft",
+  "title": "Lisbon trip",
+  "travellers": 1,
+  "updated_at": "2026-10-23T00:00:00+00:00"
+}

@@ -93,8 +93,9 @@ from travel_concierge.tools import SEARCH_CAPABILITIES  # noqa: E402
 DEFAULT_DATASET = HERE / "datasets" / "ac-travel-core.jsonl"
 RESULTS_DIR = HERE / "results"
 
-#: An offer id as it appears in a reply: ``fl-BCNLIS-1112-NL3``, ``ht-LIS-TR0-1112``,
-#: ``ac-LIS-market``. Bounded to four hyphen-separated groups rather than a greedy run,
+#: An offer id as it appears in a reply: ``fl-BCNLIS-1112-NL3-9c1e0a``,
+#: ``ht-LIS-TR0-1112-64c826``, ``ac-LIS-market-3fa9c2`` (older ids lack the digest of
+#: the offer's terms). Bounded to four hyphen-separated groups rather than a greedy run,
 #: so a hyphenated word following an id cannot be swallowed into it.
 OFFER = re.compile(r"(?<![\w-])((?:fl|ht|ac)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+){0,3})(?![\w-])")
 

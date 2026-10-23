@@ -12,6 +12,8 @@ interface Props {
   cartCount: number
   /** Whether the agent console slide-over is open, on screens too narrow to dock it. */
   consoleOpen: boolean
+  /** Why *New conversation* is unavailable, or `''`: an unresolved approval holds it. */
+  resetBlocked: string
   onToggleConsole: () => void
   onSignIn: () => void
   onSignOut: () => void
@@ -30,7 +32,7 @@ interface Props {
  * and on keyboard focus rather than in a banner.
  */
 export function Header({
-  config, auth, locked, busy, cartCount, consoleOpen, onToggleConsole, onSignIn, onSignOut, onDetails, onReset,
+  config, auth, locked, busy, cartCount, consoleOpen, resetBlocked, onToggleConsole, onSignIn, onSignOut, onDetails, onReset,
 }: Props) {
   // Whose cart this is, in the one place somebody looks to check. The id is shown only
   // when there is no name, and never the raw subject when a name exists.
@@ -110,8 +112,8 @@ export function Header({
           type="button"
           className="bar-btn"
           onClick={onReset}
-          disabled={busy}
-          title="Start a new conversation. Your orders are kept."
+          disabled={busy || !!resetBlocked}
+          title={resetBlocked || 'Start a new conversation. Your orders are kept.'}
         >
           <Icon name="compose" size={16} />
           <span>New conversation</span>

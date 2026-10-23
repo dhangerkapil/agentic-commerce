@@ -11,6 +11,8 @@ interface Props {
   busy: boolean
   /** Whether the agent console slide-over is open, on screens too narrow to dock it. */
   consoleOpen: boolean
+  /** Why *New conversation* is unavailable, or `''`: an unresolved approval holds it. */
+  resetBlocked: string
   onToggleConsole: () => void
   onSignIn: () => void
   onSignOut: () => void
@@ -29,7 +31,7 @@ interface Props {
  * and on keyboard focus rather than in a banner.
  */
 export function Header({
-  config, auth, locked, busy, consoleOpen, onToggleConsole, onSignIn, onSignOut, onDetails, onReset,
+  config, auth, locked, busy, consoleOpen, resetBlocked, onToggleConsole, onSignIn, onSignOut, onDetails, onReset,
 }: Props) {
   // Whose trips these are, in the one place somebody looks to check. The id is shown
   // only when there is no name, and never the raw subject when a name exists.
@@ -107,8 +109,8 @@ export function Header({
           type="button"
           className="bar-btn"
           onClick={onReset}
-          disabled={busy}
-          title="Start a new conversation. Your saved trips are kept."
+          disabled={busy || !!resetBlocked}
+          title={resetBlocked || 'Start a new conversation. Your saved trips are kept.'}
         >
           <Icon name="compose" size={16} />
           <span>New conversation</span>
