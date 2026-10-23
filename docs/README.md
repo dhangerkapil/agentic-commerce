@@ -31,6 +31,7 @@ source from the already-deployed D136 candidates.
 | 10 | [Decisions](10-decisions.md) | The architecture decisions, each with the alternative that was rejected and why |
 | 11 | [Decision-1 multi-agent integration](11-decision1-multi-agent-plan.md) | Both specialist compositions, typed numerical decisions, configuration, evidence and cloud rollout gates |
 | 12 | [Decision-1 rollout and evaluation](12-decision1-rollout-and-evaluation.md) | Current local results, exact cloud blockers, manual datasets, saved-event scoring, request budgets and new editable flows |
+| 13 | [Visa prerequisites](13-visa-prerequisites.md) | What is verified for the planned Visa Intelligent Commerce integration, what is blocked, and what is needed from Visa |
 
 Architecture diagrams live in [`../architectures/`](../architectures/) and are
 referenced from here rather than duplicated.
