@@ -770,6 +770,9 @@ class Concierge:
                 if stored is not None and str(stored.get("orderReference") or "") == reference:
                     result.order["placed_at"] = stored.get("placedAt")
                     result.order["consent_record"] = outcomes.public_consent_record(stored.get("consentRecord"))
+                    # How it was paid, from the same stored order, so the receipt drawn now
+                    # agrees with the one a reload restores.
+                    result.order["payment"] = outcomes.public_order(stored)["payment"]
 
     def _attach_metrics(self, result: TurnResult) -> None:
         for record in telemetry.turn_events(result.turn_id, kinds=("model",)):
