@@ -108,6 +108,9 @@ BUNDLE_TTL_S = 300.0
 #: Whether the answer format of ``get-transaction-credentials`` has been observed and
 #: pinned. Until it has, an issued credential cannot be read, so nothing is authorized.
 CREDENTIAL_FORMAT_PINNED = False
+#: Where each purchase domain keeps the record a payment pays for — the order or the
+#: booking — under the purchase's business reference, in its owner's partition.
+BUSINESS_RECORDS = {"order": "orders", "booking": "bookings"}
 
 
 @dataclass(frozen=True)
@@ -1491,6 +1494,16 @@ class VisaSandboxProvider:
         ):
             return {"reversed": False, "reason": "order_recorded" if held.get("state") == "recorded"
                     else "order_being_recorded"}
+        # No finalization for this attempt says the order is absent: a record from before
+        # finalization claims existed has none at all, and a released claim only says what
+        # its writer saw. The order or booking itself is read, and the authorization it may
+        # have paid for is released only if it is not on file. A row that exists — legacy or
+        # not — keeps the money held; a row that cannot be read keeps it held too.
+        on_file = await self._business_record(doc)
+        if on_file == "exists":
+            return {"reversed": False, "reason": "order_recorded"}
+        if on_file != "absent":
+            return {"reversed": False, "reason": "business_record_unverified"}
         authorizations = [s for s in steps if s.get("op") == "authorize"]
         transaction = self._authorized_transaction(ledger.Claim(doc))
         reference = str((authorizations[-1] if authorizations else {}).get("clientReference") or "")
@@ -1519,6 +1532,23 @@ class VisaSandboxProvider:
             await ledger.settle(claim, state=ledger.REVERSED, exposure="NONE", reversalReport="not_implemented")
             return {"reversed": True, "state": ledger.REVERSED, "report": "not_implemented"}
         return {"reversed": False, "reason": "reversal_not_sent" if verdict == "NOT_SENT" else "reversal_unresolved"}
+
+    async def _business_record(self, doc: dict[str, Any]) -> str:
+        """Whether the order or booking this purchase paid for is on file: ``exists``,
+        ``absent``, or ``unverified`` when it cannot be read or this record does not say where
+        it would be. Read in its owner's partition, by the purchase's business reference."""
+        container = BUSINESS_RECORDS.get(str((doc.get("purchase") or {}).get("domain") or ""))
+        recovery = doc.get("recovery") if isinstance(doc.get("recovery"), dict) else {}
+        record_id = str(recovery.get("id") or doc.get("businessRef") or "")
+        owner = str(recovery.get("userId") or doc.get("userId") or "")
+        if not container or not record_id or not owner:
+            return "unverified"
+        try:
+            row = await store.read(container, record_id, owner)
+        except Exception:  # noqa: BLE001 - not read, so not known to be absent
+            logger.warning("payments: the order or booking a payment paid for could not be read", exc_info=True)
+            return "unverified"
+        return "exists" if row else "absent"
 
     async def committed_purchase(self, business_ref: str) -> dict[str, Any]:
         """What this caller's record says about the money, and whether its order can be written. Read-only.
@@ -1621,16 +1651,18 @@ class VisaSandboxProvider:
         self, business_ref: str, token: str, *, outcome: str, attempt: int | None = None,
     ) -> dict[str, Any]:
         """Record how a finalization ended. ``recorded``: the order or booking exists, which ends
-        any claim for the attempt and refuses its reversal for good. ``absent``: every insert
-        failed and a read afterwards found none, so the claim is released — a reversal may
-        then proceed, or a later writer claim again. ``uncertain``: whether one exists is not
-        known, so the claim stays and the reversal stays refused. Only the claim's own holder,
-        by its token, releases it or marks it uncertain; a holder that was taken over changes
-        nothing. A claim that took over another never releases it: the writer it took over may
-        still be inserting, and that insert can land after this writer's read found nothing, so
-        its ``absent`` is recorded as ``uncertain``. ``attempt`` is the attempt the claim was
-        made for: nothing is written once the record has moved to another attempt, or while
-        one is under way, whose own writes this one would otherwise make fail."""
+        any claim for the attempt and refuses its reversal for good. ``absent``: the caller has
+        durable proof that none exists and none can still be written — so the claim is
+        released, and a reversal may then proceed, or a later writer claim again. A read that
+        found nothing after a write that raised is not that proof: the write may still be
+        applied, so such a caller reports ``uncertain``. ``uncertain``: whether one exists is
+        not known, so the claim stays and the reversal stays refused. Only the claim's own
+        holder, by its token, releases it or marks it uncertain; a holder that was taken over
+        changes nothing. A claim that took over another never releases it: the writer it took
+        over may still be inserting, so its ``absent`` is recorded as ``uncertain``.
+        ``attempt`` is the attempt the claim was made for: nothing is written once the record
+        has moved to another attempt, or while one is under way, whose own writes this one
+        would otherwise make fail."""
         principal = self._principal()
         for _ in range(self._FINALIZE_ROUNDS):
             doc = await ledger.read(business_ref, principal.user_id)
@@ -1743,6 +1775,17 @@ class VisaSandboxProvider:
 
 
 _provider: Any = None
+
+#: The rails whose every payment has a payment record, written before anything is sent, under
+#: the purchase's business reference. For a purchase on one of them the record is the
+#: authority on its money, and an absent record is an unknown outcome, not a payment that
+#: never happened.
+RECORD_KEEPING_RAILS = frozenset({VisaSandboxProvider.name})
+
+
+def keeps_records(rail_name: str) -> bool:
+    """Whether a purchase paid on ``rail_name`` has a payment record to consult."""
+    return rail_name in RECORD_KEEPING_RAILS
 
 _T = TypeVar("_T")
 #: Payment steps running through :func:`run_to_completion`. Shutdown waits for them, within

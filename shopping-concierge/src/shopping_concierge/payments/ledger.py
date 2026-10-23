@@ -34,14 +34,16 @@ The rules, each of which closes a way to pay twice or to lose a payment:
   write — never one read back later, which can be another actor's. A write that fails
   publishes nothing: changes are made to a copy and adopted only once stored, so a later
   write cannot carry an unsent step or any other change that never landed.
-* **Writing the paid order and releasing its authorization exclude each other.**
+* **Writing the paid order and releasing its authorization are decided on this record.**
   ``finalization`` records the claim to write the order or booking for the exact
   authorized attempt. A reversal is refused while a claim is held or the record is written,
   and a claim is refused once any reversal step exists. Both decisions are conditional
   writes on this one record. A claim is given back only by the writer that made it, never
-  by one that took it over from a writer that may still be inserting. The order itself is
-  another document, so one case is not fenced: an insert the store reported failed, that a
-  read then found absent (the claim is given back), but that the store applies later.
+  by one that took it over from a writer that may still be inserting, and only on proof
+  that no order exists and none can still be written: an insert that raised and was then
+  read absent may still be applied, so it leaves the claim ``uncertain`` and the money
+  held. Where no finalization says the order is absent, the reversal reads the order or
+  booking itself first.
 """
 
 from __future__ import annotations

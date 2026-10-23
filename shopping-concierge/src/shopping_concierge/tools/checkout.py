@@ -247,8 +247,11 @@ async def _insert_order(order: dict[str, Any]) -> tuple[str, dict[str, Any] | No
     return "conflict", existing
 
 
-#: How an order write ended, as the payment's finalization claim records it.
-_FINALIZED = {"created": "recorded", "exists": "recorded", "absent": "absent"}
+#: How an order write ended, as the payment's finalization claim records it. Only an order
+#: on file ends a claim; every other ending — including ``absent``, a read that found no
+#: order after inserts that raised and may still be applied — keeps it ``uncertain``, so the
+#: authorization stays held until a recovery writes the order.
+_FINALIZED = {"created": "recorded", "exists": "recorded"}
 
 
 def _paid_attempt(payment: payments.PaymentOutcome) -> int | None:
@@ -264,10 +267,11 @@ async def _finalize_order(
 
     On a real rail the claim, taken on the payment's own record before the insert, excludes
     releasing its authorization while the order may be written, and is refused once a
-    reversal has begun. The order is a separate document, so one case is not fenced: an
-    insert the store reported failed and a read found absent, but that lands later.
-    ``refused`` writes nothing. The simulated rail takes no money and needs no
-    claim. Returns ``(how the insert ended, the row, the claim)``.
+    reversal has begun. The order is a separate document, so an insert that raised and was
+    then read absent may still be applied later; that ending leaves the claim ``uncertain``
+    and the authorization held, never released. ``refused`` writes nothing. The simulated
+    rail takes no money and needs no claim. Returns ``(how the insert ended, the row, the
+    claim)``.
     """
     claim = await payments.claim_finalization(business_ref, attempt=attempt, by=by)
     if claim.get("state") not in ("claimed", "not_applicable"):
@@ -275,6 +279,53 @@ async def _finalize_order(
     inserted, row = await _insert_order(order)
     await payments.finish_finalization(business_ref, claim, outcome=_FINALIZED.get(inserted, "uncertain"))
     return inserted, row, claim
+
+
+#: The current state of an order's payment, in words, when it is not the authorized hold the
+#: order row recorded.
+_PAYMENT_NOW_WORDS = {
+    "reversed": "its authorization was reversed, so no money is held for it",
+    "unknown": "its outcome is not settled, and funds may be held",
+    "unverified": "its payment record cannot be checked here, so funds may be held",
+}
+
+
+async def _payment_now(business_ref: str, paid: dict[str, Any]) -> dict[str, Any]:
+    """An order row's payment, as the payment's own record says it stands now. Read-only.
+
+    The row says how the order was paid when it was written. Money can move after that — a
+    reversal, a reconciliation — and the payment's record is the authority for it, never the
+    row; nothing in either is rewritten to make the two agree. A row from the simulated rail
+    took no payment and answers for itself. A real-rail row whose payment record cannot be
+    read is ``unverified``: absence is not evidence that nothing is held.
+    """
+    if paid.get("simulated") is not False or not payments.keeps_records(str(paid.get("provider") or "")):
+        # Simulated, or paid on a rail with no payment record: the row is the only record.
+        return {"provider": paid.get("provider") or "simulated", "simulated": paid.get("simulated") is not False,
+                "status": paid.get("status") or "authorized"}
+    found = await payments.committed_purchase(business_ref)
+    base = {"provider": paid.get("provider") or "", "simulated": False, "recorded_status": paid.get("status") or ""}
+    state = found.get("state")
+    if state == "authorized":
+        return {**base, "status": "authorized", "exposure": "HELD"}
+    if state == "unknown":
+        return {**base, "status": "unknown", "exposure": str(found.get("exposure") or "POSSIBLE"),
+                "reason": str(found.get("reason") or "")}
+    if state == "not_committed":
+        return {**base, "status": str(found.get("ledgerState") or "not_held"), "exposure": "NONE"}
+    return {**base, "status": "unverified", "exposure": "POSSIBLE", "reason": str(found.get("reason") or state or "")}
+
+
+def _payment_not_held_message(reference: str, total: float, payment: dict[str, Any]) -> str:
+    status = str(payment.get("status") or "")
+    words = _PAYMENT_NOW_WORDS.get(status, f"its payment record says {status.replace('_', ' ')}")
+    return (f"Order {reference} (${total:,.2f}) is on file, but {words}. Nothing new was sent; it needs "
+            "follow-up, not another confirmation.")
+
+
+#: What a recovery reports for an order on file whose payment is not the authorized hold it
+#: recorded: its money is described, never assumed from the row.
+_RECEIPT_STATES = {"reversed": "payment_reversed", "unknown": "payment_unresolved", "unverified": "payment_unresolved"}
 
 
 def _payment_detail(payment: payments.PaymentOutcome) -> dict[str, Any]:
@@ -724,9 +775,12 @@ async def _resume_committed_order(
         )
 
     total = float(ledger.get("orderTotalUsd") or 0.0)
-    # How the order was paid, from its own row. A row written before payments were
-    # recorded is a sandbox order, which took no payment.
+    # How the order was paid, from its own row; and, for a real rail, how that payment stands
+    # now, from the payment's own record. A row written before payments were recorded is a
+    # sandbox order, which took no payment.
     paid = ledger.get("payment") if isinstance(ledger.get("payment"), dict) else {}
+    payment_now = await _payment_now(order_document_id(cart_id), paid)
+    held = payment_now["simulated"] or payment_now["status"] == "authorized"
     return {
         "order_status": "confirmed",
         "order_reference": reference,
@@ -745,12 +799,13 @@ async def _resume_committed_order(
         # same reference and total either way, which is what idempotent should mean.
         "reconciled": True,
         "simulated": True,
-        "payment": {"provider": paid.get("provider") or "simulated", "simulated": paid.get("simulated") is not False,
-                    "status": paid.get("status") or "authorized"},
+        "payment": payment_now,
         "message": (
             f"Already placed — order {reference}, ${total:,.2f}. That confirmation had "
             f"gone through; nothing was charged a second time."
+            if held else _payment_not_held_message(reference, total, payment_now)
         ),
+        **({} if held else {"payment_follow_up": True}),
     }
 
 
@@ -760,9 +815,13 @@ async def _refuse_if_payment_outstanding(doc: dict[str, Any]) -> None:
     Reached when the approval presented is gone and no order exists for the cart. On a real
     rail the payment it paid for may be authorized with its order not yet written, or still
     unresolved; calling the approval invalid would invite a second purchase. The payment's
-    own state is the answer then. On the simulated rail, or when nothing is held, returns.
+    own state is the answer then. If its record cannot answer — not found, or not readable
+    by this rail — while the cart shows an approval was used for a real-rail payment, the
+    payment may have been sent: absence is not proof that it was not, so the answer stays
+    unresolved. On the simulated rail, or when nothing is held, returns.
     """
-    found = await payments.committed_purchase(order_document_id(str(doc["id"])))
+    business_ref = order_document_id(str(doc["id"]))
+    found = await payments.committed_purchase(business_ref)
     state = found.get("state")
     payment = found.get("payment") or {}
     references = {k: v for k, v in (payment.get("references") or {}).items() if k in _PAYMENT_REFERENCE_KEYS}
@@ -794,6 +853,62 @@ async def _refuse_if_payment_outstanding(doc: dict[str, Any]) -> None:
             payment_status="unknown", payment_exposure=exposure, payment_new_attempt=False,
             payment_references=references,
         )
+    attempted = _real_rail_attempts(doc)
+    if state in ("not_found", "not_applicable", "refused") and attempted:
+        raise ToolError(
+            "payment_previous_attempt_unresolved",
+            "An approval for this cart was used for a payment whose record cannot be read here, so "
+            "its outcome is not known. Nothing new was sent.",
+            "Tell the shopper an earlier payment for this cart has no known outcome yet and may be "
+            "holding money, and not to confirm again, approve again or start a new checkout; it is "
+            "followed up from the payment's own record, not repeated.",
+            payment_status="unknown", payment_exposure="POSSIBLE", payment_new_attempt=False,
+            payment_references={"ledger": business_ref, "holdId": str(attempted[-1].get("holdId") or ""),
+                                "record": str(found.get("reason") or state)},
+        )
+
+
+#: How many real-rail payment attempts a cart remembers.
+_ATTEMPTS_KEPT = 10
+
+
+def _real_rail_attempts(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """The approvals this cart had redeemed for a payment on a rail that keeps a payment record."""
+    return [a for a in doc.get("paymentAttempts") or []
+            if isinstance(a, dict) and str(a.get("rail") or "") not in ("", "simulated") and a.get("ledger")]
+
+
+async def _note_payment_attempt(doc: dict[str, Any], token: str, business_ref: str, rail: str) -> dict[str, Any]:
+    """Record on the cart, before the approval is redeemed, that it is redeemed for a real payment.
+
+    The payment's own record is written only once the payment starts, after the redeem. If
+    that record later cannot be read, this is what still shows that the spent approval may
+    have paid for something, so a retry is told the outcome is unresolved rather than invited
+    to approve again (:func:`_refuse_if_payment_outstanding`). Written conditionally on the
+    basket's version and re-decided if it moved. If it cannot be written, nothing is
+    redeemed and nothing is sent: the approval stays usable.
+    """
+    cart_id = str(doc.get("id") or "")
+    for _ in range(_RECONCILE_ATTEMPTS):
+        try:
+            fresh = await store.read("carts", cart_id)
+            if fresh is None:
+                break
+            noted = {"holdId": token, "ledger": business_ref, "rail": rail, "at": _now()}
+            fresh["paymentAttempts"] = [*_real_rail_attempts(fresh), noted][-_ATTEMPTS_KEPT:]
+            return await _save(fresh, if_match=str(fresh.get("_etag") or ""))
+        except store.PreconditionFailed:
+            continue
+        except Exception:  # noqa: BLE001 - not recorded, so the approval is not spent
+            logger.warning("checkout: could not record a payment attempt on cart %s", cart_id, exc_info=True)
+            break
+    raise ToolError(
+        "payment_not_started",
+        "The payment could not be started because its record could not be saved. Your approval "
+        "was not used and nothing was sent.",
+        "Tell the shopper nothing was charged and their approval still stands; they can confirm "
+        "again in a moment.",
+    )
 
 
 async def recover_order(cart_id: str | None = None) -> dict[str, Any]:
@@ -819,8 +934,15 @@ async def recover_order(cart_id: str | None = None) -> dict[str, Any]:
         business_ref = order_document_id(str(doc["id"]))
         existing = await store.read("orders", business_ref)
         if existing:
-            # Already written — by the original call, or an earlier recovery. Repaired, not rewritten.
+            # Already written — by the original call, or an earlier recovery. Repaired, not
+            # rewritten. Its payment is described as the payment's own record says it stands
+            # now: an order on file whose authorization was reversed, or whose payment is
+            # unresolved, is not reported as a committed, paid order.
             resumed = await _resume_committed_order(doc, str(existing.get("confirmationId") or ""))
+            payment = (resumed or {}).get("payment") or {}
+            if payment.get("simulated") is False and payment.get("status") != "authorized":
+                return {"recovered": False, "state": _RECEIPT_STATES.get(str(payment.get("status")), "payment_not_held"),
+                        "order": resumed, "payment": payment}
             return {"recovered": False, "state": "committed", "order": resumed}
         found = await payments.committed_purchase(business_ref)
         if found.get("state") != "authorized":
@@ -1258,6 +1380,12 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
             cart_id=doc.get("id"), provider=rail.name,
         )
         raise ToolError(refusal.code, refusal.message, refusal.remedy, **refusal.extra) from None
+
+    # On a rail that keeps a payment record, the cart records, before the redeem, that this
+    # approval is about to pay. The payment's own record exists only once the payment starts;
+    # if it later cannot be read, this is what still says the spent approval may have paid.
+    if payments.keeps_records(str(getattr(rail, "name", ""))):
+        doc = await _note_payment_attempt(doc, token, purchase.business_ref, rail.name)
 
     # The atomic step. See the module docstring: delete first, write second. A crash
     # between the two loses an order, which is loud and recoverable; the other ordering

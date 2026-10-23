@@ -13,6 +13,7 @@ import { browser } from './dom.check'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { InstructionCancel } from './components/PaymentFollowUp'
 import { RECOVERY_KEY } from './recovery'
 import { CONFIRM_ORDER, PREPARE_CHECKOUT } from './intents'
 import type { SessionState } from './api'
@@ -54,11 +55,16 @@ const AUTH = {
   signed_in: false, user_id: '', display_name: '', method: '',
 }
 
-interface Call { method: string; path: string; body: string }
+interface Call { method: string; path: string; body: string; user: string }
 const calls: Call[] = []
 let onSession: (id: string) => Response | Promise<Response> = () => json(404, { error: 'not found' })
 let onTurn: (body: { message: string; session_id: string }, signal?: AbortSignal | null) => Response =
   () => json(500, { error: 'unexpected turn' })
+/** The three manual payment routes, by name: `recover`, `report` or `assurance`. */
+let onPayment: (route: string, body: Record<string, unknown>) => Response | Promise<Response> =
+  () => json(500, { error: 'no payment request should have been sent' })
+/** What `/api/config` answers. The simulated rail unless a scenario says otherwise. */
+let config: Config = CONFIG
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -86,14 +92,17 @@ function openStream(frames: Array<[string, unknown]>, signal?: AbortSignal | nul
 globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
   const path = String(input)
   const method = (init.method ?? 'GET').toUpperCase()
-  calls.push({ method, path, body: typeof init.body === 'string' ? init.body : '' })
+  const user = String((init.headers as Record<string, string> | undefined)?.['x-client-user-id'] ?? '')
+  calls.push({ method, path, body: typeof init.body === 'string' ? init.body : '', user })
   if (path === '/api/auth') return json(200, AUTH)
-  if (path === '/api/config') return json(200, CONFIG)
+  if (path === '/api/config') return json(200, config)
   if (path.startsWith('/api/feedback')) return json(200, { rated_turns: [] })
   const m = /^\/api\/session\/([^/?]+)$/.exec(path)
   if (m && method === 'GET') return onSession(decodeURIComponent(m[1]))
   if (m && method === 'DELETE') return new Response(null, { status: 204 })
   if (path === '/api/chat/stream' && method === 'POST') return onTurn(JSON.parse(String(init.body)), init.signal)
+  const pay = /^\/api\/payments\/(recover|report|assurance)$/.exec(path)
+  if (pay && method === 'POST') return onPayment(pay[1], JSON.parse(String(init.body)) as Record<string, unknown>)
   return json(404, { error: 'not found' })
 }) as typeof fetch
 
@@ -199,6 +208,17 @@ const resetButton = (p: Page) => button(p, 'New conversation')
 
 async function click(b: HTMLElement | null): Promise<void> {
   await act(async () => { b?.click() })
+  await settle()
+}
+
+/** Type into the composer the way a keyboard does: through the value setter React watches. */
+async function type(p: Page, text: string): Promise<void> {
+  const box = p.el.querySelector('textarea') as HTMLTextAreaElement | null
+  const setter = box ? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value')?.set : undefined
+  await act(async () => {
+    setter?.call(box, text)
+    box?.dispatchEvent(new Event('input', { bubbles: true }))
+  })
   await settle()
 }
 
@@ -541,6 +561,215 @@ const UNRESOLVED = 'Your last approval is unresolved. Check what happened first:
   expect('identities: an ordered cart with no receipt leaves it undetermined',
     shows(page, 'Still not settled') && record() !== null && !!resetButton(page)?.disabled)
   await page.close()
+}
+
+// ---- manual payment follow-up ---------------------------------------------------------
+
+const VISA_CONFIG: Config = {
+  ...CONFIG,
+  payments: {
+    provider: 'visa_sandbox', simulated: false,
+    visa_sandbox: { implemented: true, selected: true, ready: false, prerequisites: [], blocked_by: [] },
+  },
+}
+const RECORD = 'Record the order from the payment record'
+const REPORT = 'Send the owed outcome report to Visa'
+const paymentCalls = (route: string) => sent('POST', `/api/payments/${route}`)
+const noApproval = (p: Page) => !buttons(p).some((b) => /^(Approve|Approve purchase|Place order|Prepare again|Check out)$/.test((b.textContent ?? '').trim()))
+
+{
+  // A held payment whose order was not recorded: one click, one request, about this
+  // conversation's own cart and nothing else; an action whose answer settles it is gone.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-held000001'
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({ cart: cart(CART, 'draft'), payment: { state: 'authorized', exposure: 'HELD' } }, S))
+  let answerRecover: (r: Response) => void = () => {}
+  onPayment = (route) => route === 'recover'
+    ? new Promise<Response>((resolve) => { answerRecover = resolve })
+    : json(409, { delivered: false, reason: 'report_may_have_been_sent', report: 'report_unknown', attempt: 1 })
+  const page = await open()
+  expect('follow-up: a held payment with no order is shown as held, with no approval control',
+    shows(page, 'Payment held — order not recorded yet') && shows(page, "Don't confirm or approve again") && noApproval(page))
+  expect('follow-up: it offers recording the order and the owed report, and nothing else',
+    !!button(page, RECORD) && !!button(page, REPORT))
+
+  await click(button(page, RECORD))
+  await click(button(page, 'Asking…'))
+  const asked = paymentCalls('recover')
+  expect('follow-up: a second click while the first is out sends nothing more', asked.length === 1, String(asked.length))
+  const body = asked.length ? JSON.parse(asked[0].body) as Record<string, unknown> : {}
+  expect('follow-up: the request names only this conversation and its own cart; the caller is the browser identity',
+    Object.keys(body).sort().join() === 'reference,session_id' && body.session_id === S && body.reference === CART
+    && asked[0].user === USER, JSON.stringify(body))
+  await act(async () => { answerRecover(json(200, { recovered: true, state: 'committed', order: { order_reference: 'ORD-REC001' } })) })
+  await settle()
+  expect('follow-up: the recorded order is named, and recording is no longer offered',
+    shows(page, 'Recorded from the payment\'s own record: order ORD-REC001') && !button(page, RECORD))
+
+  await click(button(page, REPORT))
+  expect('follow-up: a report that may already have left is never offered again',
+    paymentCalls('report').length === 1 && shows(page, 'never sent again') && !button(page, REPORT))
+  expect('follow-up: nothing was sent to the concierge, and nothing confirmed or approved',
+    turnsSent().length === 0 && noApproval(page))
+  await page.close()
+}
+
+{
+  // An unresolved approval stays unresolved: the follow-up sits beside the lock, and its
+  // answer — the payment still not settled — lifts nothing.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-unres00001'
+  sessionStorage.setItem(SESSION_KEY, S)
+  realSetItem(RECOVERY_KEY, JSON.stringify({
+    session: S, user: USER, state: 'unknown', detail: '', cartId: CART, turnId: 'turn-unres1', totalUsd: 428.52, sentAt: 1,
+  }))
+  onSession = () => json(200, state({ cart: cart(CART, 'draft'), payment: { state: 'unknown', exposure: 'POSSIBLE' } }, S))
+  onPayment = (route) => route === 'recover'
+    ? json(409, { recovered: false, state: 'unknown', exposure: 'POSSIBLE', recoverable: false })
+    : json(500, { error: 'no report should be offered for an unresolved payment' })
+  const page = await open()
+  expect('unresolved: the lost reply and the unresolved payment are both shown',
+    shows(page, 'The reply to your confirmation was lost') && shows(page, 'Payment outcome unresolved')
+    && shows(page, 'funds may be held'))
+  expect('unresolved: the owed report is not offered for a payment with no settled outcome', !button(page, REPORT))
+  await click(button(page, RECORD))
+  expect('unresolved: the answer writes nothing and keeps funds-may-be-held, and recording stays available',
+    shows(page, 'Funds may be held') && !!button(page, RECORD) && paymentCalls('recover').length === 1)
+  expect('unresolved: the conversation stays paused and nothing was sent to the concierge',
+    !!resetButton(page)?.disabled && !!page.el.querySelector('textarea')?.disabled && turnsSent().length === 0)
+  await page.close()
+}
+
+{
+  // The code review's sequence: the approval turn is refused with the payment held and its
+  // order unrecorded; the next turn is an ordinary question, with no refusal of its own. The
+  // follow-up outlives it, and Check out stays withheld, because nothing has settled the
+  // payment — the server's record of it reads back as absent, and absence settles nothing.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-sticky0001'
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({ cart: cart(CART, 'draft'), pending_confirmation: hold(false) }, S))
+  let turn = 0
+  onTurn = (body) => {
+    turn += 1
+    const id = `turn-sticky${turn}`
+    return sse([
+      ['accepted', { session_id: body.session_id, turn_id: id }],
+      ['done', result({
+        reply: turn === 1
+          ? 'The payment was authorized and is held, but the order could not be recorded yet.'
+          : 'Your earlier payment is still being followed up.',
+        session_id: body.session_id, turn_id: id, cart: cart(CART, 'draft'),
+        tool_calls: turn === 1 ? [{
+          name: 'confirm_checkout', capability: 'orders', status: 'error', duration_ms: 5, arguments: {}, summary: '',
+          error_code: 'order_record_unknown',
+        }] : [],
+      })],
+    ])
+  }
+  const page = await open()
+  await click(button(page, 'Approve purchase'))
+  onSession = () => json(200, state({ cart: cart(CART, 'draft') }, S))
+  await settle()
+  expect('sticky: the refused approval shows the held payment and withholds Check out',
+    shows(page, 'Payment held — order not recorded yet') && !button(page, 'Check out') && turnsSent().length === 1)
+  await type(page, 'what happened to my order?')
+  await click(button(page, 'Send'))
+  expect('sticky: after an ordinary turn the follow-up is still shown, with its recording control',
+    turnsSent().length === 2 && shows(page, 'Payment held — order not recorded yet') && !!button(page, RECORD))
+  expect('sticky: and Check out is still withheld over the held payment', !button(page, 'Check out'))
+  await page.close()
+  onTurn = () => json(500, { error: 'unexpected turn' })
+}
+
+{
+  // Someone else's purchase: the server refuses by name, and nothing is written or sent.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-other00001'
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({ cart: cart(CART, 'draft'), payment: { state: 'authorized' } }, S))
+  onPayment = () => json(409, { recovered: false, state: 'refused', code: 'cart_not_found', message: 'No cart for this shopper.' })
+  const page = await open()
+  await click(button(page, RECORD))
+  expect("owner: a purchase that is not the caller's is refused by name, writing nothing, and not offered again",
+    shows(page, 'Refused (cart not found). Nothing was written or sent.') && !button(page, RECORD)
+    && paymentCalls('recover').length === 1)
+  await page.close()
+}
+
+{
+  // A receipt whose payment's own record says it was reversed, and the simulated rail.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-revd000001'
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({
+    cart: cart(CART, 'ordered'),
+    order: { ...order('ORD-REV001', 'turn-rev1'), payment: { provider: 'visa_sandbox', simulated: false, status: 'reversed', recorded_status: 'authorized' } },
+  }, S))
+  const page = await open()
+  expect('receipt: an order whose authorization was reversed is not shown as paid, and offers no action',
+    shows(page, 'Order on file — payment not held') && !button(page, RECORD) && !button(page, REPORT))
+  await page.close()
+
+  newTab()
+  config = CONFIG
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({ cart: cart(CART, 'draft'), payment: { state: 'declined' } }, S))
+  const simulated = await open()
+  expect('simulated: nothing to follow up, and no payment request is possible',
+    !shows(simulated, 'Payment held') && !shows(simulated, 'Payment outcome unresolved') && !button(simulated, RECORD))
+  await simulated.close()
+}
+
+{
+  // Cancelling a Visa purchase instruction needs Visa's own authentication first. This build
+  // has none, so nothing is sent — whether or not the page knows the hold.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-cncl000001'
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({ cart: cart(CART, 'draft'), pending_confirmation: { ...hold(false), confirmation_id: 'cnf-check0001' } }, S))
+  const page = await open()
+  await click(button(page, 'Cancel the Visa purchase instruction'))
+  expect('cancel: with no ceremony available nothing is sent, and the page says why',
+    paymentCalls('assurance').length === 0 && shows(page, 'not available in this deployment, so nothing was sent'))
+  await page.close()
+
+  // With a ceremony that produced a result — the test's own stand-in, never the app's — the
+  // intake is asked once, with exactly that result, and its refusal is shown by name.
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  const sentCancels: Array<[string, string, Record<string, unknown>]> = []
+  const routes = {
+    maintenance: async () => ({ status: 500, body: {} }),
+    cancel: async (session: string, holdId: string, result: Record<string, unknown>) => {
+      sentCancels.push([session, holdId, result])
+      return { status: 409, body: { accepted: false, code: 'assurance_ceremony_not_configured' } }
+    },
+  }
+  const standIn = async () => ({ result: { standIn: true } })
+  await act(async () => {
+    root.render(createElement(InstructionCancel, { sessionId: S, holdId: 'cnf-check0001', ceremony: standIn, routes }))
+  })
+  await settle()
+  const cancelButton = [...el.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('Cancel the Visa'))
+  await act(async () => { cancelButton?.click(); cancelButton?.click() })
+  await settle()
+  expect('cancel: the intake is asked once, about this hold, with the ceremony\'s own result',
+    sentCancels.length === 1 && sentCancels[0][0] === S && sentCancels[0][1] === 'cnf-check0001'
+    && JSON.stringify(sentCancels[0][2]) === '{"standIn":true}', JSON.stringify(sentCancels))
+  expect('cancel: the refusal is shown by name, and the control is gone',
+    (el.textContent ?? '').includes('cannot be verified in this deployment yet') && !el.querySelector('button'))
+  await act(async () => root.unmount())
+  el.remove()
+  config = CONFIG
 }
 
 await browser.happyDOM.abort()

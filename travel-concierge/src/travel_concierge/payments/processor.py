@@ -459,6 +459,37 @@ def _says_failure(status: str) -> bool:
     return any(word in lowered for word in _FAILED_WORDS)
 
 
+def _says_undone(status: str) -> bool:
+    lowered = status.lower()
+    return any(word in lowered for word in _UNDOING_WORDS)
+
+
+def _applications(record: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    app_info = record.get("applicationInformation") if isinstance(record.get("applicationInformation"), dict) else {}
+    return app_info, [a for a in app_info.get("applications") or [] if isinstance(a, dict)]
+
+
+def _status_contradiction(record: dict[str, Any]) -> str:
+    """What the record's stated statuses contradict in an open, successful authorization, or ``""``.
+
+    A status is stated in three places — the record's own ``status``, its
+    ``applicationInformation.status``, and each application's ``status`` — and each is a
+    description, so it can only contradict, never establish. Any of them reporting a
+    reversal, void, refund, credit, capture or settlement is a lifecycle contradiction; any
+    reporting a failure, decline, review or cancellation is an unsuccessful status. An
+    authorization application's failure words are its result, judged with its codes by
+    :func:`_result_of`, so they are not counted twice here."""
+    app_info, applications = _applications(record)
+    statuses = [_text(record.get("status")), _text(app_info.get("status"))]
+    auth_statuses = [_text(a.get("status")) for a in applications if _text(a.get("name")).lower() == AUTH_APPLICATION]
+    statuses += [_text(a.get("status")) for a in applications if _text(a.get("name")).lower() != AUTH_APPLICATION]
+    if any(_says_undone(s) for s in statuses + auth_statuses):
+        return "reversed_voided_refunded_or_captured"
+    if any(_says_failure(s) for s in statuses):
+        return "status_not_successful"
+    return ""
+
+
 def _result_of(fields: dict[str, Any]) -> str:
     """Whether one application's result fields agree on success: ``""`` when every field present
     says success and at least one code does; otherwise why not. One positive field never
@@ -495,11 +526,12 @@ def authorization_mismatches(
     our merchant; it is an authorization (``ics_auth``) whose result fields all agree it
     succeeded — ``rCode`` 1, reason ``100``, reply flag ``SOK``, no failure in its status,
     each where present, and at least one code present — with any record-level result fields
-    agreeing too; nothing about the record reports a failure, a reversal, a void, a refund
-    or a capture; its total and currency equal the purchase's; and, where the processor
-    reports the authorized amount, it is the whole amount. A field the record does not carry
-    fails its criterion: absence is never agreement. Field names follow Cybersource's
-    Transaction Search and Details API.
+    agreeing too; no status the record states — its own, its application information's or
+    any application's — reports a failure, a reversal, a void, a refund or a capture, and no
+    application undoes it; its total and currency equal the purchase's; and, where the
+    processor reports the authorized amount, it is the whole amount. A field the record does
+    not carry fails its criterion: absence is never agreement. Field names follow
+    Cybersource's Transaction Search and Details API.
     """
     if not isinstance(record, dict):
         return ["not_a_record"]
@@ -509,8 +541,7 @@ def authorization_mismatches(
         out.append("reference")
     if not merchant_id or _text(record.get("merchantId")) != merchant_id:
         out.append("merchant")
-    app_info = record.get("applicationInformation") if isinstance(record.get("applicationInformation"), dict) else {}
-    applications = [a for a in app_info.get("applications") or [] if isinstance(a, dict)]
+    app_info, applications = _applications(record)
     names = {_text(a.get("name")).lower() for a in applications}
     auths = [a for a in applications if _text(a.get("name")).lower() == AUTH_APPLICATION]
     if not auths:
@@ -526,11 +557,11 @@ def authorization_mismatches(
             out.append("authorization_result_inconsistent"
                        if len(failed) < len(results) or "authorization_result_inconsistent" in failed
                        else failed[0])
-    status = _text(record.get("status")).lower()
-    if names & _UNDOING_APPLICATIONS or any(word in status for word in _UNDOING_WORDS):
+    contradiction = _status_contradiction(record)
+    if names & _UNDOING_APPLICATIONS or contradiction == "reversed_voided_refunded_or_captured":
         out.append("reversed_voided_refunded_or_captured")
-    elif _says_failure(status):
-        out.append("status_not_successful")
+    elif contradiction:
+        out.append(contradiction)
     order = record.get("orderInformation") if isinstance(record.get("orderInformation"), dict) else {}
     details = order.get("amountDetails") if isinstance(order.get("amountDetails"), dict) else {}
     expected = _amount(amount)
@@ -546,13 +577,13 @@ def authorization_mismatches(
 
 
 def undoes_authorization(record: Any) -> bool:
-    """Whether a Transaction Search or Details record reverses, voids, refunds or captures."""
+    """Whether a Transaction Search or Details record reverses, voids, refunds or captures: by an
+    application that does, or by any status it states saying so."""
     if not isinstance(record, dict):
         return False
-    app_info = record.get("applicationInformation") if isinstance(record.get("applicationInformation"), dict) else {}
-    names = {_text(a.get("name")).lower() for a in app_info.get("applications") or [] if isinstance(a, dict)}
-    status = _text(record.get("status")).lower()
-    return bool(names & _UNDOING_APPLICATIONS) or any(word in status for word in _UNDOING_WORDS)
+    _, applications = _applications(record)
+    names = {_text(a.get("name")).lower() for a in applications}
+    return bool(names & _UNDOING_APPLICATIONS) or _status_contradiction(record) == "reversed_voided_refunded_or_captured"
 
 
 def _names(value: Any, transaction_id: str, *, top: bool = True) -> bool:
