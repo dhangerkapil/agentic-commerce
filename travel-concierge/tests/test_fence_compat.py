@@ -2,8 +2,9 @@
 
 docs/13, "Releasing an authorization after an ambiguous write". Nothing in the application creates
 a fence: only the offline producer does, when a test calls it, and ``provider.RELEASE_PROOFS`` is
-empty. So most fences here are planted by the test, the way the producer creates them, and one is
-made by the producer itself. What is under test is everything else meeting one: each projection that
+empty. So most fences here are planted by the test, the way the producer creates them; the rest are
+made by the producer itself, and one test opens the release gate, for that test only, to give the
+producer's claim back on its proof. What is under test is everything else meeting one: each projection that
 reads bookings leaves it out; a writer that meets one, late or for a later attempt, reports that
 nothing was written and never a receipt or a sale; a payment on the Visa rail proceeds only on a
 booking key the store answers is empty, and is refused before anything is spent, read or sent
@@ -673,6 +674,49 @@ def test_a_fence_the_producer_made_stops_the_real_writer_the_recovery_and_the_vo
     assert asyncio.run(booking.get_booking())["count"] == 0
     assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "order_being_recorded"}
     assert rail.sent() == sent and _sales() == []
+
+
+def test_a_claim_the_producer_took_from_the_real_booking_is_given_back_on_its_proof_and_the_money_stays_held(
+    client, rail, monkeypatch,
+):
+    """docs/13 step 4 on the Travel's own path, with the gate opened for this test only. The real booking's
+    insert failed and left its claim uncertain, the money held; the offline producer takes over exactly that
+    claim, fences the key and proves it; and the claim is given back on that proof through the payments
+    module. That is a local record, not money: the payment record still says authorized and held, and keeps
+    the release on the claim with the takeover's record and the proof. The booking's late insert reports
+    "fenced", the recovery refuses before claiming and leaves the release as it was, no booking is shown, and
+    nothing is reversed, read from the vault or sent."""
+    itinerary_id, hold_id, result = _unrecorded(client, rail, monkeypatch)
+    _refused(result, "booking_record_unknown")
+    business_ref = _key(itinerary_id)
+    rail.bind(user=USER, session=SESSION)
+    writer = asyncio.run(ledger.read(business_ref, USER))["finalization"]
+    assert writer["state"] == "uncertain"
+    made = asyncio.run(fence_producer.start(rail.provider, business_ref, attempt=1, take_over=writer["token"]))
+    assert made["stage"] == "proven"
+    fenced = _row(itinerary_id)
+    monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({fence.PROOF_KIND}))
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    telemetry._recent.clear()
+    claim = {"state": "claimed", "token": made["token"], "attempt": 1}
+    assert asyncio.run(provider.finish_finalization(business_ref, claim, outcome="absent", proof=made["proof"])) == {
+        "state": "released"}
+    record = asyncio.run(ledger.read(business_ref, USER))
+    held = record["finalization"]
+    assert (held["state"], held["releaseProof"], held["tookOver"]["token"]) == (
+        "released", made["proof"], writer["token"])
+    assert (record["state"], record["exposure"]) == ("authorized", "HELD")
+    found = asyncio.run(rail.provider.committed_purchase(business_ref))
+    assert (found["state"], found["exposure"], found["finalization"]) == ("authorized", "HELD", "released")
+    late = {**record["recovery"], "payment": {"provider": "visa_sandbox", "simulated": False, "status": "authorized"}}
+    assert asyncio.run(booking._insert_booking(late)) == ("fenced", None)
+    assert asyncio.run(booking.recover_booking(itinerary_id)) == {"recovered": False, "state": "refused", "reason": "booking_fenced"}
+    assert asyncio.run(ledger.read(business_ref, USER))["finalization"] == held
+    assert _row(itinerary_id) == fenced
+    _look()
+    assert asyncio.run(booking.get_booking())["count"] == 0
+    assert reads == [] and rail.sent() == sent and _sales() == []
 
 
 def _lost_inserts(monkeypatch, container: str) -> dict:

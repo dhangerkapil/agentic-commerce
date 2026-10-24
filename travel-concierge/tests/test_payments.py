@@ -3473,7 +3473,9 @@ async def test_a_release_proof_whose_fence_is_not_there_as_it_says_gives_nothing
     """The 06:08Z review: a proof accepted by its kind alone is an assertion, not a proof. With the
     gate opened for this test only, a claim is given back only on the very fence its proof names —
     this container, key and owner, this attempt and this claim's token, at that version, never
-    expiring, and readable now. Each case here falls short, and nothing is given back."""
+    expiring, and readable now. Each case here falls short, and nothing is given back. A fence that
+    cannot be read decides nothing either way: the claim is left as it was, still its holder's, for a
+    later call to read the fence again (round 13; it was ended uncertain before)."""
     await _authorized(rail)
     monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({fence.PROOF_KIND, "stand-in"}))
     claim = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
@@ -3518,9 +3520,14 @@ async def test_a_release_proof_whose_fence_is_not_there_as_it_says_gives_nothing
     credentials = _count_credentials(rail, monkeypatch)
     sent = rail.sent()
     ended = await rail.provider.finish_finalization(BUSINESS_REF, token, outcome="absent", proof=proof)
-    assert ended == {"state": "uncertain", "reason": "release_unproven"}
     held = (await ledger.read(BUSINESS_REF, USER))["finalization"]
-    assert (held["state"], held["absentKept"], "releaseProof" in held) == ("uncertain", "release_unproven", False)
+    if case == "a fence that cannot be read":
+        assert ended == {"state": "unchanged", "reason": "fence_unreadable"}
+        assert (held["state"], held["token"], "absentKept" in held, "releaseProof" in held) == (
+            "inserting", token, False, False)
+    else:
+        assert ended == {"state": "uncertain", "reason": "release_unproven"}
+        assert (held["state"], held["absentKept"], "releaseProof" in held) == ("uncertain", "release_unproven", False)
     assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "order_being_recorded"}
     assert rail.sent() == sent and credentials == []
     assert (await ledger.read(BUSINESS_REF, USER))["state"] == "authorized"
@@ -3706,17 +3713,22 @@ async def test_a_claim_is_bound_to_the_attempt_that_paid(rail):
     assert (refused["state"], refused["reason"]) == ("refused", "attempt_changed")
 
 
-async def test_a_writer_that_took_a_claim_over_never_gives_it_back(rail):
+@pytest.mark.parametrize("gate", ["closed", "opened"])
+async def test_a_writer_that_took_a_claim_over_never_gives_it_back_on_what_it_found(rail, monkeypatch, gate):
     """The code review's interleaving: a recovery took over the claim of a writer that was
     still inserting, found no order and gave the claim back; the reversal then went ahead,
     and the first writer's insert landed after it — an order, and its authorization
     released. The writer taken over may still be inserting, so a claim taken over is never
-    given back: its ``absent`` is recorded as ``uncertain`` and the reversal stays refused."""
+    given back on what its new holder found: only on a proof whose fence stops the writer it
+    took over as well (test_fence_producer.py). Gate closed, as in production, or opened for
+    this test: its bare ``absent`` is recorded as ``uncertain`` and the reversal stays refused."""
+    if gate == "opened":
+        monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({fence.PROOF_KIND}))
     await _authorized(rail)
     first = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="checkout")
     second = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
     absent = await rail.provider.finish_finalization(BUSINESS_REF, second["token"], outcome="absent", attempt=1)
-    assert absent["state"] == "uncertain"
+    assert absent == {"state": "uncertain", "reason": "release_unproven"}
     before = len(rail.processor.requests)
     assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "order_being_recorded"}
     landed = await rail.provider.finish_finalization(BUSINESS_REF, first["token"], outcome="recorded", attempt=1)
