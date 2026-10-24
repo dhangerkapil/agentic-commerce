@@ -18,11 +18,12 @@ It replaces only when all of these hold, each read from the store, never assumed
 - **Authority.** The payment record is the caller's; its current attempt — read exactly
   (``fence.attempt_number``) — is ``attempt``, authorized, with no reversal under way; and its finalization
   claim is held — inserting or uncertain — for that attempt under ``token``.
-- **The purchase.** ``purchase`` is the order or booking that attempt's writer would insert: plain JSON; a
-  genuine, confirmed one at exactly this key and owner, bound to this payment record and attempt by every
-  binding the producer requires (``fence_producer._binding``); carrying every field the record kept for it
-  (``recovery``) as the same JSON value — 1, 1.0 and true are three values — and nothing of a fence's or
-  of the store's.
+- **The purchase.** ``purchase`` is the order or booking that attempt's writer would insert: plain JSON, copied
+  before anything is awaited — only the copy is checked, written and compared, so a caller changing its own
+  object meanwhile changes nothing here; a genuine, confirmed one at exactly this key and owner, bound to this
+  payment record and attempt by every binding the producer requires (``fence_producer._binding``); carrying
+  every field the record kept for it (``recovery``) as the same JSON value — 1, 1.0 and true are three values
+  — and nothing of a fence's or of the store's.
 - **The fence.** The row at the key is a complete fence for this container, key and owner, never expiring
   (``ttl`` exactly -1), for an earlier attempt: the one whose claim the record's history shows given back
   on exactly this fence, at this version. No attempt in the history holds money, or may, by the rule that
@@ -45,7 +46,9 @@ replacement again. An empty key (``fence_vanished``) or anything else (``key_cha
 more written to the key and the money held. A call that does not know how a write ended answers
 ``uncertain``, never ``replaced``; the same call again — the same attempt, token and purchase — continues
 from the stage recorded. After every await the payment record is read again, and nothing is recorded on
-authority the call no longer holds: each stage is written conditional on the version read.
+authority the call no longer holds: each stage is written conditional on the version read, and only while the
+record still names the same key, with the purchase still bound to it exactly as it was checked before the
+write — the same checks, against the record as it is now. A record that changed answers ``unrecorded``.
 
 The order or booking and the payment record are separate documents, and no write covers both. The claim may
 be taken over between the intent's write and the replacement's, and the replacement can then land while the
@@ -126,6 +129,20 @@ def _word(record: dict[str, Any], name: str) -> str:
     return value if isinstance(value, str) else ""
 
 
+#: What :func:`_detached` gives for a value that is not plain JSON.
+_UNPLAIN = object()
+
+
+def _detached(value: Any) -> Any:
+    """A copy of ``value`` that nothing outside this call holds, when ``value`` is plain JSON read back as itself;
+    otherwise :data:`_UNPLAIN`."""
+    try:
+        copied = json.loads(json.dumps(value, allow_nan=False))
+    except (TypeError, ValueError, RecursionError):
+        return _UNPLAIN
+    return copied if copied == value else _UNPLAIN
+
+
 def _plain(value: Any) -> bool:
     """Whether ``value`` is plain JSON, read back as itself: keys all text, no NaN or infinity, no tuple."""
     try:
@@ -179,11 +196,13 @@ def _authority_refusal(
 
 
 def _purchase_refusal(doc: dict[str, Any], purchase: Any, where: Where, attempt: int) -> dict[str, Any] | None:
-    """Why ``purchase`` is not exactly the order or booking this attempt paid for, or ``None``."""
+    """Why ``purchase`` — the call's own copy (:func:`_detached`) — is not exactly the order or booking this
+    attempt paid for, by the record ``doc`` as read, or ``None``."""
+    if purchase is _UNPLAIN:
+        return _refused("purchase_malformed")
     if not isinstance(purchase, dict) or not purchase:
         return _refused("purchase_unrecognized")
-    if (not _plain(purchase) or fence.is_fence(purchase) or fence.LINEAGE in purchase
-            or any(key.startswith("_") for key in purchase)):
+    if fence.is_fence(purchase) or fence.LINEAGE in purchase or any(key.startswith("_") for key in purchase):
         return _refused("purchase_malformed")
     identity = _purchase_identity(purchase, where)
     if identity is None:
@@ -353,8 +372,8 @@ async def replace(rail: Any, business_ref: str, *, attempt: Any, token: Any, pur
 
     The first call records the intent on the claim and sends the conditional replacement; a call that finds
     it recorded continues: it reads the key back and records what is there, checking the fence again and
-    sending the same replacement again only while the fence is still there at the version recorded. Returns
-    the stage reached:
+    sending the same replacement again only while the fence is still there at the version recorded. The
+    purchase is copied before anything is awaited, and only that copy is used. Returns the stage reached:
 
     - ``replaced``: the key holds the purchase exactly as planned, and the claim is recorded by it — with the
       purchase's approval and reference, the lineage, and the row's version;
@@ -366,6 +385,8 @@ async def replace(rail: Any, business_ref: str, *, attempt: Any, token: Any, pur
     - ``unrecorded``, with the reason and what was ``found``: the claim, or its stage, is no longer this
       call's, so it records nothing and writes nothing more — the claim's holder decides.
     """
+    # Copied before anything is awaited: only this copy is checked, written and compared from here on.
+    purchase = _detached(purchase)
     refused = _offline_refusal()
     if refused:
         return refused
@@ -400,8 +421,7 @@ async def replace(rail: Any, business_ref: str, *, attempt: Any, token: Any, pur
             if staged.get("stage") != REPLACED or staged.get("token") != token:
                 return _refused("order_recorded")
             lineage = staged.get("lineage")
-            planned = (_planned(purchase, lineage) if isinstance(lineage, list) and isinstance(purchase, dict)
-                       and _plain(purchase) else None)
+            planned = _planned(purchase, lineage) if isinstance(lineage, list) and isinstance(purchase, dict) else None
             if _recorded_by_this(rail, doc, principal, where, attempt=named, token=token, planned=planned):
                 return _replaced(staged)
             return _refused("purchase_changed")
@@ -454,8 +474,8 @@ async def _begin(
     except Exception:  # noqa: BLE001 - the intent may or may not be recorded, and nothing was sent
         logger.warning("fence replacement: the intent's write did not answer", exc_info=True)
         return _uncertain("stage_unrecorded")
-    return await _send(rail, business_ref, principal, where, attempt=attempt, token=token, planned=planned,
-                       etag=row["_etag"])
+    return await _send(rail, business_ref, principal, where, attempt=attempt, token=token, purchase=purchase,
+                       planned=planned, etag=row["_etag"])
 
 
 async def _continue(
@@ -482,11 +502,11 @@ async def _continue(
         row = await store.read(container, record_id, owner)
     except Exception:  # noqa: BLE001 - not read, so nothing is decided
         logger.warning("fence replacement: the key could not be read", exc_info=True)
-        return await _unknown(rail, business_ref, principal, where, attempt=attempt, token=token, planned=planned,
-                              reason="key_unreadable")
+        return await _unknown(rail, business_ref, principal, where, attempt=attempt, token=token, purchase=purchase,
+                              planned=planned, reason="key_unreadable")
     if not (fence.is_fence(row) and row.get("_etag") == etag):
-        return await _decide(rail, business_ref, principal, where, attempt=attempt, token=token, planned=planned,
-                             etag=etag, row=row, sent="before")
+        return await _decide(rail, business_ref, principal, where, attempt=attempt, token=token, purchase=purchase,
+                             planned=planned, etag=etag, row=row, sent="before")
     # The fence is still there, at the version recorded: the replacement has not landed. It is checked again,
     # as the first call checked it, against the record as it is now; and sent again only on the authority
     # still held now, by a write conditional on the version read before the key was read.
@@ -502,12 +522,13 @@ async def _continue(
     except Exception:  # noqa: BLE001 - nothing was sent
         logger.warning("fence replacement: the continuation's write did not answer", exc_info=True)
         return _uncertain("stage_unrecorded")
-    return await _send(rail, business_ref, principal, where, attempt=attempt, token=token, planned=planned, etag=etag)
+    return await _send(rail, business_ref, principal, where, attempt=attempt, token=token, purchase=purchase,
+                       planned=planned, etag=etag)
 
 
 async def _send(
     rail: VisaSandboxProvider, business_ref: str, principal: PaymentPrincipal, where: Where, *, attempt: int,
-    token: str, planned: dict[str, Any], etag: str,
+    token: str, purchase: dict[str, Any], planned: dict[str, Any], etag: str,
 ) -> dict[str, Any]:
     """Send the replacement once, conditional on the fence's version, and decide from the key read back."""
     container, record_id, owner = where
@@ -523,42 +544,48 @@ async def _send(
         row = await store.read(container, record_id, owner)
     except Exception:  # noqa: BLE001 - not read, so nothing is decided
         logger.warning("fence replacement: the key could not be read back", exc_info=True)
-        return await _unknown(rail, business_ref, principal, where, attempt=attempt, token=token, planned=planned,
-                              reason="key_unreadable", sent=sent)
-    return await _decide(rail, business_ref, principal, where, attempt=attempt, token=token, planned=planned,
-                         etag=etag, row=row, sent=sent)
+        return await _unknown(rail, business_ref, principal, where, attempt=attempt, token=token, purchase=purchase,
+                              planned=planned, reason="key_unreadable", sent=sent)
+    return await _decide(rail, business_ref, principal, where, attempt=attempt, token=token, purchase=purchase,
+                         planned=planned, etag=etag, row=row, sent=sent)
 
 
 async def _decide(
     rail: VisaSandboxProvider, business_ref: str, principal: PaymentPrincipal, where: Where, *, attempt: int,
-    token: str, planned: dict[str, Any], etag: str, row: Any, sent: str,
+    token: str, purchase: dict[str, Any], planned: dict[str, Any], etag: str, row: Any, sent: str,
 ) -> dict[str, Any]:
     """Decide from the row read at the key what the replacement did."""
+    known = {"rail": rail, "business_ref": business_ref, "principal": principal, "where": where, "attempt": attempt,
+             "token": token, "purchase": purchase, "planned": planned}
     if _is_planned(row, planned):
-        return await _record(rail, business_ref, principal, where, attempt=attempt, token=token, planned=planned,
-                             stage=REPLACED, rowEtag=str(row.get("_etag") or ""), sent=sent)
+        return await _record(**known, stage=REPLACED, rowEtag=str(row.get("_etag") or ""), sent=sent)
     if row is None:
-        return await _record(rail, business_ref, principal, where, attempt=attempt, token=token, planned=planned,
-                             stage=FENCE_VANISHED, sent=sent)
+        return await _record(**known, stage=FENCE_VANISHED, sent=sent)
     if fence.is_fence(row) and row.get("_etag") == etag:
         # Still the fence, at the version the replacement is conditional on: it has not landed, whatever the
         # reply said. The stage stays for a later call to send it again.
-        return await _unknown(rail, business_ref, principal, where, attempt=attempt, token=token, planned=planned,
-                              reason="replace_unconfirmed", sent=sent)
-    return await _record(rail, business_ref, principal, where, attempt=attempt, token=token, planned=planned,
-                         stage=KEY_CHANGED, holds=_described(row), sent=sent)
+        return await _unknown(**known, reason="replace_unconfirmed", sent=sent)
+    return await _record(**known, stage=KEY_CHANGED, holds=_described(row), sent=sent)
 
 
 def _stage_refusal(
     rail: VisaSandboxProvider, doc: dict[str, Any] | None, principal: PaymentPrincipal, where: Where, *,
-    attempt: int, token: str, planned: dict[str, Any],
+    attempt: int, token: str, purchase: dict[str, Any], planned: dict[str, Any],
 ) -> dict[str, Any] | None:
     """Why this call may no longer record anything for its replacement, or ``None``: the record must still be
-    one it may act under, the claim still held under ``token``, and its stage the one this call recorded."""
+    one it may act under, naming the same key, with the purchase still bound to it exactly — the checks made
+    before the write, made again on the record as it is now — the claim still held under ``token``, and its
+    stage the one this call recorded."""
     refused = _authority_refusal(rail, doc, principal, attempt=attempt, token=token)
     if refused:
         return refused
-    state = _word(_held(doc), "state")
+    record = doc or {}  # never empty here: an absent record is refused above
+    if rail._business_key(record) != where:
+        return _refused("business_key_changed")
+    refused = _purchase_refusal(record, purchase, where, attempt)
+    if refused:
+        return refused
+    state = _word(_held(record), "state")
     if state not in HELD:
         return _refused({"recorded": "claim_recorded", "released": "claim_released"}.get(state, "claim_state_unknown"))
     staged = _staged(doc)
@@ -571,7 +598,7 @@ def _stage_refusal(
 
 async def _unknown(
     rail: VisaSandboxProvider, business_ref: str, principal: PaymentPrincipal, where: Where, *, attempt: int,
-    token: str, planned: dict[str, Any], reason: str, **context: Any,
+    token: str, purchase: dict[str, Any], planned: dict[str, Any], reason: str, **context: Any,
 ) -> dict[str, Any]:
     """An outcome not known, reported as such while the claim and its stage are still this call's."""
     try:
@@ -581,7 +608,8 @@ async def _unknown(
         return _uncertain(reason, **context)
     if _recorded_by_this(rail, doc, principal, where, attempt=attempt, token=token, planned=planned):
         return _replaced(_staged(doc))  # another call under this claim read it back as planned, and recorded it
-    refused = _stage_refusal(rail, doc, principal, where, attempt=attempt, token=token, planned=planned)
+    refused = _stage_refusal(rail, doc, principal, where, attempt=attempt, token=token, purchase=purchase,
+                             planned=planned)
     if refused:
         return _unrecorded(refused, found=reason, **context)
     return _uncertain(reason, **context)
@@ -589,7 +617,7 @@ async def _unknown(
 
 async def _record(
     rail: VisaSandboxProvider, business_ref: str, principal: PaymentPrincipal, where: Where, *, attempt: int,
-    token: str, planned: dict[str, Any], stage: str, **context: Any,
+    token: str, purchase: dict[str, Any], planned: dict[str, Any], stage: str, **context: Any,
 ) -> dict[str, Any]:
     """Record ``stage`` on the claim, conditional on the version read, and report it. ``replaced`` records the
     claim as recorded too: the order or booking is on file. Nothing is recorded unless the claim and its
@@ -603,7 +631,8 @@ async def _record(
         if stage == REPLACED and _recorded_by_this(rail, doc, principal, where, attempt=attempt, token=token,
                                                    planned=planned):
             return _replaced(_staged(doc))  # another call under this claim recorded this very replacement first
-        refused = _stage_refusal(rail, doc, principal, where, attempt=attempt, token=token, planned=planned)
+        refused = _stage_refusal(rail, doc, principal, where, attempt=attempt, token=token, purchase=purchase,
+                                 planned=planned)
         if refused:
             return _unrecorded(refused, found=stage, **context)
         held, staged = _held(doc), _staged(doc)

@@ -1019,3 +1019,102 @@ async def test_two_calls_under_the_same_claim_replace_and_record_once(rail, monk
     assert done == second == _replaced(row, [_entry(fenced, token)])
     assert _bare(row) == _as_planned([_entry(fenced, token)])
     assert (await _record())["finalization"]["state"] == "recorded"
+
+
+# --------------------------------------------------------------------------------
+# The purchase and its binding, held fixed (the 14:02Z review)
+# --------------------------------------------------------------------------------
+
+_REBOUND = {
+    "the key it names": (lambda d: d["recovery"].update(id="ord-another"), "business_key_changed",
+                         "purchase_unrecognized"),
+    "the reference it kept": (lambda d: d["recovery"].update({REFERENCE: "REF-OTHER"}), "purchase_unbound",
+                              "purchase_unbound"),
+    "its rail": (lambda d: d.update(provider="another-rail"), "purchase_unbound", "purchase_unbound"),
+    "a value it kept": (lambda d: d["recovery"].update(quantity=100), "purchase_mismatch", "purchase_mismatch"),
+}
+
+
+@pytest.mark.parametrize("change", list(_REBOUND))
+async def test_a_record_rebound_while_the_replacement_lands_is_not_recorded_on(rail, monkeypatch, change):
+    """Before recording what the key holds, the call reads the record again and checks it as it did before the
+    write: the same key, and the purchase bound to it exactly. A record that names another key, another
+    reference or rail, or keeps another value, by the time the replacement is read back is not recorded on:
+    the call answers ``unrecorded`` with what it found, the row it wrote stays, the record stays exactly as the
+    change left it, and calling again is refused on the record as it now is. Nothing makes the two documents
+    one write; what is refused is turning a record known to have changed into a recorded result. The money
+    stays held, and nothing is read from the vault or sent."""
+    token, fenced = await _fenced_then_paid_again(rail, monkeypatch)
+    reads, sent = _credential_reads(rail, monkeypatch), rail.sent()
+    change_record, reason, again_reason = _REBOUND[change]
+    moved: dict = {}
+
+    async def act():
+        moved["record"] = await _tamper(change_record)
+
+    _before(monkeypatch, "read", CONTAINER, act, nth=2)
+    done = await _replace(rail, token)
+    row = await _key()
+    assert (done["stage"], done["reason"], done["found"], done["rowEtag"], done["sent"]) == (
+        "unrecorded", reason, "replaced", row["_etag"], "answered")
+    assert _bare(row) == _as_planned([_entry(fenced, token)])
+    assert await _record() == moved["record"]
+    again = await _replace(rail, token)
+    assert (again["stage"], again["reason"]) == ("refused", again_reason)
+    assert await _record() == moved["record"] and await _key() == row
+    _held_money(moved["record"])
+    await _late_inserts_refused()
+    assert reads == [] and rail.sent() == sent
+
+
+async def test_a_record_rebound_while_the_replies_outcome_is_unknown_is_reported_unrecorded(rail, monkeypatch):
+    """The replacement's reply lost and the fence still there, then the record changed before it is read again:
+    the call does not ask to be called again on a record that no longer binds its purchase. It answers
+    ``unrecorded``, and writes nothing over the change."""
+    token, fenced = await _fenced_then_paid_again(rail, monkeypatch)
+    _lost(monkeypatch, CONTAINER, lands=False)
+    moved: dict = {}
+
+    async def act():
+        moved["record"] = await _tamper(lambda d: d["recovery"].update(quantity=100))
+
+    _before(monkeypatch, "read", ledger.CONTAINER, act, nth=2)
+    done = await _replace(rail, token)
+    assert (done["stage"], done["reason"], done["found"], done["sent"]) == (
+        "unrecorded", "purchase_mismatch", "replace_unconfirmed", "unknown")
+    assert await _record() == moved["record"] and await _key() == fenced
+
+
+_MUTATIONS = {
+    "a kept quantity": lambda p: p.update(quantity=100),
+    "the attempt that paid": lambda p: p["payment"]["references"].update(attempt="1"),
+}
+_AWAITS = {
+    "the key's read": (CONTAINER, 1),
+    "the readback": (CONTAINER, 2),
+    "the record's read before recording": (ledger.CONTAINER, 2),
+}
+
+
+@pytest.mark.parametrize("during", list(_AWAITS))
+@pytest.mark.parametrize("mutation", list(_MUTATIONS))
+async def test_the_purchase_checked_is_the_purchase_written_whatever_the_caller_does_to_its_own_object(
+    rail, monkeypatch, mutation, during,
+):
+    """The purchase is copied, as plain JSON, before anything is awaited, and only that copy is checked, written
+    and compared. A caller changing its own object during any await — a quantity the record kept, or the attempt
+    its payment names — changes nothing: the row written, and recorded, is the purchase as it was checked."""
+    token, fenced = await _fenced_then_paid_again(rail, monkeypatch)
+    purchase = _paid()
+    container, nth = _AWAITS[during]
+
+    async def act():
+        _MUTATIONS[mutation](purchase)
+
+    _before(monkeypatch, "read", container, act, nth=nth)
+    done = await _replace(rail, token, purchase=purchase)
+    row = await _key()
+    assert done == _replaced(row, [_entry(fenced, token)])
+    assert _bare(row) == _as_planned([_entry(fenced, token)])
+    assert purchase != _paid(), "the caller's own object did change"
+    _held_money(await _record())
