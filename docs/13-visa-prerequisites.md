@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-24 00:18 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-24 02:14 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -16,10 +16,11 @@ both applications):
   acquisition shared by every path; read-only reconciliation that settles only on consistent evidence; one
   owned reversal, which reads the order or booking first and is refused while one may be, or is, on file; an
   owned, manual recovery that writes the order or booking an authorized payment paid for; manual delivery of
-  an owed outcome report that provably never left, with a read-only, owner-scoped report status for every
-  attempt; and, in the web UI, a pause over any payment the server reports held or unresolved with nothing
-  written for it, manual controls for recovery, owed reports and a status re-read, and a fail-closed
-  instruction-cancellation control. The UI is checked by Node + happy-dom DOM integration tests against a
+  an owed outcome report that provably never left, with a read-only, owner-scoped report status — a bounded
+  list of attempts, and counts over every attempt; and, in the web UI, a pause over any payment the server
+  reports held or unresolved with nothing written for it, manual controls for recovery, owed reports and a
+  status re-read, and a fail-closed instruction-cancellation control that names its approval by a one-way
+  reference, never by the hold's id. The UI is checked by Node + happy-dom DOM integration tests against a
   scripted server, not in a browser. The guarantees in [What we built](#what-we-built) are what those tests
   check, including the reviewer's own reproductions. None is observed live, and the
   [limits](#limits-of-what-the-tests-show) are part of the statement.
@@ -30,13 +31,14 @@ both applications):
   |---|---|---|---|
   | Reading an issued credential | An observed `get-transaction-credentials` answer: its credential fields and their encryption | The request, its ledger step, the instruction's exclusive use, a fail-closed parse (`CREDENTIAL_FORMAT_PINNED` is off, so preflight refuses) and the processor leg that uses the credential | — |
   | Verifying the passkey ceremony's result | An observed ceremony result, and the ICC/VPP settings it is checked against | The authenticated intake, binding evidence to its intent, hold and owner, and spending it once; the intake refuses every result | — |
-  | Running Visa's ceremony in the browser | Visa's browser integration for the ceremony (the ICC/VPP experience) | The fail-closed cancellation control, which sends nothing without a ceremony result | Giving the page the hold id of its own pending approval (owner-scoped), which the control would name |
+  | Running Visa's ceremony in the browser | Visa's browser integration for the ceremony (the ICC/VPP experience) | The fail-closed cancellation control, which sends nothing without a ceremony result, and names its approval by `hold_reference` — a one-way reference to the caller's own pending hold, given only to its owner in its conversation | — |
   | Reporting a reversal to Visa | What `confirmations` expects for a reversal (unobserved) | The reversal itself; the debt is recorded (`reversalReport`) and shown apart from outcome reports | — |
   | Pinning the tool schemas | Discovery, which needs the assigned MLE Key-ID (provider-controlled) | The contract registry and pin check; owed reports are refused until `confirmations` is pinned | — |
-  | Changing an instruction | The update tool's schema and its assurance semantics | Nothing | Owner-scoped plumbing, as for cancellation |
+  | Changing an instruction | The update tool's schema and its assurance semantics | Nothing | Its own owner-scoped route; the page can already name its hold (`hold_reference`) |
 
   Independent of anything Visa supplies, and also open: deploying this build (a genuine decision is needed;
-  see the runbook), observing the new controls in a real browser, a durable-store restart test against
+  see the runbook), observing the new controls — and the restore, *New conversation* and trust-test guard,
+  which applies on the simulated rail too — in a real browser, a durable-store restart test against
   Cosmos DB, a fence for orders written before finalization claims existed, and a proof-producing way to
   release an authorization after an ambiguous order write (see [Limits](#limits-of-what-the-tests-show)).
 - **Provider-controlled:** the assigned VIC project and its MLE Key-ID, signer registration, ICC/VPP settings
@@ -316,10 +318,17 @@ these paths has run against Visa.
   codes, never received, are left out rather than invented. Whether Visa accepts such a report is unverified.
 - **Report status, for the purchase's owner.** Every payment record a page reads — a restored payment with no
   order or booking, and every receipt on a rail that keeps payment records — now carries, besides its
-  money, the purchase's `reference` and one status per attempt that has a report: `pending` (owed, provably
+  money, the purchase's `reference` and the status of each attempt's report: `pending` (owed, provably
   never sent, deliverable by hand now), `in_progress` (taken by a delivery that has not recorded its answer,
   for up to two minutes), `uncertain` (may have reached Visa: never sent again), `blocked` (owed, but not
   deliverable by hand now, with the reason), `reported` or `none`, current and earlier attempts named apart.
+  The list of attempts is bounded at ten: the current attempt always, then attempts not yet settled (oldest
+  first), then settled ones (newest first). The counts are not bounded — `reports_owed`,
+  `reports_in_progress`, `reports_uncertain`, `reports_blocked`, `reports_total`, and `reports_omitted` for
+  the attempts the list leaves out — so an attempt that is not listed is counted, never shown as settled,
+  and a report that may have reached Visa stays visible beside a different one that can be sent. The summary
+  word `report` is the most actionable status of all of them, so `pending` leads it whenever any report can
+  be sent; the counts say what else stands.
   It is the decision `deliver_owed_report` makes (`undeliverable`), read earlier, and the delivery makes it
   again on the exact version it writes, so the status only invites. It never carries a report's inputs, an
   authorization code, a step, an acquisition or the record. A reversal Visa is owed a report of is named
@@ -333,18 +342,31 @@ these paths has run against Visa.
   should be is never paused. What the page knows is ordered by when it learned it: a later read with no
   payment record settles nothing; a record of the same purchase read after a turn supersedes that turn's
   refusal — a decline lifts the pause — while a record about another cart or itinerary, or a read answering
-  after a newer one, settles nothing and replaces nothing on screen. Until the conversation's saved state has
+  after a newer one, settles nothing and replaces nothing on screen. That order spans every kind of
+  evidence about the purchase's payment: a read asked for before the newest one that carried a payment record
+  or a receipt for the same purchase is not taken at all — its receipt included, even when the newer read
+  carried the payment record and no receipt — and a receipt learned before a newer record of the same purchase
+  no longer decides the pause or the report, and shows its money as that record says. A newer receipt or a
+  decline is still taken. Until the conversation's saved state has
   actually been read back — including after the page stops waiting for it — *New conversation* and the trust
-  test wait, so a slow read cannot be outrun by starting over. The page offers explicit, one-request controls for the existing routes, each naming exactly
+  test wait, so a slow read cannot be outrun by starting over. That wait applies on every rail, the
+  simulated one included. The page offers explicit, one-request controls for the existing routes, each naming exactly
   that purchase: recording the order from the payment record (`POST /api/payments/recover`), sending an owed
   outcome report (`POST /api/payments/report`) — after a held payment, an ordinary paid receipt or a decline,
-  when the record says one is owed — and reading the record again, which sends nothing. A report answer is
+  when the record says one is owed — and reading the record again, which sends nothing. Beside it, the page
+  says what else stands, from the counts: reports that may already have reached Visa, being delivered, or
+  owed but not deliverable now. A report answer is
   read by what it says happened: no reason with `report_unknown` or `report_tool_error`, and a lost or
   unreadable answer, are told as *may have reached Visa*, never as unsent, and the report is offered again
   only if a record read after that answer says it never left. No control confirms, approves or pays. The
   instruction-cancellation control hands Visa's ceremony result to `POST /api/payments/assurance` (intent
   `cancel`) only once a ceremony has produced one: this build has no ceremony, so it sends nothing and says
-  why. These controls are checked by Node + happy-dom DOM integration tests against a scripted server, not in
+  why. It names the approval by `hold_reference`, which the approval card now carries — on the turn that
+  asked and on a reload — for the hold's owner in its own conversation only: a one-way SHA-256 reference to
+  the hold, not its id. The intake looks for a reference only among the caller's own twenty newest holds in
+  that conversation, accepts it only for the newest hold on its cart or itinerary (a replaced hold's
+  reference names nothing, even where the sweep that retires replaced holds failed), and then checks the
+  hold exactly as it checks an id; a reference authorizes nothing alone. These controls are checked by Node + happy-dom DOM integration tests against a scripted server, not in
   a browser and not in a deployment.
 - **Engineering policy, not a Visa requirement:** we may also pin Visa's token-encryption certificate (its
   fingerprint or issuing CA, which the toolkit supports as an option) and alert when it rotates. That is our
@@ -487,6 +509,31 @@ as they ruled it: their earlier recovery fixture, whose server keeps answering "
 recovery says the order was written. The page keeps the held follow-up there, because a read that still
 shows no order is not proof that the uncertainty is settled.
 
+**Correction (2026-10-24, 02:14 UTC).** The version reviewed at 00:29 UTC said a read answering after a newer
+one replaced nothing on screen, promised one report-status entry for every attempt, and said the new guard
+left ordinary simulated behaviour unaffected. The reviewer reproduced, in both applications:
+
+- A newer read of the purchase's payment record — possibly held, its report already delivered, and no
+  receipt, because that read did not see the order — followed by an older read's receipt, authorized with a
+  report owed. The older answer arrived last and won: the page's ordering compared it only with the receipt
+  and turn it was showing, not with the newer payment record, so it lifted the *funds may be held* pause and
+  offered the already-delivered report again (Node + happy-dom DOM tests against a scripted server; a
+  visibility boundary in the fixture, not an observed Cosmos DB event).
+- With twelve attempts, the report status listed the first nine and the current one, and its summary led
+  with the current `pending`, so an earlier attempt's `report_unknown` disappeared beside a report that could
+  be sent.
+
+Both are corrected as described above, and offline checks that fail without each fix cover them. Our own
+code review of the corrections then found two more, both corrected and covered the same way: a status
+check that outran the restore read, with nothing yet on screen, set nothing up, so the older restore read
+then showed its stale cart without the receipt — in one case offering a new checkout over a cart the
+check had found ordered; and the compact receipt banner still showed the older receipt's money beside the
+newer record. The approval card now also names its hold for the cancellation control (`hold_reference`);
+that is new plumbing, not a correction. The reviewer's adoption fixture passes in both applications except one
+assertion they ruled diagnostic: an older read that finds the order on file still releases this tab's
+approval record — the order exists, and the payment's pause stays, decided by the newer record. Their
+ordering fixture passes in full.
+
 ## Limits of what the tests show
 
 The lifecycle guarantees above are checked offline only, against fakes on the wire. These limits are part of
@@ -531,6 +578,15 @@ the statement:
 - **The UI.** The follow-up, pause and cancellation controls are checked by Node + happy-dom DOM integration
   tests (esbuild bundles run in Node) against a scripted server, in both applications: React and the DOM are
   real; a browser engine, layout, sign-in and the network are not. They are not deployed and were not observed
-  in a real browser; on the deployed build the rail is simulated, where they do not appear. A page paused over
+  in a real browser; on the deployed build the rail is simulated, where they do not appear — except the wait
+  on the saved state's read before *New conversation* or the trust test, which applies on every rail and has
+  not been observed in a real browser either. A page paused over
   a payment whose outcome stays unknown stays paused in that tab — starting over there is refused by design,
   and only the payment's own record settles it; a new tab starts a new conversation.
+- **The hold reference.** It keeps the hold's id out of every structured payload the page receives — the turn
+  result, the session read, the activity feed and the trace — as the output-hygiene test pins. The live model
+  is still given the id, because it confirms with it, and its reply text is not redacted: a reply that
+  restates the id would show it, as before this change. The id alone redeems nothing for anyone else: the
+  hold is read in its owner's partition, and redemption checks the owner, the conversation and a later turn
+  in the customer's own words. The reference is searched for among the caller's twenty newest holds, so a
+  caller with more pending holds than that gets `hold_not_found` for an older one.

@@ -33,9 +33,9 @@ detail is in the [appendix](#appendix-engineering-detail).
 > S1–S4 and T1, T3–T4 were observed in a browser with the corrected payment-rail wording on
 > the first corrected build (`018fd8d`). The next build (`e04b251`) was checked only through
 > **Trust controls → Explain**, with no journey. The corrections committed after it
-> (`1a25adc`, `9dfa484`, `ed316ef` and `4f18f13`, which add manual payment follow-up
-> controls, the report status and the payment pause) are tested offline and not deployed;
-> `e04b251` remains the last verified publication.
+> (`1a25adc`, `9dfa484`, `ed316ef`, `4f18f13` and `e289023`, which add manual payment follow-up
+> controls, the report status, the payment pause and the hold reference) are tested offline and not
+> deployed; `e04b251` remains the last verified publication.
 > The trust-test card shows only on an empty conversation (X1 starts with New
 > conversation). The hosted agents were exercised separately, without a UI.
 
@@ -366,31 +366,51 @@ verified.
 
 ### Deployed 2026-10-23 corrected build, current
 
-**Committed, not deployed: `1a25adc`, `9dfa484`, `ed316ef` and `4f18f13`.** The corrections
-for the 19:08Z, 20:56Z and 22:34Z reviews (docs/13) — with the payment pause, the report status
-and manual payment follow-up controls in both web UIs — are committed and tested offline: full
-suites on `4f18f13` Shopping 1,642 passed, 5 failed, 3 skipped; Travel 1,555 passed, 5 failed,
-2 skipped, the five in each being the known baseline below; web checks
-Shopping 163 + 110, Travel 190 + 110, which are Node + happy-dom DOM tests against a scripted
-server, not a browser. Local builds of `4f18f13` produce the bundles `index-Ch97pdTX.js`
-(Shopping) and `index-T606mchZ.js` (Travel). They are not deployed, and deployment is not the
-only work left: docs/13 lists the open engineering item by item, and the new controls have not
-been observed in a real browser. Two existing-target `azd deploy` requests, from `1a25adc`,
-were denied at 20:41:43.763Z and 20:43:12.720Z before anything ran, because the required
-approval could not be requested: not a rejection by anyone, not an Azure error. They were not
-retried, and none was made since. The deployed build is still `e04b251`, described next, and it
-is the last verified publication. The demo click path does not exercise the new code: it
-changes the Visa rail, which is switched off; on the simulated rail the follow-up controls and
-the pause do not appear, receipts read as before, and only what an order or booking insert
-that keeps failing reports has changed (one more read decides whether it was written).
+**Committed, not deployed: `1a25adc`, `9dfa484`, `ed316ef`, `4f18f13` and `e289023`.** The
+corrections for the 19:08Z, 20:56Z, 22:34Z and 00:29Z reviews (docs/13) — with the payment pause,
+the report status and manual payment follow-up controls in both web UIs, evidence ordered across
+receipts and payment records, a bounded report history with counts over every attempt, and the
+approval card's hold reference — are committed and tested offline: full suites on `e289023`
+Shopping 1,650 passed, 5 failed, 3 skipped; Travel 1,563 passed, 5 failed, 2 skipped, the five
+failures in each being the known baseline below, so neither suite is green; web checks Shopping
+167 + 128, Travel 194 + 128, which are Node + happy-dom DOM tests against a scripted server, not a
+browser. Local builds of `e289023` produce the bundles `index-yRwxsLFQ.js` (Shopping, SHA-256
+`7ba1baa7…ce13`) and `index-De6v3dxm.js` (Travel, SHA-256 `153b3662…50c6`). They are not
+deployed, and deployment is not the only work left: docs/13 lists the open engineering item by
+item, and none of the new behaviour has been observed in a real browser. Two existing-target
+`azd deploy` requests, from `1a25adc`, were denied at 20:41:43.763Z and 20:43:12.720Z before
+anything ran, because the required approval could not be requested: not a rejection by anyone,
+not an Azure error. They were not retried, and none was made since. The deployed build is still
+`e04b251`, described next, and it is the last verified publication.
 
-To deploy `4f18f13` on a genuine decision — existing targets only, as the Caldova admin
+What changes on the simulated rail, which the demo uses. Most of the new code is the Visa rail's,
+which is switched off: there, the follow-up controls, the payment pause, the report status and
+the cancellation control do not appear, and receipts read as before. Three things change on every
+rail, the simulated one included:
+
+- **New conversation and the trust test wait for the saved state.** On load, and whenever the
+  conversation changes, both are refused until the conversation's saved state has been read back
+  — with *This conversation's saved state is still being read…* — including after the page stops
+  waiting for that read. On a slow read, X1 cannot start until that read answers or fails.
+- **The approval card carries `hold_reference`.** It is not shown on the simulated rail, where no
+  cancellation control appears.
+- **An order or booking insert that keeps failing** is reported after one more read decides
+  whether it was written.
+
+Before relying on a deployment of this build in a demo, check in a real browser, on each
+application: a reload of a conversation with a cart or trip shows *New conversation* and the
+trust test refused until the saved state is read, then available; X1 then runs from **New
+conversation**; and S1 (or T1) reaches the approval card and places the order (or booking) as
+before.
+
+To deploy `e289023` on a genuine decision — existing targets only, as the Caldova admin
 through the isolated Azure CLI profile, nothing provisioned — run, in `shopping-concierge`,
 `azd deploy ac-shopping-api -e shopping-caldova --no-prompt` and
 `azd deploy shopping-agent -e shopping-caldova --no-prompt`; and, in `travel-concierge`,
 `azd deploy ac-travel-api -e travel-caldova --no-prompt` and
 `azd deploy travel-agent -e travel-caldova --no-prompt`. Then check the bundles against the
-local builds, the Trust row, and one advice-only question to each hosted agent.
+local builds, the Trust row, one advice-only question to each hosted agent, and the
+browser checks above.
 
 - All four components were built from commit `e04b251`, the residual corrections that follow
   the 16:51Z review, and deployed one after the other with `azd deploy` between 18:46 and
