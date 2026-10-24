@@ -1042,18 +1042,220 @@ for (const [newer, older] of [['unknown', 'authorized'], ['authorized', 'unverif
 }
 
 {
+  // The 00:29Z review's stale response. A newer read of this purchase's payment record — possibly
+  // held, its report already delivered, and no receipt, because that read did not see the order —
+  // and then an older read's receipt, authorized with a report owed. The older answer arrives
+  // last and is still older evidence of the same money: it neither lifts the pause nor offers
+  // the delivered report again. A newer receipt for the same purchase is still taken.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-prec000001'
+  sessionStorage.setItem(SESSION_KEY, S)
+  const owed = { report: 'pending', reports_owed: 1, reports: [{ attempt: 1, current: true, status: 'pending' }] }
+  const delivered = { report: 'reported', reports_owed: 0, reports: [{ attempt: 1, current: true, status: 'reported' }] }
+  const receipt = (status: string, exposure: string, report: object): Order => ({
+    ...order('ORD-PREC01', 'turn-prec1'),
+    payment: { provider: 'visa_sandbox', simulated: false, status, reference: CART, exposure, ...report },
+  })
+  let reads = 0
+  let older: (r: Response) => void = () => {}
+  onSession = () => {
+    reads++
+    if (reads === 1) return json(200, state({ cart: cart(CART, 'draft'), payment: { state: 'authorized', reference: CART, exposure: 'HELD', ...owed } }, S))
+    if (reads === 2) return new Promise<Response>((resolve) => { older = resolve })
+    return json(200, state({ cart: cart(CART, 'draft'), payment: { state: 'unknown', reference: CART, exposure: 'POSSIBLE', ...delivered } }, S))
+  }
+  onPayment = () => json(200, { recovered: true, state: 'committed', order: { order_reference: 'ORD-PREC01' } })
+  const page = await open()
+  await click(button(page, RECORD))
+  await click(button(page, CHECK))
+  expect('precedence: the newer payment-only read shows the payment unresolved, and pauses',
+    reads === 3 && shows(page, 'Payment outcome unresolved') && !!page.el.querySelector('textarea')?.disabled)
+  await act(async () => { older(json(200, state({ cart: cart(CART, 'ordered'), order: receipt('authorized', 'HELD', owed) }, S))) })
+  await settle()
+  expect('precedence: the older receipt, arriving last, neither lifts the pause nor offers the delivered report again',
+    shows(page, 'Payment outcome unresolved') && !!page.el.querySelector('textarea')?.disabled
+    && !!resetButton(page)?.disabled && !button(page, REPORT) && noApproval(page))
+  expect('precedence: and is not drawn as this purchase\'s receipt: an older read is never taken over newer evidence',
+    !page.el.querySelector('#receipt-title') && !shows(page, 'authorized at the Cybersource sandbox'))
+  onSession = () => json(200, state({ cart: cart(CART, 'ordered'), order: receipt('authorized', 'HELD', delivered) }, S))
+  await click(button(page, CHECK))
+  expect('precedence: a newer receipt for the same purchase is taken, and settles it',
+    !shows(page, 'Payment outcome unresolved') && !page.el.querySelector('textarea')?.disabled && !button(page, REPORT)
+    && !!page.el.querySelector('#receipt-title'))
+  await page.close()
+
+  // The reverse order: the receipt was learned first, and a later read finds the payment record
+  // possibly held and no order. The newer evidence decides, its report status included; that
+  // read's missing receipt is not a reconciliation.
+  newTab()
+  sessionStorage.setItem(SESSION_KEY, S)
+  reads = 0
+  onSession = () => {
+    reads++
+    if (reads === 1) return json(200, state({ cart: cart(CART, 'ordered'), order: receipt('authorized', 'HELD', owed) }, S))
+    return json(200, state({ cart: cart(CART, 'draft'), payment: { state: 'unknown', reference: CART, exposure: 'POSSIBLE', ...delivered } }, S))
+  }
+  const reverse = await open()
+  expect('precedence: a receipt with a report owed offers it, and nothing is paused',
+    !!button(reverse, REPORT) && !reverse.el.querySelector('textarea')?.disabled
+    && shows(reverse, 'authorized at the Cybersource sandbox, not captured') && shows(reverse, 'Visa sandbox — authorized, not captured'))
+  await click(button(reverse, CHECK))
+  expect('precedence: a newer payment-only read of the same purchase pauses over the older receipt, and its report decides',
+    shows(reverse, 'Payment outcome unresolved') && !!reverse.el.querySelector('textarea')?.disabled && !button(reverse, REPORT))
+  expect('precedence: the receipt stays — that read\'s missing order settles nothing — but shows the money as the newer record says',
+    !!reverse.el.querySelector('#receipt-title') && shows(reverse, 'Visa Intelligent Commerce sandbox — unknown')
+    && !shows(reverse, 'authorized at the Cybersource sandbox, not captured'))
+  expect('precedence: so does the banner above the composer, from the same newer record',
+    shows(reverse, 'payment unknown') && !shows(reverse, 'Visa sandbox — authorized, not captured'))
+  await reverse.close()
+
+  // A newer read that says nothing of the money, or speaks of another cart, makes nothing about
+  // this purchase older: the receipt still arriving for it is taken.
+  for (const between of [
+    { name: 'a read with nothing about the payment', fields: { cart: cart(CART, 'draft') } },
+    { name: "another cart's record", fields: { cart: cart('cart-other', 'draft'), payment: { state: 'declined', reference: 'cart-other', exposure: 'NONE' } } },
+  ]) {
+    newTab()
+    sessionStorage.setItem(SESSION_KEY, S)
+    reads = 0
+    onSession = () => {
+      reads++
+      if (reads === 1) return json(200, state({ cart: cart(CART, 'draft'), payment: { state: 'authorized', reference: CART, exposure: 'HELD' } }, S))
+      if (reads === 2) return new Promise<Response>((resolve) => { older = resolve })
+      return json(200, state(between.fields, S))
+    }
+    const isolated = await open()
+    await click(button(isolated, RECORD))
+    await click(button(isolated, CHECK))
+    await act(async () => { older(json(200, state({ cart: cart(CART, 'ordered'), order: receipt('authorized', 'HELD', delivered) }, S))) })
+    await settle()
+    expect(`precedence: after ${between.name}, the receipt for this purchase is still taken`,
+      reads === 3 && !shows(isolated, 'Payment held — order not recorded yet') && !isolated.el.querySelector('textarea')?.disabled)
+    await isolated.close()
+  }
+  onPayment = () => json(500, { error: 'no payment request should have been sent' })
+  config = CONFIG
+}
+
+{
+  // Our code review's race: a status check outran the restore read. The check's read is the
+  // newest evidence, so it sets the page up with nothing yet on screen; the restore read,
+  // answering after it, sets up nothing — whether it carries the same receipt or the state
+  // from before the order — and no checkout is offered over the ordered cart.
+  for (const variant of ['the same receipt', 'the state before the order'] as const) {
+    newTab()
+    config = VISA_CONFIG
+    const S = 's-race000001'
+    sessionStorage.setItem(SESSION_KEY, S)
+    realSetItem(RECOVERY_KEY, JSON.stringify({
+      session: S, user: USER, state: 'unknown', detail: '', cartId: CART, turnId: APPROVING_TURN, totalUsd: 428.52, sentAt: 1,
+    }))
+    const receipt: Order = {
+      ...order('ORD-RACE01', APPROVING_TURN),
+      payment: { provider: 'visa_sandbox', simulated: false, status: 'authorized', reference: CART, exposure: 'HELD',
+        report: 'pending', reports_owed: 1, reports: [{ attempt: 1, current: true, status: 'pending' }] },
+    }
+    const after = state({ cart: cart(CART, 'ordered'), order: receipt }, S)
+    const before = variant === 'the same receipt' ? after
+      : state({ cart: cart(CART, 'draft'), payment: { state: 'authorized', reference: CART, exposure: 'HELD' } }, S)
+    let reads = 0
+    let restore: (r: Response) => void = () => {}
+    onSession = () => {
+      reads++
+      if (reads === 1) return new Promise<Response>((resolve) => { restore = resolve })
+      return json(200, after)
+    }
+    const page = await open()
+    await click(button(page, 'Check what happened'))
+    await act(async () => { restore(json(200, before)) })
+    await settle()
+    expect(`race (${variant}): the check's receipt is on screen in full, with its owed report`,
+      reads === 2 && !!page.el.querySelector('#receipt-title') && shows(page, 'Recorded by the server with this order')
+      && !shows(page, 'No server consent record') && shows(page, 'Sandbox order · Visa sandbox payment') && !!button(page, REPORT))
+    expect(`race (${variant}): the older restore read sets up nothing — no checkout over the ordered cart, nothing sent`,
+      !button(page, 'Check out') && turnsSent().length === 0 && !shows(page, 'Payment held — order not recorded yet'))
+    await page.close()
+  }
+  config = CONFIG
+}
+
+{
+  // The 00:29Z review's bounded report history, on the page: a report that may already have
+  // reached Visa is shown beside a different one that can be sent — after an ordinary receipt
+  // and after a decline — and sending stays offered for the one owed.
+  const bounded = {
+    report: 'pending', reports_owed: 1, reports_uncertain: 1, reports_in_progress: 0, reports_blocked: 0,
+    reports_total: 12, reports_omitted: 2,
+    reports: [...Array.from({ length: 9 }, (_, i) => ({ attempt: i + 1, current: false, status: 'reported' })),
+      { attempt: 12, current: true, status: 'pending' }],
+  }
+  for (const [name, fields] of [
+    ['a receipt', { cart: cart(CART, 'ordered'), order: { ...order('ORD-BOUND1', 'turn-bound1'),
+      payment: { provider: 'visa_sandbox', simulated: false, status: 'authorized', reference: CART, exposure: 'HELD', ...bounded } } }],
+    ['a decline', { cart: cart(CART, 'draft'), payment: { state: 'declined', reference: CART, exposure: 'NOT_AUTHORIZED', ...bounded } }],
+  ] as const) {
+    newTab()
+    config = VISA_CONFIG
+    const S = 's-bound00001'
+    sessionStorage.setItem(SESSION_KEY, S)
+    onSession = () => json(200, state(fields as Partial<SessionState>, S))
+    const page = await open()
+    expect(`bounded reports: after ${name}, the uncertain report is said beside the one owed, which is still offered`,
+      shows(page, 'Outcome report — delivery uncertain') && shows(page, "Another attempt's report may already have reached Visa")
+      && shows(page, 'does not settle it') && shows(page, 'An outcome report is owed to Visa') && !!button(page, REPORT))
+    await page.close()
+  }
+  config = CONFIG
+}
+
+{
   // Cancelling a Visa purchase instruction needs Visa's own authentication first. This build
-  // has none, so nothing is sent — whether or not the page knows the hold.
+  // has none, so nothing is sent. The 00:29Z review's hold reference: the page names its own
+  // approval by the reference the server gave it — restored, or on the turn that asked — and
+  // never by an id. A page without one says so, and sends nothing either.
   newTab()
   config = VISA_CONFIG
   const S = 's-cncl000001'
+  const REF = `hold-${'0123456789abcdef'.repeat(2)}`
   sessionStorage.setItem(SESSION_KEY, S)
-  onSession = () => json(200, state({ cart: cart(CART, 'draft'), pending_confirmation: { ...hold(false), confirmation_id: 'cnf-check0001' } }, S))
+  onSession = () => json(200, state({ cart: cart(CART, 'draft'),
+    pending_confirmation: { ...hold(false), confirmation_id: 'cnf-check0001' } as PendingConfirmation }, S))
+  const unnamed = await open()
+  await click(button(unnamed, 'Cancel the Visa purchase instruction'))
+  expect('cancel: an id from an older server is not a reference; the page says it cannot name the approval, and sends nothing',
+    paymentCalls('assurance').length === 0 && shows(unnamed, 'does not know which approval'))
+  await unnamed.close()
+
+  newTab()
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({ cart: cart(CART, 'draft'), pending_confirmation: { ...hold(false), hold_reference: REF } }, S))
   const page = await open()
   await click(button(page, 'Cancel the Visa purchase instruction'))
-  expect('cancel: with no ceremony available nothing is sent, and the page says why',
-    paymentCalls('assurance').length === 0 && shows(page, 'not available in this deployment, so nothing was sent'))
+  expect('cancel: the restored reference reaches the control; with no ceremony available nothing is sent, and the page says why',
+    paymentCalls('assurance').length === 0 && shows(page, 'not available in this deployment, so nothing was sent')
+    && !shows(page, 'does not know which approval'))
   await page.close()
+
+  newTab()
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({ cart: cart(CART, 'draft') }, S))
+  onTurn = (body) => sse([
+    ['accepted', { session_id: body.session_id, turn_id: 'turn-cncl1' }],
+    ['done', result({
+      reply: 'Here is the total. Approve it when you are ready.', session_id: body.session_id, turn_id: 'turn-cncl1',
+      cart: cart(CART, 'draft'), pending_confirmation: { ...hold(false), hold_reference: REF },
+    })],
+  ])
+  const asked = await open()
+  await type(asked, 'check out')
+  await click(button(asked, 'Send'))
+  await click(button(asked, 'Cancel the Visa purchase instruction'))
+  expect('cancel: the reference from the turn that asked reaches the control too, and still nothing is sent',
+    turnsSent().length === 1 && paymentCalls('assurance').length === 0
+    && shows(asked, 'not available in this deployment, so nothing was sent') && !shows(asked, 'does not know which approval'))
+  await asked.close()
+  onTurn = () => json(500, { error: 'unexpected turn' })
 
   // With a ceremony that produced a result — the test's own stand-in, never the app's — the
   // intake is asked once, with exactly that result, and its refusal is shown by name.
@@ -1070,14 +1272,14 @@ for (const [newer, older] of [['unknown', 'authorized'], ['authorized', 'unverif
   }
   const standIn = async () => ({ result: { standIn: true } })
   await act(async () => {
-    root.render(createElement(InstructionCancel, { sessionId: S, holdId: 'cnf-check0001', ceremony: standIn, routes }))
+    root.render(createElement(InstructionCancel, { sessionId: S, holdId: REF, ceremony: standIn, routes }))
   })
   await settle()
   const cancelButton = [...el.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('Cancel the Visa'))
   await act(async () => { cancelButton?.click(); cancelButton?.click() })
   await settle()
-  expect('cancel: the intake is asked once, about this hold, with the ceremony\'s own result',
-    sentCancels.length === 1 && sentCancels[0][0] === S && sentCancels[0][1] === 'cnf-check0001'
+  expect('cancel: the intake is asked once, about this hold by its reference, with the ceremony\'s own result',
+    sentCancels.length === 1 && sentCancels[0][0] === S && sentCancels[0][1] === REF
     && JSON.stringify(sentCancels[0][2]) === '{"standIn":true}', JSON.stringify(sentCancels))
   expect('cancel: the refusal is shown by name, and the control is gone',
     (el.textContent ?? '').includes('cannot be verified in this deployment yet') && !el.querySelector('button'))

@@ -102,9 +102,23 @@ export interface ReportEntry {
 export interface ReportStatus {
   /** The most actionable status of any attempt's report (see `ReportEntry.status`). */
   report?: string
+  /**
+   * Bounded: the current attempt, then attempts not yet settled before settled ones. The
+   * counts below cover every attempt, listed or not.
+   */
   reports?: ReportEntry[]
   /** How many are owed, provably never sent, and deliverable by hand now. */
   reports_owed?: number
+  /** How many a delivery has taken and not recorded an answer for yet. */
+  reports_in_progress?: number
+  /** How many may already have reached Visa: never sent again. */
+  reports_uncertain?: number
+  /** How many are owed and never sent, but not deliverable by hand now. */
+  reports_blocked?: number
+  /** Every attempt that has a report. */
+  reports_total?: number
+  /** How many attempts `reports` leaves out: counted above, and never implied settled. */
+  reports_omitted?: number
   report_reason?: string
   /** `not_implemented`: a reversal Visa is owed a report of, which this build cannot make. */
   reversal_report?: string
@@ -346,10 +360,13 @@ export interface PendingConfirmation {
   /** The server's clock when it built this payload, so the countdown never reads this browser's. */
   server_now?: string | null
   /**
-   * The hold's own id. Not sent by this build: it is needed only to cancel a Visa purchase
-   * instruction made for this hold, which needs Visa's own authentication first.
+   * A one-way reference to the server's hold — never its id, which is the bearer token the
+   * approval is redeemed with. Given only to the hold's owner, in its own conversation, and
+   * only for the hold this card describes; it names this approval to the instruction
+   * cancellation control, and the server looks for it among the caller's own holds and
+   * checks it as it checks an id. Absent when the stored hold could not be matched.
    */
-  confirmation_id?: string | null
+  hold_reference?: string | null
 }
 
 /** One check a redemption ran, as the server recorded it on the booking. */

@@ -247,7 +247,15 @@ async def reconcile_within(budget_s: float, **kwargs: Any) -> tuple[dict[str, An
 
 
 async def pending_confirmation(session_id: str, user_id: str, cart_id: str) -> dict[str, Any] | None:
-    """The newest unexpired hold this session prepared on this cart, as the approval card shows it."""
+    """The newest unexpired hold this session prepared on this cart, as the approval card shows it.
+
+    Named for the page by ``hold_reference`` — a one-way digest of the hold's id, which the
+    assurance intake resolves only among this caller's holds in this conversation — never by
+    the id itself, which is the bearer token the approval is redeemed with and stays here.
+    A hold another one replaced, one that expired, and anyone else's are not this hold.
+    """
+    from .payments import hold_reference
+
     now = time.time()
     holds = [
         row for row in await store.query("confirmations", user_id, limit=20)
@@ -267,6 +275,7 @@ async def pending_confirmation(session_id: str, user_id: str, cart_id: str) -> d
         "issued_at": iso(hold.get("createdAt")),
         "expires_at": iso(hold.get("expiresAt")),
         "server_now": now_iso(),
+        "hold_reference": hold_reference(str(hold.get("id") or "")),
     }
 
 

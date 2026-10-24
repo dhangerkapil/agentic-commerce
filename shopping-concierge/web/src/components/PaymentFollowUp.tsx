@@ -38,27 +38,48 @@ const TEXT: Record<FollowUp['kind'], string> = {
 /** The title of a follow-up about an outcome report alone, with no money to follow up. */
 function reportTitle(report: ReportView | null): string {
   if (report?.status === 'uncertain' || (report?.uncertain ?? 0) > 0) return 'Outcome report — delivery uncertain'
-  if (report?.status === 'in_progress') return 'Outcome report being delivered'
+  if (report?.status === 'in_progress' || (report?.inProgress ?? 0) > 0) return 'Outcome report being delivered'
   if (report?.reversal && !['pending', 'blocked'].includes(report.status)) return 'Reversal not reported to Visa'
   return 'Outcome report owed to Visa'
 }
 
-/** What the server's record says of this purchase's outcome reports, in sentences. */
+/**
+ * What the server's record says of this purchase's outcome reports, in sentences: one for
+ * each state any attempt's report is in, counted over every attempt, so a report that may
+ * already have reached Visa is said beside a different one that can be sent.
+ */
 function reportLines(report: ReportView | null): string[] {
   if (!report) return []
   const lines: string[] = []
+  // Another attempt's report is offered beside these; theirs are not the one it sends.
+  const beside = report.status === 'pending'
   if (report.status === 'pending') {
     lines.push(report.owed > 1
       ? `${report.owed} outcome reports are owed to Visa and have provably never been sent; each request sends the oldest.`
       : 'An outcome report is owed to Visa and has provably never been sent.')
   }
-  if (report.status === 'in_progress') {
+  const delivering = Math.max(report.inProgress, report.status === 'in_progress' ? 1 : 0)
+  if (delivering > 1) {
+    lines.push(`${delivering} deliveries of this purchase's outcome reports have not recorded their answers yet. Nothing is sent twice; check again shortly.`)
+  } else if (delivering) {
     lines.push("A delivery of this purchase's outcome report has not recorded its answer yet. Nothing is sent twice; check again shortly.")
   }
-  if (report.status === 'blocked') {
-    lines.push(`An outcome report is owed but cannot be sent from here now (${(report.reason || 'not deliverable').replace(/_/g, ' ')}).`)
+  const stuck = Math.max(report.blocked, report.status === 'blocked' ? 1 : 0)
+  // The server names the reason of the oldest blocked report, and only when that is its summary.
+  const why = report.status === 'blocked' ? (report.reason || 'not deliverable').replace(/_/g, ' ') : ''
+  if (stuck > 1) {
+    lines.push(`${stuck} outcome reports are owed but cannot be sent from here now${why ? ` (the oldest: ${why})` : ''}.`)
+  } else if (stuck) {
+    lines.push(`An outcome report is owed but cannot be sent from here now${why ? ` (${why})` : ''}.`)
   }
-  if (report.status === 'uncertain' || report.uncertain > 0) {
+  const unsure = Math.max(report.uncertain, report.status === 'uncertain' ? 1 : 0)
+  if (unsure && beside) {
+    lines.push(unsure > 1
+      ? `${unsure} other attempts' reports may already have reached Visa. They are never sent again, and sending the owed report does not settle them: whether Visa has them stays unknown.`
+      : "Another attempt's report may already have reached Visa. It is never sent again, and sending the owed report does not settle it: whether Visa has it stays unknown.")
+  } else if (unsure > 1) {
+    lines.push(`${unsure} reports of this payment's outcomes may already have reached Visa. None is sent again, so whether Visa has them stays unknown.`)
+  } else if (unsure) {
     lines.push("A report of this payment's outcome may already have reached Visa. It is never sent again, so whether Visa has it stays unknown.")
   }
   if (report.reversal) {

@@ -19,11 +19,12 @@ The properties asserted here, in the order they matter:
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 from fastapi.testclient import TestClient
 
-from travel_concierge import api, store, telemetry
+from travel_concierge import api, payments, store, telemetry
 from travel_concierge.agent import CLIENT_USER_HEADER
 from travel_concierge.tools import ToolError, booking, budget, itinerary
 
@@ -556,3 +557,72 @@ def test_a_budget_check_does_not_rewrite_the_target_on_a_booked_trip(clean_store
     assert result["status"] == "ok", "the question itself is legitimate"
     assert result["budget_usd"] == 5000.0, "and it is answered against the number asked"
     assert "budget_usd" not in _paid_trip_state()[0], "but the trip was rewritten"
+
+
+# --------------------------------------------------------------------------------
+# The page's name for its approval
+# --------------------------------------------------------------------------------
+
+def _holds(user: str = "gate-user", session: str = "gate") -> list[dict]:
+    rows = asyncio.run(store.query("confirmations", user, limit=20))
+    return [r for r in rows if r.get("sessionId") == session]
+
+
+def test_the_approval_card_names_its_hold_by_a_reference_and_never_by_the_id(client):
+    """The 00:29Z review: a cancellation control must say which approval it is for, and the
+    hold's id is the bearer token consent is redeemed with. The page is given a one-way
+    reference instead — on the turn that asks and on a reload — and only its owner, in its
+    own conversation, is given it. Nothing else carries it: not the reply, telemetry, the
+    trace or the activity feed."""
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _turn(client, PLAN)
+    res = client.post("/api/chat", json={"message": "book it", "session_id": "gate"}, headers=head)
+    body = res.json()
+    [hold] = _holds()
+    reference = body["pending_confirmation"]["hold_reference"]
+    assert reference == payments.hold_reference(hold["id"]) and hold["id"] not in res.text
+
+    reload = client.get("/api/session/gate", headers=head)
+    assert reload.json()["pending_confirmation"]["hold_reference"] == reference
+    assert hold["id"] not in reload.text
+
+    assert reference not in body["reply"]
+    assert reference not in json.dumps(telemetry.turn_events(body["turn_id"]), default=str)
+    trace = client.get(f"/api/turn/{body['turn_id']}/trace", headers=head).text
+    assert reference not in trace and hold["id"] not in trace
+    activity = json.dumps(reload.json()["activity"], default=str)
+    assert reference not in activity and hold["id"] not in activity
+
+    theirs = client.get("/api/session/gate", headers={CLIENT_USER_HEADER: "traveller-b"})
+    elsewhere = client.get("/api/session/elsewhere", headers=head)
+    for other in (theirs, elsewhere):
+        assert other.json()["pending_confirmation"] is None and reference not in other.text
+
+
+def test_a_new_quote_names_only_the_new_hold(client):
+    _turn(client, PLAN)
+    first = _turn(client, "book it")["pending_confirmation"]["hold_reference"]
+    second = _turn(client, "book it")["pending_confirmation"]["hold_reference"]
+    [hold] = _holds()
+    assert second == payments.hold_reference(hold["id"]) != first
+    restored = client.get("/api/session/gate", headers={CLIENT_USER_HEADER: "gate-user"}).json()
+    assert restored["pending_confirmation"]["hold_reference"] == second
+
+
+@pytest.mark.parametrize("read_back", ["unreadable", "a different hold"])
+def test_a_card_whose_hold_cannot_be_matched_is_shown_unnamed(client, monkeypatch, read_back):
+    """The card still asks; it is just not named — never misnamed — when the stored hold cannot
+    be read back, or is not the one this turn's event describes."""
+    from travel_concierge import outcome
+
+    async def unreadable(*args, **kwargs):
+        raise RuntimeError("store unavailable")
+
+    async def different(*args, **kwargs):
+        return {"issued_at": "2001-01-01T00:00:00+00:00", "expires_at": "2001-01-01T00:15:00+00:00",
+                "hold_reference": payments.hold_reference("cnf-somewhere-else")}
+
+    _turn(client, PLAN)
+    monkeypatch.setattr(outcome, "pending_confirmation", unreadable if read_back == "unreadable" else different)
+    pending = _turn(client, "book it")["pending_confirmation"]
+    assert pending["awaiting_user_confirmation"] is True and "hold_reference" not in pending
