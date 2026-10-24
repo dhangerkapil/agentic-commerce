@@ -50,8 +50,8 @@ both applications):
   | Pinning the tool schemas | Discovery, which needs the assigned MLE Key-ID (provider-controlled) | The contract registry and pin check; owed reports are refused until `confirmations` is pinned | — |
   | Changing an instruction | The update tool's schema and its assurance semantics | Nothing | Its own owner-scoped route; the page can already name its hold (`hold_reference`) |
 
-  Independent of anything Visa supplies, and also open: deploying this build (a genuine decision is needed;
-  see the runbook), observing the new controls — and the restore, *New conversation* and trust-test guard,
+  Independent of anything Visa supplies, and also open: the build is deployed (`439de45`, 2026-10-24, simulated rail;
+  see the runbook), but observing the new controls — and the restore, *New conversation* and trust-test guard,
   which applies on the simulated rail too — in a real browser, a durable-store restart test against
   Cosmos DB, and a proof-producing way to release an authorization after an ambiguous order write — the same
   fence would let a purchase from before finalization claims existed be released, which this build refuses.
