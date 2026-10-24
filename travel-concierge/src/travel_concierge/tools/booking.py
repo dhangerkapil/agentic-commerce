@@ -475,13 +475,91 @@ async def _insert_booking(booking: dict[str, Any]) -> tuple[str, dict[str, Any] 
 
 
 async def _booking_key_fenced(business_ref: str) -> bool:
-    """Whether this itinerary's booking key holds a fence (``payments.fence``). Best effort: a key
-    that cannot be read is not called fenced here, and the insert refuses a fence on its own."""
+    """Whether this itinerary's booking key holds a fence (``payments.fence``), to word the refusal
+    for a payment already made (:func:`_refuse_if_payment_outstanding`). Best effort: a key that
+    cannot be read is not called fenced there, and the recovery and the insert refuse a fence on
+    their own. The check before paying is :func:`_booking_key_before_payment`, which fails closed."""
     try:
         return fence.is_fence(await store.read("bookings", business_ref))
     except Exception:  # noqa: BLE001 - see the docstring
         logger.warning("booking: the booking key could not be read for a fence", exc_info=True)
         return False
+
+
+async def _booking_key_before_payment(business_ref: str) -> str:
+    """What this itinerary's booking key holds, read once before a payment on a rail that keeps
+    payment records — before that rail reads any credential, and before anything is redeemed or
+    recorded.
+
+    ``absent`` only when the store answered that nothing is there: the one answer a payment
+    proceeds on. ``fenced``: a fence (``payments.fence``), so no booking can be written there.
+    ``occupied``: any other record — a booking, or a record that is neither — so this approval's
+    booking could not be written there either. ``unverified``: the read failed, or did not return
+    a record. A failed read is reported, never read again here and never taken as empty.
+    """
+    try:
+        row = await store.read("bookings", business_ref)
+    except Exception:  # noqa: BLE001 - not read, so not known to be empty
+        logger.warning("booking: the booking key could not be read before paying", exc_info=True)
+        return "unverified"
+    if row is None:
+        return "absent"
+    if not isinstance(row, dict):
+        return "unverified"
+    return "fenced" if fence.is_fence(row) else "occupied"
+
+
+#: The refusal before paying, by what the booking key holds. The approval is not redeemed and nothing
+#: is recorded, read from the vault or sent; each says only that. None says that nothing is charged
+#: or that no booking exists: an earlier payment for the trip, if there is one, is as its own record
+#: says, and the booking status says whether a booking is on file.
+_KEY_REFUSALS = {
+    "fenced": (
+        "This trip's booking can no longer be written: its booking's place was closed for good. This "
+        "approval was not used and nothing was sent for it.",
+        "Tell the traveller this approval was not used and nothing was sent for it, and that this trip "
+        "cannot be booked; they can plan a new trip with the same choices. Do not say that nothing is "
+        "charged: an earlier payment for this trip, if there is one, is as its own status shows.",
+    ),
+    "occupied": (
+        "This trip's booking place already holds a record, so this approval was not used and nothing "
+        "was sent for it.",
+        "Tell the traveller this approval was not used and nothing was sent for it, and to check the "
+        "booking status before anything else rather than confirm again; do not say whether a booking or "
+        "a payment exists — the status check says.",
+    ),
+    "unverified": (
+        "Whether this trip's booking is already on file could not be checked just now, so this "
+        "approval was not used and nothing was sent for it.",
+        "Tell the traveller this approval was not used and nothing was sent for it, without saying that "
+        "no booking or payment exists — that could not be checked — and to check the booking status "
+        "before confirming again.",
+    ),
+}
+
+
+async def _refuse_unless_booking_key_absent(business_ref: str, itinerary_id: str, rail: str) -> None:
+    """Refuse a payment on a rail that keeps payment records unless the booking key is known to be
+    empty (:func:`_booking_key_before_payment`). Raised while the approval still stands: nothing is
+    redeemed, recorded on the itinerary or the payment record, read from the vault or sent."""
+    held = await _booking_key_before_payment(business_ref)
+    if held == "absent":
+        return
+    # Each named as written, so the traveller-facing description of each is checked to exist.
+    if held == "fenced":
+        code = "booking_place_fenced"
+        telemetry.guardrail_event("booking_place_fenced", action="blocked", detail="before_payment",
+                                  itinerary_id=itinerary_id, provider=rail)
+    elif held == "occupied":
+        code = "booking_place_occupied"
+        telemetry.guardrail_event("booking_place_occupied", action="blocked", detail="before_payment",
+                                  itinerary_id=itinerary_id, provider=rail)
+    else:
+        code = "booking_place_unverified"
+        telemetry.guardrail_event("booking_place_unverified", action="blocked", detail="before_payment",
+                                  itinerary_id=itinerary_id, provider=rail)
+    message, remedy = _KEY_REFUSALS[held]
+    raise ToolError(code, message, remedy)
 
 
 #: How a booking write ended, as the payment's finalization claim records it. Only a booking
@@ -1153,6 +1231,15 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
         recovery=prepared,
     )
     rail = payments.get_provider()
+    keeps_records = payments.keeps_records(str(getattr(rail, "name", "")))
+    if keeps_records:
+        # First, before the rail reads any credential and before anything is spent, recorded or
+        # sent: a payment proceeds only on a booking key known to be empty. One that holds a fence or
+        # any other record could take no booking for this approval, so its payment would only be held
+        # with nothing to show for it; one that cannot be read may hold either. Refused while the
+        # approval still stands. A fence that appears after this check is still met by the insert,
+        # which refuses it after the payment and leaves the money held — the backstop.
+        await _refuse_unless_booking_key_absent(purchase.business_ref, itinerary_id, rail.name)
     try:
         await rail.preflight(purchase)
     except payments.PaymentRefusal as refusal:
@@ -1166,23 +1253,7 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
     # this approval is about to pay. The payment's own record exists only once the payment
     # starts; if it later cannot be read, this is what still says the spent approval may
     # have paid.
-    if payments.keeps_records(str(getattr(rail, "name", ""))):
-        # Before anything is spent or sent: a booking key that holds a fence can take no booking,
-        # so a payment for this trip would only be held with nothing to show for it. Refused while
-        # the approval still stands. A key that cannot be read is left to the insert, which
-        # refuses a fence too.
-        if await _booking_key_fenced(purchase.business_ref):
-            telemetry.guardrail_event(
-                "booking_place_fenced", action="blocked", detail="before_payment",
-                itinerary_id=itinerary_id, provider=rail.name,
-            )
-            raise ToolError(
-                "booking_place_fenced",
-                "This trip's booking can no longer be written: an earlier payment for it was released and "
-                "its booking's place was closed for good. Your approval was not used and nothing was sent.",
-                "Tell the traveller nothing was charged and their approval was not used, and that this trip "
-                "cannot be booked; they can plan a new trip with the same choices.",
-            )
+    if keeps_records:
         doc = await _note_payment_attempt(doc, str(confirmation_id), purchase.business_ref, rail.name)
 
     # Redeem by deleting. The delete is the atomic step: if two requests race, exactly

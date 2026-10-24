@@ -4,15 +4,18 @@ wired to fakes, with every connection off this machine refused.
 docs/13, "Releasing an authorization after an ambiguous write". The producer runs only when a
 test calls it: no application module imports it, and it refuses a durable store. These tests drive
 it through each answer the store can give at the key — its own fence created, or landed after a
-lost reply; nothing there; a real purchase; another fence, or a malformed one; a store that does
-not answer — and through claims that change under it, a restart in between, and late writers
-before and after the fence. Nothing is released here: production's ``RELEASE_PROOFS`` stays empty.
+lost reply; nothing there; this payment's own order or booking, another genuine one, or a row that
+is not a genuine purchase at all; another fence, or a malformed one; a store that does not answer —
+and through claims that change under it, before, during and after every await, a restart in
+between, and late writers before and after the fence. Nothing is released here: production's
+``RELEASE_PROOFS`` stays empty.
 Where a test opens it, that is to show the producer's proof is one the verifier accepts, and that a
 claim the producer took over is still never given back.
 """
 
 from __future__ import annotations
 
+import copy
 import socket
 
 import pytest
@@ -25,6 +28,11 @@ from test_payments import (  # noqa: F401 - the Visa rail, wired to fakes, and i
 
 CONTAINER = provider.BUSINESS_RECORDS[DOMAIN]
 REFERENCE = "orderReference" if DOMAIN == "order" else "bookingReference"
+BOUGHT = "cartId" if DOMAIN == "order" else "itineraryId"
+#: How a writer records the payment on the row it inserts: the rail, and the payment record and
+#: attempt that paid — never a credential.
+PAID = {"provider": provider.VISA_SANDBOX, "simulated": False, "status": "authorized", "exposure": "HELD",
+        "code": "", "references": {"ledger": ledger.purchase_doc_id(BUSINESS_REF), "attempt": "1"}}
 
 
 @pytest.fixture(autouse=True)
@@ -57,9 +65,24 @@ async def _uncertain_writer(rail) -> str:
     return claim["token"]
 
 
-def _order(confirmation: str = "cnf-1", reference: str = "REF-LATE1") -> dict:
-    """The order or booking a writer inserts for the payment, as its row is keyed."""
-    return {"id": BUSINESS_REF, "userId": USER, "confirmationId": confirmation, REFERENCE: reference}
+def _order(confirmation: str = "cnf-1", reference: str = "REF-LATE1", **changes) -> dict:
+    """The order or booking a writer inserts for the payment, in the shape the writers give it:
+    confirmed, naming its reference, the cart or trip it was bought for, the approval that bought
+    it, and the payment record and attempt that paid."""
+    row = {"id": BUSINESS_REF, "userId": USER, "status": "confirmed", "confirmationId": confirmation,
+           REFERENCE: reference, BOUGHT: "bought-for-the-test", "payment": copy.deepcopy(PAID)}
+    row.update(changes)
+    return row
+
+
+async def _authorized_for(rail, recovery: dict) -> None:
+    """Authorized as :func:`_authorized` is, keeping ``recovery`` — what a real checkout or booking
+    keeps with the payment to write its order or booking from."""
+    payer = rail.bind()
+    await rail.instruct(payer)
+    purchase = provider.Purchase(domain=DOMAIN, business_ref=BUSINESS_REF, hold_id="cnf-1", amount="120.00",
+                                 currency="USD", description="1 item(s)", recovery=recovery)
+    assert (await rail.provider.execute(purchase)).status == "authorized"
 
 
 def _fence(*, attempt: int = 1, token: str, owner: str = USER, **provenance) -> dict:
@@ -227,6 +250,117 @@ async def test_another_purchase_at_the_key_is_a_conflict_that_keeps_the_money_he
         "stage": "refused", "reason": "finished", "finished": "purchase_conflict"}
 
 
+#: Rows at the key that are not a genuine order or booking, each naming this payment's approval.
+_NOT_A_PURCHASE = {
+    "the approval alone": lambda: {"id": BUSINESS_REF, "userId": USER, "confirmationId": "cnf-1"},
+    "no reference": lambda: {k: v for k, v in _order().items() if k != REFERENCE},
+    "an empty reference": lambda: _order(reference=""),
+    "a reference that is not text": lambda: {**_order(), REFERENCE: 1234},
+    "nothing bought": lambda: {k: v for k, v in _order().items() if k != BOUGHT},
+    "not confirmed": lambda: _order(status="held"),
+    "no status": lambda: {k: v for k, v in _order().items() if k != "status"},
+}
+
+
+@pytest.mark.parametrize("case", list(_NOT_A_PURCHASE))
+async def test_a_row_that_is_not_a_genuine_purchase_is_never_recorded_as_one(rail, case):
+    """The 08:20Z review: a row naming only this payment's approval was recorded as its order. Only a
+    genuine order or booking is a purchase — confirmed, naming its reference, the cart or trip it was
+    bought for, and the approval. Anything less is an unrecognized occupant: no purchase is named,
+    nothing is recorded as written, the row is left as it was, the money stays held, and nothing is
+    sent."""
+    await _authorized(rail)
+    writer = await _uncertain_writer(rail)
+    assert await store.create(CONTAINER, _NOT_A_PURCHASE[case]())
+    before = await _key()
+    sent = rail.sent()
+    result = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1, take_over=writer)
+    assert result == {"stage": "occupant_unrecognized"}
+    held = await _held()
+    assert (held["state"], held["by"], held["fence"]["stage"]) == ("inserting", "fence", "occupant_unrecognized")
+    assert "purchase" not in held["fence"] and await _key() == before
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "order_being_recorded"}
+    _held_money(await ledger.read(BUSINESS_REF, USER))
+    assert rail.sent() == sent
+    assert await fence_producer.resume(rail.provider, BUSINESS_REF, attempt=1, token=held["token"]) == {
+        "stage": "refused", "reason": "finished", "finished": "occupant_unrecognized"}
+
+
+@pytest.mark.parametrize("field", ["id", "userId"])
+async def test_a_row_naming_another_key_or_owner_is_not_a_purchase_at_this_key(rail, monkeypatch, field):
+    """What the store returns at the key must name exactly that key and owner: a row naming another
+    is not taken for this payment's purchase, and nothing is recorded as written."""
+    await _authorized(rail)
+    assert await store.create(CONTAINER, _order())
+    real_read = store.read
+
+    async def misnamed(container, item_id, user_id=None):
+        row = await real_read(container, item_id, user_id)
+        if container == CONTAINER and isinstance(row, dict) and not fence.is_fence(row):
+            return {**row, field: "someone-else"}
+        return row
+
+    monkeypatch.setattr(store, "read", misnamed)
+    result = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1)
+    monkeypatch.setattr(store, "read", real_read)
+    assert result == {"stage": "occupant_unrecognized"}
+    assert (await _held())["state"] == "inserting"
+    _held_money(await ledger.read(BUSINESS_REF, USER))
+
+
+#: Genuine orders or bookings at the key that are not provably this payment's, each naming its approval.
+_ANOTHER_PURCHASE = {
+    "another approval": lambda: _order(confirmation="cnf-other", reference="REF-OTHER"),
+    "paid on the simulated rail": lambda: _order(payment={**PAID, "provider": "simulated", "simulated": True}),
+    "no payment named": lambda: {k: v for k, v in _order().items() if k != "payment"},
+    "another payment record": lambda: _order(payment={**PAID, "references": {**PAID["references"],
+                                                                              "ledger": "pay-another"}}),
+    "another attempt": lambda: _order(payment={**PAID, "references": {**PAID["references"], "attempt": "2"}}),
+}
+
+
+@pytest.mark.parametrize("case", list(_ANOTHER_PURCHASE))
+async def test_a_genuine_purchase_that_is_not_exactly_this_payments_is_a_conflict(rail, case):
+    """A genuine order or booking at the key that is not provably this payment's — another approval,
+    paid on another rail, naming no payment, or another payment record or attempt — is a conflict:
+    nothing is recorded as written, and the row and the money stay as they were."""
+    await _authorized(rail)
+    writer = await _uncertain_writer(rail)
+    row = _ANOTHER_PURCHASE[case]()
+    assert await store.create(CONTAINER, row)
+    before = await _key()
+    result = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1, take_over=writer)
+    assert result == {"stage": "purchase_conflict",
+                      "purchase": {"confirmationId": row["confirmationId"], "reference": row[REFERENCE]}}
+    held = await _held()
+    assert (held["state"], held["fence"]["stage"]) == ("inserting", "purchase_conflict")
+    assert await _key() == before
+    _held_money(await ledger.read(BUSINESS_REF, USER))
+
+
+@pytest.mark.parametrize("case", ["exactly this purchase", "another reference", "another cart or trip"])
+async def test_this_payments_own_purchase_is_on_file_only_with_the_reference_and_purchase_its_record_kept(
+    rail, case,
+):
+    """A real checkout or booking keeps, with the payment, the record it writes from: the reference and
+    the cart or trip. A row at the key is this payment's only when it names both as kept; otherwise it is
+    another purchase, and nothing is recorded as written. Either way the money stays held."""
+    await _authorized_for(rail, {"id": BUSINESS_REF, "userId": USER, "confirmationId": "cnf-1",
+                                 REFERENCE: "REF-MINE", BOUGHT: "bought-mine"})
+    row = {
+        "exactly this purchase": _order(reference="REF-MINE", **{BOUGHT: "bought-mine"}),
+        "another reference": _order(reference="REF-ELSE", **{BOUGHT: "bought-mine"}),
+        "another cart or trip": _order(reference="REF-MINE", **{BOUGHT: "bought-else"}),
+    }[case]
+    assert await store.create(CONTAINER, row)
+    result = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1)
+    on_file = case == "exactly this purchase"
+    assert result == {"stage": "purchase_on_file" if on_file else "purchase_conflict",
+                      "purchase": {"confirmationId": "cnf-1", "reference": row[REFERENCE]}}
+    assert (await _held())["state"] == ("recorded" if on_file else "inserting")
+    _held_money(await ledger.read(BUSINESS_REF, USER))
+
+
 @pytest.mark.parametrize("case", ["another attempt", "another token", "a malformed fence", "another owner named",
                                   "a fence that may expire"])
 async def test_a_fence_that_is_not_this_producers_own_is_never_its_proof(rail, case):
@@ -368,6 +502,209 @@ async def test_a_claim_taken_from_the_producer_after_its_fence_records_nothing(r
     assert await fence_producer.resume(rail.provider, BUSINESS_REF, attempt=1,
                                        token=held["tookOver"]["token"]) == {"stage": "refused", "reason": "claim_changed"}
     _held_money(await ledger.read(BUSINESS_REF, USER))
+
+
+# --------------------------------------------------------------------------------
+# Authority, read again after every await
+# --------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("when", ["before the key is read", "after the key is read"])
+async def test_a_proven_fence_is_not_vouched_for_once_a_recovery_took_the_claim_during_its_recheck(
+    rail, monkeypatch, when,
+):
+    """The 08:20Z review: while a continuation at ``proven`` reads the key, a recovery legitimately
+    takes the producer's claim over. The fence still stands, but the claim is no longer the producer's:
+    the continuation is refused, never reported proven with its old token. The recovery's claim is left
+    exactly as it took it — nothing is written after it — and nothing is sent or read from the vault."""
+    await _authorized(rail)
+    first = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1)
+    assert first["stage"] == "proven"
+    fenced = await _key()
+    credentials = _count_credentials(rail, monkeypatch)
+    sent = rail.sent()
+    real_read = store.read
+    taken: dict = {}
+
+    async def taken_during_the_read(container, item_id, user_id=None):
+        if container != CONTAINER or item_id != BUSINESS_REF or taken:
+            return await real_read(container, item_id, user_id)
+        if when == "before the key is read":
+            taken["claim"] = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
+        row = await real_read(container, item_id, user_id)
+        if when == "after the key is read":
+            taken["claim"] = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
+        taken["record"] = await ledger.read(BUSINESS_REF, USER)
+        return row
+
+    monkeypatch.setattr(store, "read", taken_during_the_read)
+    result = await fence_producer.resume(rail.provider, BUSINESS_REF, attempt=1, token=first["token"])
+    monkeypatch.setattr(store, "read", real_read)
+    assert taken["claim"]["state"] == "claimed"
+    assert result == {"stage": "refused", "reason": "claim_changed", "found": "proven"}
+    now = await ledger.read(BUSINESS_REF, USER)
+    assert now["_etag"] == taken["record"]["_etag"], "nothing is written after the takeover"
+    held = now["finalization"]
+    assert (held["by"], held["token"], held["state"], held["tookOver"]["token"]) == (
+        "recovery", taken["claim"]["token"], "inserting", first["token"])
+    assert await _key() == fenced
+    assert rail.sent() == sent and credentials == []
+    _held_money(now)
+
+
+async def test_a_stage_write_that_loses_to_a_takeover_is_decided_again_and_records_nothing(rail, monkeypatch):
+    """The producer read its claim and is about to record its proof, conditional on that version; a
+    recovery takes the claim over in between. The conditional write loses, the record is read again,
+    and the claim is no longer the producer's: nothing is recorded, and the fence stays."""
+    await _authorized(rail)
+    real_transition = ledger.transition
+    raced: dict = {}
+
+    async def takeover_first(doc, **changes):
+        staged = (changes.get("finalization") or {}).get("fence") or {}
+        if not raced and staged.get("stage") == "proven":
+            raced["claim"] = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
+        return await real_transition(doc, **changes)
+
+    monkeypatch.setattr(ledger, "transition", takeover_first)
+    sent = rail.sent()
+    result = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1)
+    monkeypatch.setattr(ledger, "transition", real_transition)
+    assert raced["claim"]["state"] == "claimed"
+    assert result == {"stage": "refused", "reason": "claim_changed", "found": "proven"}
+    held = await _held()
+    assert (held["by"], held["token"], "fence" in held) == ("recovery", raced["claim"]["token"], False)
+    assert fence.is_fence(await _key()) and rail.sent() == sent
+
+
+async def test_a_stage_write_that_loses_to_an_unrelated_write_is_recorded_on_the_next_round(rail, monkeypatch):
+    """Another write to the payment record, not to its claim, lands between the producer's read and its
+    conditional write. The write loses, the record is read again, the claim is still the producer's, and
+    the stage is recorded on that version — the other write kept."""
+    await _authorized(rail)
+    real_transition = ledger.transition
+    raced: dict = {}
+
+    async def unrelated_first(doc, **changes):
+        staged = (changes.get("finalization") or {}).get("fence") or {}
+        if not raced and staged.get("stage") == "proven":
+            raced["write"] = await real_transition(await ledger.read(BUSINESS_REF, USER), observedBy="a-reader")
+        return await real_transition(doc, **changes)
+
+    monkeypatch.setattr(ledger, "transition", unrelated_first)
+    result = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1)
+    monkeypatch.setattr(ledger, "transition", real_transition)
+    assert raced and result["stage"] == "proven"
+    record = await ledger.read(BUSINESS_REF, USER)
+    assert (record["observedBy"], record["finalization"]["fence"]["stage"]) == ("a-reader", "proven")
+
+
+async def test_a_proven_stage_another_continuation_already_moved_on_is_never_written_over(rail, monkeypatch):
+    """Two continuations under the same token: while one reads the key, the other finds the fence gone and
+    records it vanished. The first, holding an older read of the fence, neither reports it proven nor writes
+    over the finished stage."""
+    await _authorized(rail)
+    first = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1)
+    real_read = store.read
+    other: dict = {}
+
+    async def the_other_finishes_first(container, item_id, user_id=None):
+        row = await real_read(container, item_id, user_id)
+        if container == CONTAINER and item_id == BUSINESS_REF and not other:
+            other["started"] = True
+            assert await store.delete(CONTAINER, BUSINESS_REF, USER)
+            other["result"] = await fence_producer.resume(rail.provider, BUSINESS_REF, attempt=1,
+                                                          token=first["token"])
+        return row
+
+    monkeypatch.setattr(store, "read", the_other_finishes_first)
+    result = await fence_producer.resume(rail.provider, BUSINESS_REF, attempt=1, token=first["token"])
+    monkeypatch.setattr(store, "read", real_read)
+    assert other["result"] == {"stage": "fence_vanished"}
+    assert result == {"stage": "refused", "reason": "stage_changed", "current": "fence_vanished", "found": "proven"}
+    assert (await _held())["fence"]["stage"] == "fence_vanished"
+
+
+async def test_two_continuations_of_one_creation_record_its_proof_once(rail, monkeypatch):
+    """A create whose reply was lost leaves the stage at ``creating``; two continuations under the
+    same token then run at once. One records the fence proven; the other, finding the stage already
+    moved on, writes nothing over it. A later continuation reports it proven."""
+    await _authorized(rail)
+    real_create = store.create
+    lost = {"n": 0}
+
+    async def lost_once(container, doc):
+        if container == CONTAINER and fence.is_fence(doc) and not lost["n"]:
+            lost["n"] = 1
+            raise TimeoutError("offline: no answer, and nothing was written")
+        return await real_create(container, doc)
+
+    monkeypatch.setattr(store, "create", lost_once)
+    first = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1)
+    assert (first["stage"], first["reason"]) == ("uncertain", "key_absent")
+    real_read = store.read
+    other: dict = {}
+
+    async def the_other_continues_first(container, item_id, user_id=None):
+        row = await real_read(container, item_id, user_id)
+        if container == CONTAINER and item_id == BUSINESS_REF and not other:
+            other["started"] = True
+            other["result"] = await fence_producer.resume(rail.provider, BUSINESS_REF, attempt=1,
+                                                          token=first["token"])
+        return row
+
+    monkeypatch.setattr(store, "read", the_other_continues_first)
+    result = await fence_producer.resume(rail.provider, BUSINESS_REF, attempt=1, token=first["token"])
+    monkeypatch.setattr(store, "read", real_read)
+    assert other["result"]["stage"] == "proven"
+    assert result == {"stage": "refused", "reason": "stage_changed", "current": "proven", "found": "proven"}
+    staged = (await _held())["fence"]
+    assert (staged["stage"], staged["proof"]) == ("proven", other["result"]["proof"])
+    assert await fence_producer.resume(rail.provider, BUSINESS_REF, attempt=1, token=first["token"]) == {
+        "stage": "proven", "token": first["token"], "proof": other["result"]["proof"]}
+
+
+async def test_an_unknown_outcome_hands_back_no_token_for_a_claim_taken_meanwhile(rail, monkeypatch):
+    """The key cannot be read, and while it was being read a recovery took the producer's claim. What is
+    at the key is still unknown, but the token is no longer the producer's to resume under: refused, not
+    uncertain."""
+    await _authorized(rail)
+    real_read = store.read
+    taken: dict = {}
+
+    async def unreadable_while_taken(container, item_id, user_id=None):
+        if container == CONTAINER and item_id == BUSINESS_REF:
+            if not taken:
+                taken["claim"] = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
+            raise TimeoutError("offline: the key could not be read")
+        return await real_read(container, item_id, user_id)
+
+    monkeypatch.setattr(store, "read", unreadable_while_taken)
+    result = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1)
+    monkeypatch.setattr(store, "read", real_read)
+    assert taken["claim"]["state"] == "claimed"
+    assert result == {"stage": "refused", "reason": "claim_changed", "found": "key_unreadable"}
+    assert (await _held())["by"] == "recovery"
+
+
+async def test_a_record_moved_to_another_attempt_while_the_key_was_read_records_nothing(rail, monkeypatch):
+    """Defensive: after the key's read, the payment record is at another attempt — written outside the
+    claim protocol, which a held claim otherwise excludes. The producer records only for the attempt it
+    claimed: nothing is recorded."""
+    await _authorized(rail)
+    real_read = store.read
+    moved: dict = {}
+
+    async def moved_during_the_read(container, item_id, user_id=None):
+        row = await real_read(container, item_id, user_id)
+        if container == CONTAINER and item_id == BUSINESS_REF and not moved:
+            moved["record"] = await ledger.transition(await ledger.read(BUSINESS_REF, USER), attempt=2)
+        return row
+
+    monkeypatch.setattr(store, "read", moved_during_the_read)
+    result = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1)
+    monkeypatch.setattr(store, "read", real_read)
+    assert result == {"stage": "refused", "reason": "attempt_changed", "attempt": 2, "found": "proven"}
+    assert (await _held())["fence"]["stage"] == "creating"
 
 
 # --------------------------------------------------------------------------------
