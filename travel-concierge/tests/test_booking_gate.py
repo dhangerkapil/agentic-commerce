@@ -731,6 +731,40 @@ def test_a_decline_is_said_to_be_honoured_only_once_it_is_recorded(client, monke
     assert not [t for t in after["tool_calls"] if t["name"] == "confirm_booking"]
 
 
+def test_a_decline_whose_holds_cannot_be_read_is_not_said_to_be_honoured(client, monkeypatch):
+    """The 04:36Z hourly review: the decline's own read of the trip's holds turned a store failure
+    into "no holds", so nothing was written and "no" was still reported honoured; a reload then
+    showed the approval and a bare "yes" booked it. A read that fails is now said to be just that:
+    no confirmation_declined, and the reload shows the approval still waiting, as the store does."""
+    from travel_concierge import offline
+
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _turn(client, PLAN)
+    asked = _turn(client, "book it")["pending_confirmation"]
+    real_open, real_query = offline.OfflinePlanner._open_holds, store.query
+    reading = {"decline": False}
+
+    async def tagged(self):
+        reading["decline"] = True
+        try:
+            return await real_open(self)
+        finally:
+            reading["decline"] = False
+
+    async def query(container, *args, **kwargs):
+        if container == "confirmations" and reading["decline"]:
+            raise RuntimeError("store unavailable")
+        return await real_query(container, *args, **kwargs)
+
+    monkeypatch.setattr(offline.OfflinePlanner, "_open_holds", tagged)
+    monkeypatch.setattr(store, "query", query)
+    declined = _turn(client, "no")
+    assert "confirmation_declined" not in _guardrails(declined) and "Nothing booked" not in declined["reply"]
+    assert "couldn't confirm that your *no* was recorded" in declined["reply"]
+    restored = client.get("/api/session/gate", headers=head).json()["pending_confirmation"]
+    assert restored["hold_reference"] == asked["hold_reference"]
+
+
 def test_an_ordinary_decline_is_kept_across_a_reload(client):
     head = {CLIENT_USER_HEADER: "gate-user"}
     _turn(client, PLAN)
