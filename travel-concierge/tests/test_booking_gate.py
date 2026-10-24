@@ -685,6 +685,52 @@ def test_a_decline_that_could_not_mark_the_replaced_quote_still_closes_it(client
     assert not [t for t in after["tool_calls"] if t["name"] == "confirm_booking"]
 
 
+@pytest.mark.parametrize("closing, newest_mark_fails", [
+    ("written", True), ("fails", False), ("fails", True), ("lands_then_fails", True),
+])
+def test_a_decline_is_said_to_be_honoured_only_once_it_is_recorded(client, monkeypatch, closing, newest_mark_fails):
+    """The 03:35Z hourly review: when the mark on the newest hold failed, "no" was still reported
+    honoured, a reload brought the approval back and a bare "yes" booked it. The decline now
+    writes a closing record first; it is said to be honoured once that record, or the newest
+    hold's own mark, is confirmed written — either closes the trip's approval for every reader.
+    If neither is, the answer says it may not have been recorded; and a record that landed
+    though its write reported a failure still closes the approval."""
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _turn(client, PLAN)
+    _turn(client, "book it")
+    monkeypatch.setattr(booking, "_retire_open_holds", _failed_sweep)
+    second = _turn(client, "book it")["pending_confirmation"]
+    [latest] = [h for h in _holds() if payments.hold_reference(h["id"]) == second["hold_reference"]]
+    real_upsert = store.upsert
+
+    async def failing(container: str, doc: dict, **kwargs):
+        if container == "confirmations" and doc.get("status") == policy.CLOSED and closing != "written":
+            if closing == "lands_then_fails":
+                await real_upsert(container, doc, **kwargs)
+            raise RuntimeError("store unavailable")
+        if container == "confirmations" and newest_mark_fails and doc.get("id") == latest["id"] \
+                and doc.get("status") == "declined":
+            raise RuntimeError("store unavailable")
+        return await real_upsert(container, doc, **kwargs)
+
+    monkeypatch.setattr(store, "upsert", failing)
+    declined = _turn(client, "no")
+    restored = client.get("/api/session/gate", headers=head).json()["pending_confirmation"]
+    if closing == "written" or not newest_mark_fails:
+        assert "confirmation_declined" in _guardrails(declined) and "Nothing booked" in declined["reply"]
+    else:
+        assert "confirmation_declined" not in _guardrails(declined) and "Nothing booked" not in declined["reply"]
+        assert "couldn't confirm that your *no* was recorded" in declined["reply"]
+    if closing == "fails" and newest_mark_fails:
+        # Nothing records the decline, and the page says what the store says: still waiting.
+        assert restored["hold_reference"] == second["hold_reference"]
+        return
+    assert restored is None
+    after = _turn(client, "yes")
+    assert after["booking"] is None and after["itinerary"]["status"] == "draft"
+    assert not [t for t in after["tool_calls"] if t["name"] == "confirm_booking"]
+
+
 def test_an_ordinary_decline_is_kept_across_a_reload(client):
     head = {CLIENT_USER_HEADER: "gate-user"}
     _turn(client, PLAN)

@@ -3206,3 +3206,41 @@ def test_a_declined_approval_cannot_be_booked_through_a_quote_its_decline_could_
     _refused(_confirm(itinerary_id, first), "confirmation_superseded")
     assert _bookings("consent-user") == []
     assert outcome.commitment_steps("turn-later", "consent-user") == (True, True), "refused before the redeem: settled"
+
+
+def test_a_turn_cancelled_while_its_redemption_is_recorded_still_books_the_trip(client, monkeypatch):
+    """The 03:35Z hourly review, as it applies here: the redemption's closing record was awaited
+    between the redeem and the protected payment-and-booking unit, so a turn cancelled while that
+    write waited left the approval spent and nothing started. The record is now the unit's first
+    step, and the booking is made."""
+    from travel_concierge.payments import provider as rail_module
+
+    itinerary_id, hold_id = _quote(client)
+    _as_turn("consent-user", "consent", "turn-yes", "yes, confirm the booking")
+    real_upsert = store.upsert
+
+    async def drive() -> None:
+        entered, released = asyncio.Event(), asyncio.Event()
+
+        async def held_closing(container: str, doc: dict, **kwargs):
+            if container == "confirmations" and doc.get("closedBy") == "redemption":
+                entered.set()
+                await released.wait()
+            return await real_upsert(container, doc, **kwargs)
+
+        monkeypatch.setattr(store, "upsert", held_closing)
+        turn = asyncio.create_task(booking.confirm_booking(itinerary_id=itinerary_id, confirmation_id=hold_id))
+        await asyncio.wait_for(entered.wait(), 3)
+        assert await store.read("confirmations", hold_id, "consent-user") is None, "redeemed before it is recorded"
+        unit = list(rail_module._running)
+        assert unit, "the closing write runs inside the protected unit"
+        turn.cancel()
+        released.set()
+        with pytest.raises(asyncio.CancelledError):
+            await turn
+        await asyncio.wait_for(asyncio.gather(*unit), 3)
+
+    asyncio.run(drive())
+    assert len(_bookings("consent-user")) == 1
+    rows = asyncio.run(store.query("confirmations", "consent-user", limit=20))
+    assert [r.get("closedBy") for r in rows] == ["redemption"]

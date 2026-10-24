@@ -1156,12 +1156,6 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
             "Check the itinerary status before requesting another booking.",
         )
 
-    # The approval is spent, and the redeemed hold is gone with it: record that this
-    # itinerary's approval was closed, so an earlier hold the re-quote sweep could not
-    # delete does not become the newest record again — whether the booking is written or
-    # the payment fails.
-    await _close_purchase(confirmation, itinerary_id, held)
-
     # Payment, after the redeem and before the booking is written. The ledger claim inside
     # ``execute`` is the arbiter for money the way the booking's derived id is for the
     # booking: two redemptions for one itinerary cannot both reach a provider. A payment
@@ -1177,7 +1171,14 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
     # landed, the booking is left to ``recover_booking``, from the record kept with the claim.
     # On a real rail the insert is made under the payment's finalization claim, so a reversal
     # of the authorization that paid for it is refused while the booking may be written.
+    #
+    # The unit's first step records that this itinerary's approval was used: the redeemed hold
+    # is gone, and an earlier hold the re-quote sweep could not delete must not become the
+    # newest record again, whether the booking is written or the payment fails. It is inside
+    # the unit because nothing may wait between the redeem and the protected work — a turn
+    # cancelled while that write waited would leave the approval spent and nothing started.
     async def pay_then_insert() -> tuple[payments.PaymentOutcome, dict[str, Any] | None, str, dict[str, Any]]:
+        await _close_purchase(confirmation, itinerary_id, held)
         paid = await rail.execute(purchase)
         if not paid.committed:
             return paid, None, "not_paid", {}

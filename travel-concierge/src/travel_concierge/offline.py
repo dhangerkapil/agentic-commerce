@@ -36,6 +36,7 @@ order is the specification.
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from dataclasses import dataclass, field
@@ -51,6 +52,8 @@ from .tools import flights as t_flights
 from .tools import hotels as t_hotels
 from .tools import itinerary as t_itinerary
 from .tools import memory as t_memory
+
+logger = logging.getLogger(__name__)
 
 #: How far out a trip is placed when the traveller gives a duration but no dates.
 #: Far enough that the advance-purchase discount is realistic, near enough that the
@@ -1428,25 +1431,50 @@ class OfflinePlanner:
         itinerary intact is the point: a refusal that also costs the traveller their
         plan teaches them to click through the gate next time rather than read it.
 
-        Every open hold on the trip is marked declined, replaced ones included, and the
-        declined hold is kept until it expires: as the newest record for the trip it is
-        what keeps an older hold closed, even one whose own marking failed. Said about a
-        trip already booked, it is not "nothing booked".
+        Recorded before it is said to have been honoured. A closing record goes first
+        (``policy.closing_document``): as the newest record for the trip, every reader of
+        holds takes it as the approval closed, whatever happens to the marks after it. Then
+        every open hold is marked declined, best-effort; the newest one's own mark closes
+        the trip's approval just as well, so the decline counts as recorded once either
+        write is confirmed. If neither is, nothing says the approval is closed — and the
+        answer says so rather than "nothing booked". Said about a trip already booked, it
+        is not "nothing booked" either.
         """
+        from .payments import current_hold
+
         trip = await self._current()
         if trip and trip.get("status") == "booked":
             return (
                 f"This trip is already booked as **{trip.get('bookingReference')}**, so there was no "
                 "approval left to decline. Ask me for the booking any time."
             )
-        for record in await self._open_holds():
+        holds = await self._open_holds()
+        newest = current_hold(holds, str(trip["id"])) if trip and holds else None
+        recorded = not holds
+        if trip and newest is not None:
+            try:
+                await store.upsert("confirmations", policy.closing_document(
+                    user_id=str(newest.get("userId") or ""), session_id=str(newest.get("sessionId") or ""),
+                    itinerary_id=str(trip["id"]), closed_by="withdrawal", holds=holds,
+                ))
+                recorded = True
+            except Exception:                             # noqa: BLE001 — reported below
+                logger.warning("offline: could not record a decline for itinerary %s", trip["id"], exc_info=True)
+        for record in holds:
             record["status"] = "declined"
             try:
                 await store.upsert("confirmations", record)
+                recorded = recorded or record is newest
             except Exception:                             # noqa: BLE001 — deliberate
-                # Best effort. An unredeemed confirmation expires on its own, so
-                # failing to mark it costs a stale row, not a booking.
+                # Best effort: the closing record, or the newest hold's mark, is what
+                # keeps every earlier hold closed.
                 pass
+        if not recorded:
+            return (
+                "I couldn't confirm that your *no* was recorded, so this booking may still be waiting "
+                "for an answer. Nothing has been booked. Say *no* again in a moment, and don't say yes "
+                "unless you want this trip booked."
+            )
         telemetry.guardrail_event(
             "confirmation_declined", action="honoured", detail="traveller said no",
         )
