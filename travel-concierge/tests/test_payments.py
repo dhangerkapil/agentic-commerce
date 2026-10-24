@@ -3883,11 +3883,16 @@ async def test_a_claim_given_back_on_a_fence_meets_the_legacy_refusal_and_the_ol
     ("stamp naming another claim", "current_attempt"),
     ("stamp naming no attempt", "current_attempt"),
     ("stamp of an unknown protocol", "current_attempt"),
+    ("stamp naming a fractional attempt", "current_attempt"),
+    ("record naming a fractional attempt", "current_attempt"),
+    ("earlier attempt naming a fractional attempt", "history_incomplete"),
 ])
 async def test_every_attempt_must_carry_its_own_stamp_before_a_reversal(rail, monkeypatch, change, unfenced):
     """The order or booking id is the purchase's own, the same for every attempt, so a writer
     from an earlier attempt could land it too. A later attempt's stamp does not vouch for an
-    earlier one, and a stamp vouches only for the attempt and the claim that wrote it."""
+    earlier one, and a stamp vouches only for the attempt and the claim that wrote it. Each
+    attempt is read exactly (the 11:21Z review): a stamp, a record or an earlier attempt naming
+    2.5 or 1.5 names no attempt, and is never rounded into the one it is compared with."""
     payer = await _authorized(rail)
     assert (await rail.provider.reverse(BUSINESS_REF))["reversed"] is True
     await rail.instruct(payer, hold="cnf-2")
@@ -3906,6 +3911,12 @@ async def test_every_attempt_must_carry_its_own_stamp_before_a_reversal(rail, mo
         # in naming nothing, and an empty history would match an attempt count of nothing.
         record.update({"attempt": "second", "history": [], ledger.WRITER_FENCE: {
             k: v for k, v in record[ledger.WRITER_FENCE].items() if k != "attempt"}})
+    elif change == "stamp naming a fractional attempt":
+        record[ledger.WRITER_FENCE] = {**record[ledger.WRITER_FENCE], "attempt": 2.5}
+    elif change == "record naming a fractional attempt":
+        record["attempt"] = 2.5
+    elif change == "earlier attempt naming a fractional attempt":
+        record["history"] = [{**record["history"][0], "attempt": 1.5}]
     else:
         record[ledger.WRITER_FENCE] = {**record[ledger.WRITER_FENCE], "protocol": "claim-before-insert/0"}
     await store.upsert("payments", record)

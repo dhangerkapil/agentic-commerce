@@ -41,6 +41,13 @@ nothing. A proven fence that is checked again is reported only after that read. 
 and needs no write: a claim's token is never reused, so the same token still inserting means the
 claim was this producer's throughout. An unknown outcome hands back its token only while the
 claim is still the producer's.
+
+Every attempt it compares is read exactly (``fence.attempt_number``): the attempt its caller names,
+the payment record's current attempt, a claim's, and the attempt its own fence and proof name. One
+that names no attempt — 1.5, say, or nothing — is never rounded into the attempt it is compared
+with. The caller's is refused before anything is read (``attempt_invalid``); a record's or a claim's
+is refused before anything is written (``record_attempt_invalid``, ``claim_attempt_invalid``), and
+one found after an await ends the call as a record, or a claim, it may no longer act on.
 """
 
 from __future__ import annotations
@@ -122,8 +129,11 @@ def _record_refusal(
     """Why this payment record is not one this producer may act on now, or ``None``."""
     if not doc or not same_owner(doc.get("owner"), principal, same_session=False):
         return _refused("not_found")
-    if int(doc.get("attempt") or 1) != attempt:
-        return _refused("attempt_changed", attempt=int(doc.get("attempt") or 1))
+    current = fence.attempt_number(doc.get("attempt"))
+    if current is None:
+        return _refused("record_attempt_invalid")
+    if current != attempt:
+        return _refused("attempt_changed", attempt=current)
     if doc.get("state") != ledger.AUTHORIZED:
         return _refused("not_authorized", ledgerState=doc.get("state"))
     if rail._reversal_unsettled(doc):
@@ -140,7 +150,8 @@ def _holds(doc: dict[str, Any] | None, principal: PaymentPrincipal, *, attempt: 
     return (
         bool(doc) and bool(token) and same_owner(doc.get("owner"), principal, same_session=False)
         and held.get("token") == token and held.get("by") == BY and held.get("state") == "inserting"
-        and int(held.get("attempt") or 0) == attempt and int(doc.get("attempt") or 1) == attempt
+        and fence.attempt_number(held.get("attempt")) == attempt
+        and fence.attempt_number(doc.get("attempt")) == attempt
     )
 
 
@@ -250,7 +261,9 @@ async def start(rail: Any, business_ref: str, *, attempt: int, take_over: str = 
     is taken over only when ``take_over`` names its token: the caller says which claim it means,
     and one that changed since is refused, not taken. A claim another call of this producer holds
     is continued with :func:`resume`, never taken over; a recorded claim means the order is on
-    file. Returns the stage reached and, while it can still go on, the token to resume with.
+    file. ``attempt`` must name an attempt exactly (``fence.attempt_number``), and so must the
+    record's and any claim's; otherwise the call is refused and nothing is written. Returns the
+    stage reached and, while it can still go on, the token to resume with.
     """
     refused = _offline_refusal()
     if refused:
@@ -258,7 +271,10 @@ async def start(rail: Any, business_ref: str, *, attempt: int, take_over: str = 
     principal, refused = _caller(rail)
     if refused:
         return refused
-    attempt = int(attempt)
+    named = fence.attempt_number(attempt)
+    if named is None:
+        return _refused("attempt_invalid")
+    attempt = named
     for _ in range(_ROUNDS):
         try:
             doc = await ledger.read(business_ref, principal.user_id)
@@ -270,7 +286,10 @@ async def start(rail: Any, business_ref: str, *, attempt: int, take_over: str = 
             return refused
         held = _held(doc)
         took_over: dict[str, Any] | None = None
-        if held and int(held.get("attempt") or 0) == attempt:
+        claimed = fence.attempt_number(held.get("attempt"))
+        if held and claimed is None:
+            return _refused("claim_attempt_invalid")
+        if held and claimed == attempt:
             state = held.get("state")
             if held.get("by") == BY:
                 return _refused("fence_in_progress")
@@ -317,7 +336,8 @@ async def resume(rail: Any, business_ref: str, *, attempt: int, token: str) -> d
     a fence that already landed is found, not duplicated — and the key is read and decided as
     before. ``proven``: the fence is read back and checked again, and reported proven only while
     the claim is still this producer's; nothing is written unless it no longer stands as proven. A
-    finished stage is reported, not repeated.
+    finished stage is reported, not repeated. ``attempt`` must name an attempt exactly
+    (``fence.attempt_number``); otherwise the call is refused and nothing is read or written.
     """
     refused = _offline_refusal()
     if refused:
@@ -325,7 +345,10 @@ async def resume(rail: Any, business_ref: str, *, attempt: int, token: str) -> d
     principal, refused = _caller(rail)
     if refused:
         return refused
-    attempt = int(attempt)
+    named = fence.attempt_number(attempt)
+    if named is None:
+        return _refused("attempt_invalid")
+    attempt = named
     try:
         doc = await ledger.read(business_ref, principal.user_id)
     except Exception:  # noqa: BLE001 - not read, so nothing is decided
@@ -333,7 +356,8 @@ async def resume(rail: Any, business_ref: str, *, attempt: int, token: str) -> d
         return _uncertain("record_unreadable", token)
     held = _held(doc)
     staged = _staged(doc)
-    if not token or held.get("token") != token or held.get("by") != BY or int(held.get("attempt") or 0) != attempt:
+    if (not token or held.get("token") != token or held.get("by") != BY
+            or fence.attempt_number(held.get("attempt")) != attempt):
         return _refused("claim_changed")
     if held.get("state") == "recorded":
         return _refused("order_recorded")
@@ -362,11 +386,11 @@ async def _fence(
 ) -> dict[str, Any]:
     """Send the fence's create once, read the key, and record what the store says is there."""
     container, record_id, owner = where
+    document = fence.fence_document(container=container, purchase=record_id, owner=owner, attempt=attempt,
+                                    token=token, created_at=rail._clock())
     created: bool | None
     try:
-        created = await store.create(container, fence.fence_document(
-            container=container, purchase=record_id, owner=owner, attempt=attempt, token=token,
-            created_at=rail._clock()))
+        created = await store.create(container, document)
     except Exception:  # noqa: BLE001 - the reply is lost: the create may have landed, or may land later
         logger.warning("fence producer: the fence's create did not answer", exc_info=True)
         created = None
