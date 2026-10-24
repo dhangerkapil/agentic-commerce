@@ -33,9 +33,10 @@ detail is in the [appendix](#appendix-engineering-detail).
 > S1–S4 and T1, T3–T4 were observed in a browser with the corrected payment-rail wording on
 > the first corrected build (`018fd8d`). The next build (`e04b251`) was checked only through
 > **Trust controls → Explain**, with no journey. The corrections committed after it
-> (`1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023`, `d15125e`, `f2427e5`, `11ffe70` and `a683b67`, which add manual payment
+> (`1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023`, `d15125e`, `f2427e5`, `11ffe70`, `a683b67` and `4d0ad78`, which add manual payment
 > follow-up controls, the report status, the payment pause, the hold reference, keep a withdrawn
-> approval withdrawn and keep held a payment whose order a build from before claims may still write) are tested offline and not deployed; `e04b251` remains the last verified publication.
+> approval withdrawn, keep held a payment whose order a build from before claims may still write, and
+> recognise and protect a fence at an order's or booking's key) are tested offline and not deployed; `e04b251` remains the last verified publication.
 > The trust-test card shows only on an empty conversation (X1 starts with New
 > conversation). The hosted agents were exercised separately, without a UI.
 
@@ -367,16 +368,18 @@ verified.
 ### Deployed 2026-10-23 corrected build, current
 
 **Committed, not deployed: `1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023`, `d15125e`,
-`f2427e5`, `11ffe70` and `a683b67`.** The corrections for the 19:08Z, 20:56Z, 22:34Z, 00:29Z, 02:26Z
-and 05:07Z reviews, and for Codex's 03:35Z and 04:36Z hourly reviews (docs/13) — with the payment pause, the
-report status and manual payment follow-up controls in both web UIs, evidence ordered across
-receipts and payment records, a bounded report history with counts over every attempt, the approval
-card's hold reference, an approval that stays closed once withdrawn or used, and a reversal that keeps
-held a payment whose order or booking a build from before claims may still write — are committed and
-tested offline: full suites on `a683b67` Shopping 1,687 passed, 5 failed, 3 skipped and Travel 1,601 passed, 5 failed, 2 skipped, the five failures in each being the known baseline
+`f2427e5`, `11ffe70`, `a683b67` and `4d0ad78`.** The corrections for the 19:08Z, 20:56Z, 22:34Z, 00:29Z,
+02:26Z and 05:07Z reviews, Codex's 03:35Z and 04:36Z hourly reviews, and the 06:08Z review's next task
+(docs/13) — with the payment pause, the report status and manual payment follow-up controls in both web UIs,
+evidence ordered across receipts and payment records, a bounded report history with counts over every
+attempt, the approval card's hold reference, an approval that stays closed once withdrawn or used, a reversal
+that keeps held a payment whose order or booking a build from before claims may still write, and fence
+compatibility (a record holding an order's or booking's key for good is never shown as one, never deleted,
+and makes a later approval for that key refused before it pays; nothing in this build creates one) — are
+committed and tested offline: full suites on `4d0ad78` Shopping 1,720 passed, 5 failed, 3 skipped and Travel 1,632 passed, 5 failed, 2 skipped, the five failures in each being the known baseline
 below, so neither suite is green; web checks Shopping 167 + 128, Travel 194 + 128, which are Node +
 happy-dom DOM tests against a scripted server, not a browser. The web code is unchanged since
-`e289023`: local builds of `a683b67` produce the same bundles, `index-yRwxsLFQ.js` (Shopping,
+`e289023`: local builds of `4d0ad78` produce the same bundles, `index-yRwxsLFQ.js` (Shopping,
 SHA-256 `7ba1baa7…ce13`) and `index-De6v3dxm.js` (Travel, SHA-256 `153b3662…50c6`). They are not
 deployed, and deployment is not the only work left: docs/13 lists the open engineering item by
 item, and none of the new behaviour has been observed in a real browser. Two existing-target
@@ -389,7 +392,11 @@ What changes on the simulated rail, which the demo uses. Most of the new code is
 which is switched off: there, the follow-up controls, the payment pause, the report status and
 the cancellation control do not appear, and receipts read as before. `a683b67` changes nothing on
 the simulated rail: its attempt stamp is written only into the Visa rail's payment record, and its
-reversal guard and release proof run only on that rail. Four things change on every
+reversal guard and release proof run only on that rail. `4d0ad78` changes one thing there, and only in a
+race: the consent guardrail's void, and Shopping's cleanup of an order a reversal overtook, delete only the
+version of the order or booking they read, so one that changed in between is left and the void reports
+itself incomplete. Its fence handling runs on every rail but meets nothing, because nothing creates a fence;
+no browser check can show either. Four things change on every
 rail, the simulated one included:
 
 - **New conversation and the trust test wait for the saved state.** On load, and whenever the
@@ -418,7 +425,7 @@ conversation**; S1 (or T1) reaches the approval card and places the order (or bo
 before, and a reload then shows the receipt and no approval card; and, in Shopping, **Not now** at
 the approval, then a reload, shows no approval card.
 
-To deploy `a683b67` on a genuine decision — existing targets only, as the Caldova admin
+To deploy `4d0ad78` on a genuine decision — existing targets only, as the Caldova admin
 through the isolated Azure CLI profile, nothing provisioned — run, in `shopping-concierge`,
 `azd deploy ac-shopping-api -e shopping-caldova --no-prompt` and
 `azd deploy shopping-agent -e shopping-caldova --no-prompt`; and, in `travel-concierge`,
