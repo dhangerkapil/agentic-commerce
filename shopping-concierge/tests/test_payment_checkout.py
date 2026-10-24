@@ -280,6 +280,49 @@ def test_a_declined_payment_places_nothing_and_settles_the_step(client):
     assert state["state"] == "not_committed"
 
 
+async def _failed_sweep(cart_id: str) -> int:
+    """``_retire_open_holds``'s own answer when the store cannot be swept: nothing retired."""
+    return 0
+
+
+def test_a_declined_payment_does_not_bring_back_the_quote_a_failed_sweep_left_behind(client, monkeypatch):
+    """This round's code review, where nothing is ordered: the payment is declined after the redeem.
+    The redeemed re-quote is gone, and without a record of that redemption the first quote — left
+    stored and unexpired by the re-quote's failed sweep — was the newest record for the cart again:
+    restored on a reload as the approval waiting, and redeemable. The redemption's closing record
+    keeps it closed; asking again quotes afresh, and that quote is approved as any other."""
+    from shopping_concierge.payments import hold_reference
+
+    cart_id, first, _ = _quote(client)
+    monkeypatch.setattr(checkout, "_retire_open_holds", _failed_sweep)
+    assert _chat(client, "check out")["pending_confirmation"]["awaiting_user_confirmation"] is True
+    [second] = [h["id"] for h in asyncio.run(store.query("confirmations", USER, limit=10))
+                if h.get("status") == "pending" and h["id"] != first]
+    provider.set_provider(FakeRail(status="declined"))
+    _agree()
+    _refused(_confirm(cart_id, second), "payment_declined")
+    assert _orders() == [] and asyncio.run(store.read("confirmations", first, USER)) is not None
+
+    head = {CLIENT_USER_HEADER: USER}
+    assert client.get(f"/api/session/{SESSION}", headers=head).json()["pending_confirmation"] is None
+    _agree("turn-yes-2")
+    _refused(_confirm(cart_id, first), "confirmation_superseded")
+    assert asyncio.run(store.read("confirmations", first, USER)) is not None, "a refusal spends nothing"
+    bare = _chat(client, "yes")
+    assert not [t for t in bare["tool_calls"] if t["name"] == "confirm_checkout"] and _orders() == []
+
+    fresh = _chat(client, "check out")["pending_confirmation"]
+    assert fresh["hold_reference"] not in {hold_reference(first), hold_reference(second)}
+    assert client.get(f"/api/session/{SESSION}", headers=head).json()["pending_confirmation"]["hold_reference"] \
+        == fresh["hold_reference"]
+    [third] = [h["id"] for h in asyncio.run(store.query("confirmations", USER, limit=10))
+               if h.get("status") == "pending" and hold_reference(h["id"]) == fresh["hold_reference"]]
+    provider.set_provider(FakeRail())
+    _agree("turn-yes-3")
+    assert _confirm(cart_id, third).get("order_status") == "confirmed"
+    assert len(_orders()) == 1
+
+
 def test_no_checkout_tool_argument_can_choose_who_pays_or_with_what():
     forbidden = ("org", "tenant", "consumer", "card", "token", "key", "credential", "provider", "payment", "user")
     for tool in (checkout.request_checkout, checkout.confirm_checkout, checkout.cancel_checkout):

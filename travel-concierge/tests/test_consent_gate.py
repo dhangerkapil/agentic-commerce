@@ -870,21 +870,43 @@ class _RacingStore(store.MemoryBackend):
         super().__init__()
         self._gate: tuple[str, str] | None = None
         self._barrier: asyncio.Barrier | None = None
+        self._before: tuple[str, str] | None = None
+        self._first: asyncio.Barrier | None = None
         self.met = 0
+        self.met_before = 0
 
-    def arm(self, op: str, container: str, parties: int = 2) -> None:
+    def arm(
+        self, op: str, container: str, parties: int = 2, *, before: tuple[str, str] | None = None,
+    ) -> None:
+        """Hold callers at ``(op, container)`` until ``parties`` arrive; ``met`` counts them.
+
+        ``before`` holds them at an earlier operation as well, counted in ``met_before``:
+        for a race whose callers must all be past one step before any of them takes it.
+        """
         self._gate = (op, container)
         self._barrier = asyncio.Barrier(parties)
+        self._before = before
+        self._first = asyncio.Barrier(parties) if before else None
         self.met = 0
+        self.met_before = 0
 
     async def _sync(self, op: str, container: str) -> None:
+        if self._first is not None and self._before == (op, container):
+            if await self._meet(self._first):
+                self.met_before += 1
+            return
         if self._barrier is None or self._gate != (op, container):
             return
+        if await self._meet(self._barrier):
+            self.met += 1
+
+    @staticmethod
+    async def _meet(barrier: asyncio.Barrier) -> bool:
         try:
-            await asyncio.wait_for(self._barrier.wait(), timeout=5)
+            await asyncio.wait_for(barrier.wait(), timeout=5)
         except (TimeoutError, asyncio.BrokenBarrierError):
-            return
-        self.met += 1
+            return False
+        return True
 
     async def delete(self, container, item_id, user_id):
         await self._sync("redeem", container)
@@ -990,9 +1012,15 @@ def test_two_confirmations_for_one_itinerary_book_once(racing, client):
     assert len(live) == 2, "the scenario needs two live holds to mean anything"
 
     _as_turn("consent-user", "consent", "turn-yes", "yes, book it")
-    racing.arm("write", "bookings")
+    # Held twice: at the redeem, then at the booking write. Redeeming closes the
+    # itinerary's approval behind it (the closing record), so a caller that reads holds
+    # after another caller's redeem is refused before its own - the sequential case,
+    # covered below. The race this test exists for is the one that record cannot stop: both
+    # callers past every check, the newest-record check included, before either redeems.
+    racing.arm("write", "bookings", before=("redeem", "confirmations"))
     results = _confirm_together(itinerary_id, (first, second))
 
+    assert racing.met_before == 2, "both callers were never past every check together"
     assert racing.met == 2, "both callers never reached the booking write together"
     _refused(_one_refusal(results), "already_booked")
 
@@ -3115,3 +3143,66 @@ def test_the_reply_does_not_deny_and_confirm_the_same_trip(clean_store):
         result = drive()
         assert expected in result.reply, result.reply
         assert "Your trip is booked." not in result.reply, result.reply
+
+
+# --------------------------------------------------------------------------------
+# Only the current hold redeems
+# --------------------------------------------------------------------------------
+
+from travel_concierge import outcome  # noqa: E402 - the commitment check these refusals must satisfy
+
+async def _failed_sweep(itinerary_id: str) -> int:
+    """``_retire_open_holds``'s own answer when the store cannot be swept: nothing retired."""
+    return 0
+
+
+def _open_holds(user: str) -> list[dict]:
+    rows = asyncio.run(store.query("confirmations", user, limit=20))
+    return sorted((r for r in rows if r.get("status") == "pending"), key=lambda r: r["createdAt"])
+
+
+def test_a_quote_a_later_one_replaced_cannot_be_booked_and_the_later_one_can(client, monkeypatch):
+    """The 02:26Z review, at the redeem: when the re-quote's sweep fails, the first quote stays
+    in the store, valid in every other respect — same trip, same total, a later turn, the
+    traveller's own yes. The newest record for the trip is the re-quote, so only it books."""
+    itinerary_id, first = _quote(client)
+    monkeypatch.setattr(booking, "_retire_open_holds", _failed_sweep)
+    client.post("/api/chat", json={"message": "book it", "session_id": "consent"},
+                headers={CLIENT_USER_HEADER: "consent-user"})
+    stale, second = [r["id"] for r in _open_holds("consent-user")]
+    assert stale == first and second != first
+
+    _as_turn("consent-user", "consent", "turn-later", "yes, confirm the booking")
+    _refused(_confirm(itinerary_id, first), "confirmation_superseded")
+    assert _bookings("consent-user") == []
+    assert outcome.commitment_steps("turn-later", "consent-user") == (True, True), "refused before the redeem: settled"
+    assert asyncio.run(store.read("confirmations", first)) is not None, "a refusal spends nothing"
+    booked = _confirm(itinerary_id, second)
+    assert booked.get("status") != "error", booked
+    assert len(_bookings("consent-user")) == 1
+
+
+def test_a_declined_approval_cannot_be_booked_through_a_quote_its_decline_could_not_mark(client, monkeypatch):
+    """The decline marks each open hold, best-effort; if its mark on the replaced first quote
+    fails, that quote is still open in the store. The declined re-quote is the newest record
+    for the trip, so the first quote is refused, and nothing is booked."""
+    itinerary_id, first = _quote(client)
+    monkeypatch.setattr(booking, "_retire_open_holds", _failed_sweep)
+    client.post("/api/chat", json={"message": "book it", "session_id": "consent"},
+                headers={CLIENT_USER_HEADER: "consent-user"})
+    real_upsert = store.upsert
+
+    async def mark_fails_on_the_first(container: str, doc: dict, **kwargs):
+        if container == "confirmations" and doc.get("id") == first and doc.get("status") == "declined":
+            raise RuntimeError("store unavailable")
+        return await real_upsert(container, doc, **kwargs)
+
+    monkeypatch.setattr(store, "upsert", mark_fails_on_the_first)
+    client.post("/api/chat", json={"message": "no", "session_id": "consent"},
+                headers={CLIENT_USER_HEADER: "consent-user"})
+    assert [r["id"] for r in _open_holds("consent-user")] == [first]
+
+    _as_turn("consent-user", "consent", "turn-later", "yes, confirm the booking")
+    _refused(_confirm(itinerary_id, first), "confirmation_superseded")
+    assert _bookings("consent-user") == []
+    assert outcome.commitment_steps("turn-later", "consent-user") == (True, True), "refused before the redeem: settled"

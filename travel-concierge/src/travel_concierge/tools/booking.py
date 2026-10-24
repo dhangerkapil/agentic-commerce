@@ -148,14 +148,19 @@ async def _retire_open_holds(itinerary_id: str) -> int:
     Best-effort by construction. A token minted concurrently with this sweep survives it,
     and a store that cannot answer must not stop a traveller being quoted a price — so a
     failure here is logged and the quote goes ahead. What actually holds the line is the
-    derived booking id in :func:`confirm_booking`, which the store refuses to write twice.
+    derived booking id in :func:`confirm_booking`, which the store refuses to write twice —
+    and, for a hold this sweep missed, the quote about to be minted: every reader decides by
+    the newest record for the itinerary (``payments.current_hold``), so a hold left behind is
+    superseded rather than live. A declined hold or a closing record is no longer open and
+    is left alone: it is what keeps an earlier hold closed if the newer one goes.
     """
     try:
         rows = await store.query("confirmations", limit=50)
         retired = 0
         for row in rows:
             token = str(row.get("id") or "")
-            if not token or str(row.get("itineraryId") or "") != itinerary_id:
+            if (not token or str(row.get("itineraryId") or "") != itinerary_id
+                    or row.get("status") != payments.HOLD_OPEN):
                 continue
             if await store.delete("confirmations", token):
                 retired += 1
@@ -166,6 +171,27 @@ async def _retire_open_holds(itinerary_id: str) -> int:
             itinerary_id, exc_info=True,
         )
         return 0
+
+
+async def _close_purchase(hold: dict[str, Any], itinerary_id: str, held: list[dict[str, Any]]) -> None:
+    """Record that ``hold`` — just redeemed — closed this itinerary's approval.
+
+    Written after the redeem, never before it: the approval is already spent here, and a
+    store that cannot take this write must not cost the traveller a booking they agreed to.
+    So it is logged, not raised. After a booking, the itinerary's own booked status and the
+    derived booking id still stand behind it. After a payment that did not complete, a hold
+    the re-quote sweep also missed can be offered again until it expires: the one case that
+    takes both of those best-effort writes failing.
+    """
+    try:
+        await store.upsert("confirmations", policy.closing_document(
+            user_id=str(hold.get("userId") or ""), session_id=str(hold.get("sessionId") or ""),
+            itinerary_id=itinerary_id, closed_by="redemption",
+            holds=[row for row in held if str(row.get("itineraryId") or "") == itinerary_id],
+        ))
+    except Exception:  # noqa: BLE001 - see the docstring
+        logger.warning("booking: could not record that itinerary %s's approval was used", itinerary_id,
+                       exc_info=True)
 
 
 async def _reconcile_itinerary(
@@ -950,8 +976,23 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
     doc = await _load(itinerary_id)
     priced = pricing.price_itinerary(doc, include_estimates=False)
     total = priced["booked_total_usd"]
+    token = str(confirmation_id or "")
 
-    confirmation = await store.read("confirmations", str(confirmation_id or ""))
+    if doc.get("status") == "booked":
+        # As in Shopping: a trip that is already booked is answered from the ledger before
+        # any hold is read. The approval that bought it gets its original answer again — a
+        # lost reply — and any other is refused as ``already_booked``, naming the
+        # reference, rather than reaching the newest-record check below: a redemption
+        # closes the itinerary's approval, so that check would refuse it too, but with an
+        # answer that cannot name the booking.
+        resumed = await _resume_committed_booking(doc, itinerary_id, token)
+        if resumed is not None:
+            return resumed
+        # No booking row behind the label: a reversal deleted it and has not yet put the
+        # trip back to draft (``planner._void_booking``). There is no booking to name, so
+        # this is not refused as booked; the checks below decide, as they did before.
+
+    confirmation = await store.read("confirmations", token)
 
     # A missing token has two causes and they want opposite answers. It expired or was
     # retired — refuse, which is what the next twenty lines do. Or it was spent on a
@@ -960,7 +1001,7 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
     # apart, so ask it, and only here: on every path where the token is still present
     # nothing below this line changes.
     if confirmation is None:
-        resumed = await _resume_committed_booking(doc, itinerary_id, str(confirmation_id or ""))
+        resumed = await _resume_committed_booking(doc, itinerary_id, token)
         if resumed is not None:
             return resumed
         await _refuse_if_payment_outstanding(itinerary_id, doc)
@@ -980,6 +1021,31 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
             itinerary_id=itinerary_id,
         )
         raise ToolError(decision.code, decision.message, decision.remedy, **decision.extra)
+    assert confirmation is not None
+
+    # Valid is not current. A later quote for this itinerary replaces this hold, a decline
+    # closes it, and so does redeeming another hold for the itinerary — and each can leave
+    # it in the store, because the sweep that deletes replaced holds and a decline's marking
+    # of an older one are best-effort. A hold nobody can see on the approval card must not
+    # be bookable. The newest record for the itinerary decides, as it does for every reader
+    # of holds.
+    held = await store.query("confirmations", limit=payments.HOLD_REFERENCE_WINDOW)
+    current = payments.hold_is_current(
+        confirmation, held,
+        user_id=confirmation.get("userId") or None, session_id=confirmation.get("sessionId") or None,
+    )
+    if not current:
+        telemetry.guardrail_event(
+            "confirmation_rejected", action="blocked", detail="confirmation_superseded",
+            itinerary_id=itinerary_id,
+        )
+        raise ToolError(
+            "confirmation_superseded",
+            "That approval is no longer open: a newer quote replaced it, it was declined, or the "
+            "itinerary's approval was already used. This request booked nothing.",
+            "Check the itinerary's status first; if it is not booked, request the booking again, "
+            "show the traveller the total, and confirm on their answer.",
+        )
 
     # Consent is established; whether this booking may still be made is a separate
     # question, and ``check_booking`` was only ever asked it at the moment the total was
@@ -1089,6 +1155,12 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
             "That confirmation has already been redeemed.",
             "Check the itinerary status before requesting another booking.",
         )
+
+    # The approval is spent, and the redeemed hold is gone with it: record that this
+    # itinerary's approval was closed, so an earlier hold the re-quote sweep could not
+    # delete does not become the newest record again — whether the booking is written or
+    # the payment fails.
+    await _close_purchase(confirmation, itinerary_id, held)
 
     # Payment, after the redeem and before the booking is written. The ledger claim inside
     # ``execute`` is the arbiter for money the way the booking's derived id is for the

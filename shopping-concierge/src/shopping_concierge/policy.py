@@ -796,6 +796,50 @@ def confirmation_document(
     }
 
 
+#: The status of the record that a cart's approval was closed (:func:`closing_document`).
+CLOSED = "closed"
+
+
+def closing_document(
+    *, user_id: str, session_id: str, cart_id: str, closed_by: str,
+    holds: Iterable[dict[str, Any]] = (), now: float | None = None,
+) -> dict[str, Any]:
+    """The record that this cart's approval was closed — withdrawn by the shopper
+    (``closed_by="withdrawal"``) or redeemed for an order (``"redemption"``) — kept as the
+    newest record for the cart.
+
+    Both endings delete the hold, and a deleted hold says nothing about the ones before it.
+    A re-quote retires the earlier hold, but best-effort: if that sweep failed, deleting the
+    replacement would leave the earlier quote looking like the newest one, and it would come
+    back — onto the approval card, and to a bare "yes". Readers decide by the newest record
+    for the cart (``payments.current_hold``), so this record closes every earlier hold until
+    a later quote replaces it. It is kept until none of them could still be approved — until
+    the latest of their expiries, and at least one confirmation lifetime — and it authorizes
+    nothing. One per cart and conversation: a later closing rewrites it.
+    """
+    cfg = settings()
+    now = time.time() if now is None else now
+    expiries = []
+    for hold in holds:
+        try:
+            expiries.append(float(hold.get("expiresAt") or 0))
+        except (TypeError, ValueError):
+            continue
+    until = max([now + cfg.confirmation_ttl_s, *expiries])
+    digest = hashlib.sha256(f"{user_id}|{session_id}|{cart_id}".encode("utf-8")).hexdigest()
+    return {
+        "id": f"cls-{digest[:24]}",
+        "userId": user_id,
+        "sessionId": session_id,
+        "cartId": cart_id,
+        "status": CLOSED,
+        "closedBy": closed_by,
+        "createdAt": now,
+        "expiresAt": until,
+        "ttl": max(1, int(until - now) + 1),   # Cosmos-native expiry, after every hold it closes
+    }
+
+
 def validate_confirmation(
     doc: dict[str, Any] | None,
     *,

@@ -20,11 +20,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
 
-from travel_concierge import api, payments, store, telemetry
+from travel_concierge import api, payments, policy, store, telemetry
 from travel_concierge.agent import CLIENT_USER_HEADER
 from travel_concierge.tools import ToolError, booking, budget, itinerary
 
@@ -564,8 +565,9 @@ def test_a_budget_check_does_not_rewrite_the_target_on_a_booked_trip(clean_store
 # --------------------------------------------------------------------------------
 
 def _holds(user: str = "gate-user", session: str = "gate") -> list[dict]:
+    """This conversation's holds. The record that an approval was closed is not a hold."""
     rows = asyncio.run(store.query("confirmations", user, limit=20))
-    return [r for r in rows if r.get("sessionId") == session]
+    return [r for r in rows if r.get("sessionId") == session and r.get("status") != policy.CLOSED]
 
 
 def test_the_approval_card_names_its_hold_by_a_reference_and_never_by_the_id(client):
@@ -626,3 +628,185 @@ def test_a_card_whose_hold_cannot_be_matched_is_shown_unnamed(client, monkeypatc
     monkeypatch.setattr(outcome, "pending_confirmation", unreadable if read_back == "unreadable" else different)
     pending = _turn(client, "book it")["pending_confirmation"]
     assert pending["awaiting_user_confirmation"] is True and "hold_reference" not in pending
+
+
+# --------------------------------------------------------------------------------
+# A declined approval stays declined
+# --------------------------------------------------------------------------------
+
+async def _failed_sweep(itinerary_id: str) -> int:
+    """``_retire_open_holds``'s own answer when the store cannot be swept: nothing retired."""
+    return 0
+
+
+def test_declining_a_requote_does_not_bring_back_the_quote_it_replaced(client, monkeypatch):
+    """The 02:26Z review's sequence, through the real routes: quote, a re-quote whose sweep of the
+    first quote failed, the traveller's "no", a reload. Nothing is restored, and a bare "yes"
+    afterwards books nothing."""
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _turn(client, PLAN)
+    first = _turn(client, "book it")["pending_confirmation"]
+    monkeypatch.setattr(booking, "_retire_open_holds", _failed_sweep)
+    second = _turn(client, "book it")["pending_confirmation"]
+    assert first["hold_reference"] != second["hold_reference"] and len(_holds()) == 2
+
+    declined = _turn(client, "no")
+    assert declined["pending_confirmation"] is None and "confirmation_declined" in _guardrails(declined)
+    assert client.get("/api/session/gate", headers=head).json()["pending_confirmation"] is None
+    after = _turn(client, "yes")
+    assert after["booking"] is None and after["itinerary"]["status"] == "draft"
+    assert not [t for t in after["tool_calls"] if t["name"] == "confirm_booking"]
+
+
+def test_a_decline_that_could_not_mark_the_replaced_quote_still_closes_it(client, monkeypatch):
+    """The decline marks each open hold, best-effort. Here the mark on the first quote — the one
+    the re-quote's failed sweep left behind — fails, so it is still open in the store. The
+    declined re-quote is the newest record for the trip: the first quote is not restored, and a
+    bare "yes" does not book it."""
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _turn(client, PLAN)
+    first = _turn(client, "book it")["pending_confirmation"]
+    monkeypatch.setattr(booking, "_retire_open_holds", _failed_sweep)
+    _turn(client, "book it")
+    [stale] = [h for h in _holds() if payments.hold_reference(h["id"]) == first["hold_reference"]]
+    real_upsert = store.upsert
+
+    async def mark_fails_on_the_first(container: str, doc: dict, **kwargs):
+        if container == "confirmations" and doc.get("id") == stale["id"] and doc.get("status") == "declined":
+            raise RuntimeError("store unavailable")
+        return await real_upsert(container, doc, **kwargs)
+
+    monkeypatch.setattr(store, "upsert", mark_fails_on_the_first)
+    _turn(client, "no")
+    assert sorted(h["status"] for h in _holds()) == ["declined", "pending"]
+    assert client.get("/api/session/gate", headers=head).json()["pending_confirmation"] is None
+    after = _turn(client, "yes")
+    assert after["booking"] is None and after["itinerary"]["status"] == "draft"
+    assert not [t for t in after["tool_calls"] if t["name"] == "confirm_booking"]
+
+
+def test_an_ordinary_decline_is_kept_across_a_reload(client):
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _turn(client, PLAN)
+    _turn(client, "book it")
+    assert _turn(client, "no")["pending_confirmation"] is None
+    assert client.get("/api/session/gate", headers=head).json()["pending_confirmation"] is None
+    again = _turn(client, "book it")["pending_confirmation"]
+    assert client.get("/api/session/gate", headers=head).json()["pending_confirmation"]["hold_reference"] \
+        == again["hold_reference"]
+    assert _turn(client, "yes")["booking"]["confirmed"] is True
+
+
+def test_a_decline_in_one_conversation_leaves_another_conversations_approval_alone(client):
+    """The same traveller, two conversations, each with its own trip and approval."""
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _turn(client, PLAN)
+    _turn(client, PLAN, session="other")
+    _turn(client, "book it")
+    theirs = _turn(client, "book it", session="other")["pending_confirmation"]
+    _turn(client, "no")
+    assert client.get("/api/session/gate", headers=head).json()["pending_confirmation"] is None
+    kept = client.get("/api/session/other", headers=head).json()["pending_confirmation"]
+    assert kept["hold_reference"] == theirs["hold_reference"]
+    assert _turn(client, "yes", session="other")["booking"]["confirmed"] is True
+
+
+def test_the_requote_sweep_keeps_the_declined_hold(client):
+    """A re-quote retires the trip's open holds and leaves a declined one, which is kept until
+    it expires: if the new quote goes too, nothing older than the decline comes back."""
+    _turn(client, PLAN)
+    _turn(client, "book it")
+    _turn(client, "no")
+    _turn(client, "book it")
+    assert sorted(h["status"] for h in _holds()) == ["declined", "pending"]
+
+
+def test_a_booking_does_not_bring_back_the_quote_a_failed_sweep_left_behind(client, monkeypatch):
+    """This round's code review: booking deletes the hold it redeems, and a deleted hold says nothing
+    about the ones before it. With the re-quote's sweep failed, booking on the re-quote left the first
+    quote — still stored, unexpired — as the newest record for the trip: a bare "yes" afterwards
+    spent it (only the booking's derived id stopped a second booking), and a bare "no" declined it
+    with "Nothing booked". The redemption leaves a closing record."""
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _turn(client, PLAN)
+    first = _turn(client, "book it")["pending_confirmation"]
+    monkeypatch.setattr(booking, "_retire_open_holds", _failed_sweep)
+    _turn(client, "book it")
+    booked = _turn(client, "yes")["booking"]
+    assert booked["confirmed"] is True
+    [left] = _holds()
+    assert payments.hold_reference(left["id"]) == first["hold_reference"], "the first quote is still stored"
+    rows = asyncio.run(store.query("confirmations", "gate-user", limit=20))
+    assert sorted(r["status"] for r in rows) == [policy.CLOSED, "pending"]
+    assert client.get("/api/session/gate", headers=head).json()["pending_confirmation"] is None
+
+    for said in ("no", "yes"):
+        answer = _turn(client, said)
+        assert "Nothing booked" not in answer["reply"] and "confirmation_declined" not in _guardrails(answer)
+        assert not [t for t in answer["tool_calls"] if t["name"] == "confirm_booking"]
+    assert [h["status"] for h in _holds()] == ["pending"], "nothing was spent or marked"
+    assert len(asyncio.run(store.query("bookings", "gate-user", limit=10))) == 1
+
+
+def test_a_booked_trip_offers_and_declines_nothing_even_without_its_closing_record(client, monkeypatch):
+    """The closing record a redemption leaves is best-effort — a store that cannot take it must not
+    cost the traveller the booking they agreed to — so the trip's own booked status closes it too:
+    for the reload, routing, the live specialist, the offline planner and a stale confirm, which is
+    refused as already booked, naming the booking, before anything is spent."""
+    from travel_concierge import offline, orchestration
+
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _turn(client, PLAN)
+    first = _turn(client, "book it")["pending_confirmation"]
+    monkeypatch.setattr(booking, "_retire_open_holds", _failed_sweep)
+    _turn(client, "book it")
+    real_upsert = store.upsert
+
+    async def closing_fails(container: str, doc: dict, **kwargs):
+        if container == "confirmations" and doc.get("status") == policy.CLOSED:
+            raise RuntimeError("store unavailable")
+        return await real_upsert(container, doc, **kwargs)
+
+    monkeypatch.setattr(store, "upsert", closing_fails)
+    booked = _turn(client, "yes")["booking"]
+    assert booked["confirmed"] is True, "a closing record that cannot be written costs no booking"
+    [stale] = asyncio.run(store.query("confirmations", "gate-user", limit=20))
+    assert payments.hold_reference(stale["id"]) == first["hold_reference"], "no closing record was written"
+    assert client.get("/api/session/gate", headers=head).json()["pending_confirmation"] is None
+
+    store.set_current_user("gate-user")
+    telemetry.bind_session("gate", "gate-user", "turn-after")
+    policy.note_input_signals(())
+    policy.note_turn_message("yes, book it")
+    assert asyncio.run(orchestration.routing_facts()) == {"commerce_status": "booked", "pending_confirmation": False}
+    assert "confirmation_id" not in asyncio.run(orchestration.specialist_context(orchestration.TRANSACTION_SPECIALIST))
+    planner = offline.OfflinePlanner()
+    assert asyncio.run(planner._pending()) == []
+    declined = asyncio.run(planner._do_decline("no", offline.Slots()))
+    assert booked["booking_reference"] in declined and "Nothing booked" not in declined
+    refused = asyncio.run(booking.confirm_booking(itinerary_id=stale["itineraryId"], confirmation_id=stale["id"]))
+    assert (refused["error_code"], refused["booking_reference"]) == ("already_booked", booked["booking_reference"])
+    assert [h["status"] for h in _holds()] == ["pending"], "nothing was spent or marked"
+    assert len(asyncio.run(store.query("bookings", "gate-user", limit=10))) == 1
+
+
+def test_the_live_specialist_is_offered_only_the_hold_that_can_still_be_approved():
+    """Live routing and the transaction specialist's context read holds through
+    ``_earlier_pending_holds``: the newest record for the itinerary decides there too."""
+    from travel_concierge import orchestration
+
+    now = time.time()
+    owner = ("gate-user", "gate", "turn-now")
+
+    def hold(hold_id: str, at: float, turn: str = "turn-earlier", status: str = "pending") -> dict:
+        return {"id": hold_id, "userId": "gate-user", "sessionId": "gate", "itineraryId": "itn-a", "turnId": turn,
+                "createdAt": at, "expiresAt": at + 600, "status": status}
+
+    first = hold("cnf-1", now - 30)
+    redeemed = policy.closing_document(user_id="gate-user", session_id="gate", itinerary_id="itn-a",
+                                       closed_by="redemption", now=now - 10)
+    assert orchestration._earlier_pending_holds([first], owner, "itn-a") == [first]
+    assert orchestration._earlier_pending_holds([hold("cnf-2", now - 10, status="declined"), first], owner, "itn-a") == []
+    assert orchestration._earlier_pending_holds([redeemed, first], owner, "itn-a") == []
+    assert orchestration._earlier_pending_holds([hold("cnf-3", now - 5, "turn-now"), first], owner, "itn-a") == []
+    assert orchestration._earlier_pending_holds([first], ("gate-user", "elsewhere", "turn-now"), "itn-a") == []

@@ -116,6 +116,8 @@ def commitment_steps(turn_id: str | None = None, owner: str | None = None) -> tu
         "approval_on_flagged_turn", "no_user_approval", "approval_ambiguous", "approval_conditional",
         "approval_withdrawn", "approval_not_explicit", "approval_not_specific",
         "cart_mismatch", "cart_changed", "amount_changed",
+        # A hold that is no longer the current one for its cart: refused before redemption.
+        "confirmation_superseded",
         "empty_cart", "zero_total", "over_limit", "too_many_lines", "item_unavailable",
         "no_delivery_details",
         # Raised when the cart could not record that its approval is about to pay on a real
@@ -247,25 +249,23 @@ async def reconcile_within(budget_s: float, **kwargs: Any) -> tuple[dict[str, An
 
 
 async def pending_confirmation(session_id: str, user_id: str, cart_id: str) -> dict[str, Any] | None:
-    """The newest unexpired hold this session prepared on this cart, as the approval card shows it.
+    """The hold this session prepared on this cart that can still be approved, as the approval
+    card shows it.
 
-    Named for the page by ``hold_reference`` — a one-way digest of the hold's id, which the
-    assurance intake resolves only among this caller's holds in this conversation — never by
-    the id itself, which is the bearer token the approval is redeemed with and stays here.
-    A hold another one replaced, one that expired, and anyone else's are not this hold.
+    The newest record for the cart decides (``payments.current_hold``): a later quote
+    replaces an earlier one, and a withdrawal closes it, even when the sweep that deletes
+    replaced holds failed — so withdrawing a re-quote never brings back the quote it
+    replaced. Named for the page by ``hold_reference`` — a one-way digest of the hold's id,
+    which the assurance intake resolves only among this caller's holds in this conversation —
+    never by the id itself, which is the bearer token the approval is redeemed with. One that
+    expired, and anyone else's, are not this hold.
     """
-    from .payments import hold_reference
+    from .payments import current_hold, hold_reference
 
-    now = time.time()
-    holds = [
-        row for row in await store.query("confirmations", user_id, limit=20)
-        if row.get("userId") == user_id and row.get("sessionId") == session_id
-        and row.get("cartId") == cart_id and row.get("status") == "pending"
-        and float(row.get("expiresAt", 0)) > now
-    ]
-    if not holds:
+    rows = await store.query("confirmations", user_id, limit=20)
+    hold = current_hold(rows, cart_id, user_id=user_id, session_id=session_id, now=time.time())
+    if hold is None:
         return None
-    hold = max(holds, key=lambda row: float(row.get("createdAt") or 0))
     summary = hold.get("summary") or {}
     return {
         "awaiting_user_confirmation": True,

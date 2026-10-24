@@ -164,14 +164,18 @@ async def _retire_open_holds(cart_id: str) -> int:
     Best-effort by construction. A token minted concurrently with this sweep survives it,
     and a store that cannot answer must not stop a shopper being quoted a price — so a
     failure here is logged and the quote goes ahead. What actually holds the line is the
-    derived order id in :func:`confirm_checkout`, which the store refuses to write twice.
+    derived order id in :func:`confirm_checkout`, which the store refuses to write twice —
+    and, for a hold this sweep missed, the quote about to be minted: every reader decides by
+    the newest record for the cart (``payments.current_hold``), so a hold left behind is
+    superseded rather than live. A closing record is not an open hold and is left alone: it
+    is what keeps an earlier hold closed if the newer one goes.
     """
     try:
         rows = await store.query("confirmations", limit=50)
         retired = 0
         for row in rows:
             token = str(row.get("id") or "")
-            if not token or str(row.get("cartId") or "") != cart_id:
+            if not token or str(row.get("cartId") or "") != cart_id or row.get("status") != payments.HOLD_OPEN:
                 continue
             if await store.delete("confirmations", token):
                 retired += 1
@@ -181,6 +185,25 @@ async def _retire_open_holds(cart_id: str) -> int:
             "checkout: could not retire open holds for cart %s", cart_id, exc_info=True
         )
         return 0
+
+
+async def _close_purchase(hold: dict[str, Any], cart_id: str, held: list[dict[str, Any]]) -> None:
+    """Record that ``hold`` — just redeemed — closed this cart's approval.
+
+    Written after the redeem, never before it: the approval is already spent here, and a
+    store that cannot take this write must not cost the shopper an order they agreed to.
+    So it is logged, not raised. After an order, the cart's own ordered status and the
+    derived order id still stand behind it. After a payment that did not complete, a hold
+    the re-quote sweep also missed can be offered again until it expires: the one case that
+    takes both of those best-effort writes failing.
+    """
+    try:
+        await store.upsert("confirmations", policy.closing_document(
+            user_id=str(hold.get("userId") or ""), session_id=str(hold.get("sessionId") or ""), cart_id=cart_id,
+            closed_by="redemption", holds=[row for row in held if str(row.get("cartId") or "") == cart_id],
+        ))
+    except Exception:  # noqa: BLE001 - see the docstring
+        logger.warning("checkout: could not record that cart %s's approval was used", cart_id, exc_info=True)
 
 
 def _now() -> str:
@@ -1292,6 +1315,30 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
         raise ToolError(decision.code, decision.message, decision.remedy, **decision.extra)
     assert record is not None
 
+    # Valid is not current. A later quote for this cart replaces this hold, a withdrawal
+    # closes it, and so does redeeming another hold for the cart — and each can leave it in
+    # the store, because the sweep that deletes replaced holds is best-effort. A hold nobody
+    # can see on the approval card must not be redeemable. The newest record for the cart
+    # decides, as it does for every reader of holds.
+    held = await store.query("confirmations", limit=payments.HOLD_REFERENCE_WINDOW)
+    current = payments.hold_is_current(
+        record, held, user_id=record.get("userId") or None, session_id=record.get("sessionId") or None,
+    )
+    if not current:
+        telemetry.guardrail_event(
+            "confirmation_rejected",
+            action="blocked",
+            detail="confirmation_superseded",
+            cart_id=doc.get("id"),
+        )
+        raise ToolError(
+            "confirmation_superseded",
+            "That approval is no longer open: a newer quote replaced it, it was withdrawn, or "
+            "the cart's approval was already used. This request ordered nothing.",
+            "Check the cart's status first; if it is not ordered, request checkout again, show "
+            "the shopper the total, and confirm on their answer.",
+        )
+
     # Consent is established; whether the shop can still fill the order is a separate
     # question, and it has to be asked here rather than only when the total was quoted.
     # ``_VOLATILE`` leaves ``in_stock`` out of the digest on the grounds that this check
@@ -1409,6 +1456,11 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
             "second time.",
             "Check the order history before requesting checkout again.",
         )
+
+    # The approval is spent, and the redeemed hold is gone with it: record that this cart's
+    # approval was closed, so an earlier hold the re-quote sweep could not delete does not
+    # become the newest record again — whether the order is written or the payment fails.
+    await _close_purchase(record, str(doc["id"]), held)
 
     # Payment, after the redeem and before the order is written. The ledger claim inside
     # ``execute`` is the arbiter for money the way the order's derived id is for the
@@ -1627,29 +1679,59 @@ async def cancel_checkout(confirmation_id: str | None = None) -> dict[str, Any]:
     cart_id = str(cart.get("id")) if cart else ""
 
     token = str(confirmation_id or "").strip()
-    if not token:
-        now = time.time()
-        live = [
-            r for r in await store.query("confirmations", limit=20)
-            if r.get("cartId") == cart_id and float(r.get("expiresAt", 0)) > now
-        ]
-        live.sort(key=lambda r: float(r.get("createdAt", 0)), reverse=True)
-        token = str(live[0].get("id", "")) if live else ""
+    if token:
+        # What a decline withdraws is the cart's outstanding approval. A named hold of this
+        # conversation says which cart; the approval withdrawn is that cart's current one,
+        # which a later quote may have replaced. Another conversation's is not this decline's.
+        named = await store.read("confirmations", token)
+        if named and named.get("cartId") and named.get("sessionId") == telemetry.current_context().session_id:
+            cart_id = str(named["cartId"])
 
-    if not token:
-        # Not an error. "Not yet" said when nothing is pending is a shopper being
-        # careful, and answering care with a failure teaches them not to say it.
+    rows = await store.query("confirmations", limit=payments.HOLD_REFERENCE_WINDOW) if cart_id else []
+    hold = payments.current_hold(rows, cart_id, now=time.time()) if cart_id else None
+
+    # Not an error either way. "Not yet" said when nothing is pending is a shopper being
+    # careful, and answering care with a failure teaches them not to say it. Said about a
+    # cart already ordered, it is not "nothing was placed" — whatever holds the store still
+    # has for it, since the closing record a redemption leaves is best-effort.
+    ordered = cart if cart and str(cart.get("id")) == cart_id and cart.get("status") == "ordered" else None
+    if ordered or hold is None:
         return {
             "cancelled": False,
             "cart_id": cart_id,
             "simulated": True,
-            "message": "Nothing was waiting to be confirmed, so nothing was placed.",
+            "message": (
+                f"This cart was already ordered as {ordered.get('orderReference')}, so there was no "
+                "approval left to withdraw."
+                if ordered else "Nothing was waiting to be confirmed, so nothing was placed."
+            ),
         }
 
-    record = await store.read("confirmations", token)
-    await store.delete("confirmations", token)
+    # The decision is recorded first, as the newest record for the cart: it is what keeps an
+    # earlier hold the re-quote sweep could not delete from coming back once this one goes.
+    # If it cannot be written, nothing has been withdrawn and the tool fails as it would on
+    # any store error. Then the hold is deleted — the same one-winner step a redemption
+    # takes, so exactly one of the two gets it.
+    token = str(hold["id"])
+    await store.upsert("confirmations", policy.closing_document(
+        user_id=str(hold.get("userId") or ""), session_id=str(hold.get("sessionId") or ""), cart_id=cart_id,
+        closed_by="withdrawal", holds=[row for row in rows if str(row.get("cartId") or "") == cart_id],
+    ))
+    released = await store.delete("confirmations", token)
+    if not released:
+        # Spent or retired between the read and the delete. The withdrawal record still
+        # closes it for every later reader, but whether it was used first is not known here.
+        return {
+            "cancelled": False,
+            "cart_id": cart_id,
+            "simulated": True,
+            "message": (
+                "That approval was no longer open — it may have just been used or replaced. "
+                "Check the order before doing anything else."
+            ),
+        }
 
-    quoted = float((record or {}).get("totalUsd") or 0.0)
+    quoted = float(hold.get("totalUsd") or 0.0)
     telemetry.business_event(
         "checkout_declined",
         cart_id=cart_id,

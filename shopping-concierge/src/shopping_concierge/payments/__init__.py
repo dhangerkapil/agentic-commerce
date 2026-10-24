@@ -57,14 +57,18 @@ and telemetry and reads the customer organization's Key Vault with its own ident
 from __future__ import annotations
 
 from .provider import (
+    HOLD_OPEN,
+    HOLD_REFERENCE_WINDOW,
     PaymentOutcome,
     PaymentRefusal,
     Purchase,
     claim_finalization,
     committed_purchase,
+    current_hold,
     deliver_owed_report,
     finish_finalization,
     get_provider,
+    hold_is_current,
     hold_reference,
     intake_assurance,
     keeps_records,
@@ -77,14 +81,18 @@ from .readiness import observe, probe, summary
 from .settings import payment_settings
 
 __all__ = [
+    "HOLD_OPEN",
+    "HOLD_REFERENCE_WINDOW",
     "PaymentOutcome",
     "PaymentRefusal",
     "Purchase",
     "claim_finalization",
     "committed_purchase",
+    "current_hold",
     "deliver_owed_report",
     "finish_finalization",
     "get_provider",
+    "hold_is_current",
     "hold_reference",
     "intake_assurance",
     "keeps_records",

@@ -202,23 +202,27 @@ def _refuse(reason: str, budget: TurnBudget | None = None) -> None:
 
 
 def _earlier_pending_holds(holds: list[dict[str, Any]], owner: tuple[str, str, str], itinerary_id: str) -> list[dict[str, Any]]:
-    """Unexpired holds on this itinerary that this traveller's session prepared in an earlier turn.
+    """The hold on this itinerary that can still be approved, if this traveller's session
+    prepared it in an earlier turn: at most one.
 
-    A hold must name the turn it was prepared on: without one, "an earlier turn" is unproven.
+    The newest record for the itinerary decides (``payments.current_hold``), so a hold a
+    later quote replaced, or one the traveller declined, is never offered — even when the
+    sweep that deletes replaced holds failed. A hold must name the turn it was prepared on:
+    without one, "an earlier turn" is unproven.
     """
-    return [
-        row for row in holds
-        if row.get("userId") == owner[0] and row.get("sessionId") == owner[1]
-        and row.get("itineraryId") == itinerary_id and row.get("status") == "pending"
-        and row.get("turnId") and row.get("turnId") != owner[2] and float(row.get("expiresAt", 0)) > time.time()
-    ]
+    from .payments import current_hold
+
+    hold = current_hold(holds, itinerary_id, user_id=owner[0], session_id=owner[1], now=time.time())
+    return [hold] if hold and hold.get("turnId") and hold.get("turnId") != owner[2] else []
 
 
 async def routing_facts() -> dict[str, Any]:
     owner = _owner()
     itinerary = await store.current_itinerary(owner[1], owner[0])
-    holds = await store.query("confirmations", owner[0], limit=20) if itinerary else []
-    pending = bool(itinerary) and bool(_earlier_pending_holds(holds, owner, itinerary["id"]))
+    # A booked trip has no approval waiting, whatever holds remain in the store.
+    open_trip = bool(itinerary) and itinerary.get("status") != "booked"
+    holds = await store.query("confirmations", owner[0], limit=20) if open_trip else []
+    pending = open_trip and bool(_earlier_pending_holds(holds, owner, itinerary["id"]))
     return {"commerce_status": itinerary.get("status") if itinerary else None, "pending_confirmation": pending}
 
 
@@ -241,7 +245,7 @@ async def specialist_context(role: str) -> str:
         f"- Current itinerary: {itinerary['id']} (status: {itinerary.get('status')})"
         if itinerary else "- Current itinerary: none",
     ]
-    if role == TRANSACTION_SPECIALIST and itinerary:
+    if role == TRANSACTION_SPECIALIST and itinerary and itinerary.get("status") != "booked":
         holds = _earlier_pending_holds(await store.query("confirmations", owner[0], limit=20), owner, itinerary["id"])
         if holds:
             newest = max(holds, key=lambda row: float(row.get("createdAt") or 0))

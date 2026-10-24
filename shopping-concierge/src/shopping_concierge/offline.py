@@ -1317,32 +1317,29 @@ async def _recall_need() -> str:
 # --------------------------------------------------------------------------------
 
 async def _pending_confirmation() -> str:
-    """The id of a live confirmation for *this session's* cart, if there is one.
+    """The id of a confirmation for *this session's* cart that can still be approved, if any.
 
     Read from the store rather than held on the planner. A confirmation issued by the
     live agent and one issued here are the same document in the same container, and a
     planner with its own private notion of "pending" would disagree with the tool that
     validates it.
 
-    Matched on ``cartId`` rather than on a session field, because the confirmation
-    document deliberately has no session on it — what it authorises is a cart and an
-    amount. Carts *are* session-scoped, so binding through the cart gives the same
-    isolation without a second, weaker copy of it. Expiry is filtered here as well as
-    inside ``validate_confirmation``: an expired id would be refused either way, but
-    offering it and then refusing it reads as a bug to the shopper.
+    Matched on ``cartId``: carts are session-scoped, so binding through the cart gives
+    the session's isolation. The newest record for the cart decides
+    (``payments.current_hold``), as it does for the approval card and for the confirm
+    step: a hold a later quote replaced, or whose approval the shopper withdrew, is not
+    offered — a bare "yes" after "no" must find nothing to redeem even if the sweep that
+    deletes replaced holds failed. Expiry is filtered here as well as inside
+    ``validate_confirmation``: an expired id would be refused either way, but offering it
+    and then refusing it reads as a bug to the shopper.
     """
+    from .payments import current_hold
+
     cart = await store.current_cart()
     if not cart or cart.get("status") == "ordered":
         return ""
-    now = time.time()
-    live = [
-        r for r in await store.query("confirmations", limit=20)
-        if r.get("cartId") == cart.get("id") and float(r.get("expiresAt", 0)) > now
-    ]
-    if not live:
-        return ""
-    live.sort(key=lambda r: float(r.get("createdAt", 0)), reverse=True)
-    return str(live[0].get("id", ""))
+    hold = current_hold(await store.query("confirmations", limit=20), str(cart.get("id") or ""), now=time.time())
+    return str(hold.get("id", "")) if hold else ""
 
 
 _WORD_RE = re.compile(r"[a-z0-9]+")

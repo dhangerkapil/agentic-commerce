@@ -20,11 +20,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
 
-from shopping_concierge import api, payments, store, telemetry
+from shopping_concierge import api, payments, policy, store, telemetry
 from shopping_concierge.agent import CLIENT_USER_HEADER
 
 NEED = "I need headphones for long flights, budget 300"
@@ -256,8 +257,9 @@ def test_declining_at_the_gate_cancels_rather_than_waits(client):
 # --------------------------------------------------------------------------------
 
 def _holds(user: str = "gate-user", session: str = "gate") -> list[dict]:
+    """This conversation's holds. The record that an approval was closed is not a hold."""
     rows = asyncio.run(store.query("confirmations", user, limit=20))
-    return [r for r in rows if r.get("sessionId") == session]
+    return [r for r in rows if r.get("sessionId") == session and r.get("status") != policy.CLOSED]
 
 
 def test_the_approval_card_names_its_hold_by_a_reference_and_never_by_the_id(client):
@@ -319,3 +321,172 @@ def test_a_card_whose_hold_cannot_be_matched_is_shown_unnamed(client, monkeypatc
     monkeypatch.setattr(outcome, "pending_confirmation", unreadable if read_back == "unreadable" else different)
     pending = _turn(client, "check out")["pending_confirmation"]
     assert pending["awaiting_user_confirmation"] is True and "hold_reference" not in pending
+
+
+# --------------------------------------------------------------------------------
+# A withdrawn approval stays withdrawn
+# --------------------------------------------------------------------------------
+
+async def _failed_sweep(cart_id: str) -> int:
+    """``_retire_open_holds``'s own answer when the store cannot be swept: nothing retired."""
+    return 0
+
+
+def test_withdrawing_a_requote_does_not_bring_back_the_quote_it_replaced(client, monkeypatch):
+    """The 02:26Z review's sequence, through the real routes: quote, a re-quote whose sweep of
+    the first quote failed, the shopper's "no", a reload. Withdrawing deleted the re-quote, and
+    the first quote — still in the store, unexpired — was restored as the approval waiting, and
+    a later bare "yes" would have ordered it. The withdrawal is now the newest record for the
+    cart, so the first quote stays closed until a new quote is asked for."""
+    from shopping_concierge.tools import checkout
+
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _fill_cart(client)
+    first = _turn(client, "check out")["pending_confirmation"]
+    monkeypatch.setattr(checkout, "_retire_open_holds", _failed_sweep)
+    second = _turn(client, "check out")["pending_confirmation"]
+    assert first["hold_reference"] != second["hold_reference"] and len(_holds()) == 2
+
+    cancelled = _turn(client, "no, cancel that order")
+    assert cancelled["pending_confirmation"] is None and "confirmation_withdrawn" in _guardrails(cancelled)
+    [left] = _holds()
+    assert payments.hold_reference(left["id"]) == first["hold_reference"], "the first quote is still stored"
+    assert client.get("/api/session/gate", headers=head).json()["pending_confirmation"] is None
+
+    after = _turn(client, "yes")
+    assert after["order"] is None and after["cart"]["cart_status"] == "draft"
+    assert not [t for t in after["tool_calls"] if t["name"] == "confirm_checkout"]
+
+    # Asking again quotes afresh, and that quote is the one that orders.
+    third = _turn(client, "check out")["pending_confirmation"]
+    assert third["hold_reference"] not in (first["hold_reference"], second["hold_reference"])
+    assert client.get("/api/session/gate", headers=head).json()["pending_confirmation"]["hold_reference"] \
+        == third["hold_reference"]
+    placed = _turn(client, "yes")
+    assert placed["order"]["confirmed"] is True and placed["order"]["order_total_usd"] == third["order_total_usd"]
+
+
+def test_an_ordinary_withdrawal_is_kept_across_a_reload(client):
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _fill_cart(client)
+    _turn(client, "check out")
+    assert _turn(client, "no")["pending_confirmation"] is None
+    assert _holds() == [] and client.get("/api/session/gate", headers=head).json()["pending_confirmation"] is None
+    again = _turn(client, "check out")["pending_confirmation"]
+    assert client.get("/api/session/gate", headers=head).json()["pending_confirmation"]["hold_reference"] \
+        == again["hold_reference"]
+    assert _turn(client, "yes")["order"]["confirmed"] is True
+
+
+def test_a_withdrawal_in_one_conversation_leaves_another_conversations_approval_alone(client):
+    """The same shopper, two conversations, each with its own cart and approval."""
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _fill_cart(client)
+    _fill_cart(client, session="other")
+    _turn(client, "check out")
+    theirs = _turn(client, "check out", session="other")["pending_confirmation"]
+    _turn(client, "no")
+    assert client.get("/api/session/gate", headers=head).json()["pending_confirmation"] is None
+    kept = client.get("/api/session/other", headers=head).json()["pending_confirmation"]
+    assert kept["hold_reference"] == theirs["hold_reference"]
+    assert _turn(client, "yes", session="other")["order"]["confirmed"] is True
+
+
+def test_the_requote_sweep_keeps_the_closing_record(client):
+    """A re-quote retires the cart's open holds and leaves the closing record, which is kept
+    until it expires: if the new quote goes too, nothing older than the withdrawal comes back."""
+    _fill_cart(client)
+    _turn(client, "check out")
+    _turn(client, "no")
+    _turn(client, "check out")
+    rows = asyncio.run(store.query("confirmations", "gate-user", limit=20))
+    assert sorted(r["status"] for r in rows if r.get("sessionId") == "gate") == [policy.CLOSED, "pending"]
+
+
+def test_an_order_does_not_bring_back_the_quote_a_failed_sweep_left_behind(client, monkeypatch):
+    """This round's code review: redeeming deletes the hold it redeems, and a deleted hold says
+    nothing about the ones before it. With the re-quote's sweep failed, ordering on the re-quote
+    left the first quote — still stored, unexpired — as the newest record for the cart, and a
+    later "no" withdrew it with "Nothing was ordered". The redemption leaves a closing record."""
+    from shopping_concierge.tools import checkout
+
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _fill_cart(client)
+    first = _turn(client, "check out")["pending_confirmation"]
+    monkeypatch.setattr(checkout, "_retire_open_holds", _failed_sweep)
+    _turn(client, "check out")
+    placed = _turn(client, "yes")["order"]
+    assert placed["confirmed"] is True
+    [left] = _holds()
+    assert payments.hold_reference(left["id"]) == first["hold_reference"], "the first quote is still stored"
+    rows = asyncio.run(store.query("confirmations", "gate-user", limit=20))
+    assert sorted(r["status"] for r in rows) == [policy.CLOSED, "pending"]
+    assert client.get("/api/session/gate", headers=head).json()["pending_confirmation"] is None
+
+    for said in ("no, cancel that order", "yes"):
+        answer = _turn(client, said)
+        assert "Nothing was ordered" not in answer["reply"] and "confirmation_withdrawn" not in _guardrails(answer)
+        assert not [t for t in answer["tool_calls"] if t["name"] == "confirm_checkout"]
+    assert len(_holds()) == 1, "nothing was withdrawn or spent"
+    assert len(asyncio.run(store.query("orders", "gate-user", limit=10))) == 1
+
+
+def test_an_ordered_cart_offers_and_withdraws_nothing_even_without_its_closing_record(client, monkeypatch):
+    """The closing record a redemption leaves is best-effort — a store that cannot take it must not
+    cost the shopper the order they agreed to — so the cart's own ordered status closes it too, for
+    every reader that has the cart: the reload, routing, the live specialist and a withdrawal."""
+    from shopping_concierge import orchestration
+    from shopping_concierge.tools import checkout
+
+    head = {CLIENT_USER_HEADER: "gate-user"}
+    _fill_cart(client)
+    first = _turn(client, "check out")["pending_confirmation"]
+    monkeypatch.setattr(checkout, "_retire_open_holds", _failed_sweep)
+    _turn(client, "check out")
+    real_upsert = store.upsert
+
+    async def closing_fails(container: str, doc: dict, **kwargs):
+        if container == "confirmations" and doc.get("status") == policy.CLOSED:
+            raise RuntimeError("store unavailable")
+        return await real_upsert(container, doc, **kwargs)
+
+    monkeypatch.setattr(store, "upsert", closing_fails)
+    placed = _turn(client, "yes")["order"]
+    assert placed["confirmed"] is True, "a closing record that cannot be written costs no order"
+    [stale] = asyncio.run(store.query("confirmations", "gate-user", limit=20))
+    assert payments.hold_reference(stale["id"]) == first["hold_reference"], "no closing record was written"
+    assert client.get("/api/session/gate", headers=head).json()["pending_confirmation"] is None
+
+    store.set_current_user("gate-user")
+    telemetry.bind_session("gate", "gate-user", "turn-after")
+    policy.note_input_signals(())
+    policy.note_turn_message("no, hold off")
+    assert asyncio.run(orchestration.routing_facts()) == {"commerce_status": "ordered", "pending_confirmation": False}
+    assert "confirmation_id" not in asyncio.run(orchestration.specialist_context(orchestration.TRANSACTION_SPECIALIST))
+    answer = asyncio.run(checkout.cancel_checkout())
+    assert answer["cancelled"] is False and placed["order_reference"] in answer["message"]
+    assert [h["id"] for h in _holds()] == [stale["id"]], "nothing was withdrawn"
+
+
+def test_the_live_specialist_is_offered_only_the_hold_that_can_still_be_approved():
+    """Live routing and the transaction specialist's context read holds through
+    ``_earlier_pending_holds``: the newest record for the cart decides there too."""
+    from shopping_concierge import orchestration
+
+    now = time.time()
+    owner = ("gate-user", "gate", "turn-now")
+
+    def hold(hold_id: str, at: float, turn: str = "turn-earlier") -> dict:
+        return {"id": hold_id, "userId": "gate-user", "sessionId": "gate", "cartId": "cart-a", "turnId": turn,
+                "createdAt": at, "expiresAt": at + 600, "status": "pending"}
+
+    first = hold("cnf-1", now - 30)
+    withdrawn = policy.closing_document(user_id="gate-user", session_id="gate", cart_id="cart-a",
+                                        closed_by="withdrawal", now=now - 10)
+    redeemed = policy.closing_document(user_id="gate-user", session_id="gate", cart_id="cart-a",
+                                       closed_by="redemption", now=now - 10)
+    assert orchestration._earlier_pending_holds([first], owner, "cart-a") == [first]
+    assert orchestration._earlier_pending_holds([withdrawn, first], owner, "cart-a") == []
+    assert orchestration._earlier_pending_holds([redeemed, first], owner, "cart-a") == []
+    assert orchestration._earlier_pending_holds([hold("cnf-2", now - 5, "turn-now"), first], owner, "cart-a") == []
+    assert orchestration._earlier_pending_holds([first], ("gate-user", "elsewhere", "turn-now"), "cart-a") == []
