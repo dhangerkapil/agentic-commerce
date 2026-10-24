@@ -4668,9 +4668,10 @@ def test_a_withdrawal_that_loses_the_hold_to_another_step_does_not_say_nothing_w
     assert [r["status"] for r in rows if r.get("cartId") == cart_id] == [policy.CLOSED]
 
 
-def test_naming_another_conversations_hold_withdraws_only_this_conversations_approval(client):
-    """A decline is this conversation's. A hold of another conversation, named by id, does not
-    redirect it: this conversation's approval is withdrawn, and the other one is left alone."""
+def test_naming_another_conversations_hold_withdraws_nothing(client):
+    """The 03:35Z hourly review: a name that was not this conversation's open approval was treated
+    as no name at all, and this conversation's approval was withdrawn instead. A hold of another
+    conversation, named by id, now withdraws nothing, in either conversation."""
     _, mine = _quote(client)
     for said in (NEED, ADD, "check out"):
         client.post("/api/chat", json={"message": said, "session_id": "other"},
@@ -4679,8 +4680,74 @@ def test_naming_another_conversations_hold_withdraws_only_this_conversations_app
     [theirs] = [r["id"] for r in rows if r.get("sessionId") == "other" and r.get("status") == "pending"]
 
     _as_turn("consent-user", "consent", "turn-no", "no, hold off")
-    assert asyncio.run(checkout.cancel_checkout(confirmation_id=theirs))["cancelled"] is True
-    assert asyncio.run(store.read("confirmations", mine)) is None
-    assert asyncio.run(store.read("confirmations", theirs)) is not None
-    kept = client.get("/api/session/other", headers={CLIENT_USER_HEADER: "consent-user"}).json()
-    assert kept["pending_confirmation"]["hold_reference"] == payments.hold_reference(theirs)
+    answer = asyncio.run(checkout.cancel_checkout(confirmation_id=theirs))
+    assert answer["cancelled"] is False and "nothing was withdrawn" in answer["message"]
+    assert asyncio.run(store.query("confirmations", "consent-user", limit=20)) == rows, "nothing written or deleted"
+    for session, hold in (("consent", mine), ("other", theirs)):
+        kept = client.get(f"/api/session/{session}", headers={CLIENT_USER_HEADER: "consent-user"}).json()
+        assert kept["pending_confirmation"]["hold_reference"] == payments.hold_reference(hold)
+
+
+@pytest.mark.parametrize("named", ["missing", "replaced", "expired"])
+def test_a_name_that_is_not_this_conversations_open_approval_withdraws_nothing(client, monkeypatch, named):
+    """The same review's case: a confirmation_id naming no hold withdrew the cart's current approval.
+    A name must be this conversation's open approval — the newest record for its cart, unexpired —
+    or nothing is written or deleted, and the answer says so. Naming the open one withdraws it."""
+    import time
+
+    cart_id, first = _quote(client)
+    if named == "replaced":
+        monkeypatch.setattr(checkout, "_retire_open_holds", _failed_sweep)
+        client.post("/api/chat", json={"message": "check out", "session_id": "consent"},
+                    headers={CLIENT_USER_HEADER: "consent-user"})
+    if named == "expired":
+        lapsed = asyncio.run(store.read("confirmations", first, "consent-user"))
+        lapsed["expiresAt"] = time.time() - 1
+        asyncio.run(store.upsert("confirmations", lapsed))
+    before = asyncio.run(store.query("confirmations", "consent-user", limit=20))
+
+    _as_turn("consent-user", "consent", "turn-no", "no, hold off")
+    answer = asyncio.run(checkout.cancel_checkout(confirmation_id="cnf-not-a-hold" if named == "missing" else first))
+    assert answer["cancelled"] is False and "nothing was withdrawn" in answer["message"]
+    assert asyncio.run(store.query("confirmations", "consent-user", limit=20)) == before, "nothing written or deleted"
+    if named != "expired":
+        [open_one] = [r["id"] for r in _open_holds("consent-user") if named == "missing" or r["id"] != first]
+        assert asyncio.run(checkout.cancel_checkout(confirmation_id=open_one))["cancelled"] is True
+        assert asyncio.run(store.read("confirmations", open_one)) is None
+
+
+def test_a_turn_cancelled_while_its_redemption_is_recorded_still_places_the_order(client, monkeypatch):
+    """The same review: the redemption's closing record was awaited between the redeem and the
+    protected payment-and-order unit, so a turn cancelled while that write waited left the approval
+    spent and nothing started. The record is now the unit's first step, and the order is placed."""
+    from shopping_concierge.payments import provider as rail_module
+
+    cart_id, hold_id = _quote(client)
+    _as_turn("consent-user", "consent", "turn-yes", "yes, place the order")
+    real_upsert = store.upsert
+
+    async def drive() -> None:
+        entered, released = asyncio.Event(), asyncio.Event()
+
+        async def held_closing(container: str, doc: dict, **kwargs):
+            if container == "confirmations" and doc.get("closedBy") == "redemption":
+                entered.set()
+                await released.wait()
+            return await real_upsert(container, doc, **kwargs)
+
+        monkeypatch.setattr(store, "upsert", held_closing)
+        turn = asyncio.create_task(checkout.confirm_checkout(confirmation_id=hold_id, cart_id=cart_id))
+        await asyncio.wait_for(entered.wait(), 3)
+        assert await store.read("confirmations", hold_id, "consent-user") is None, "redeemed before it is recorded"
+        unit = list(rail_module._running)
+        assert unit, "the closing write runs inside the protected unit"
+        turn.cancel()
+        released.set()
+        with pytest.raises(asyncio.CancelledError):
+            await turn
+        await asyncio.wait_for(asyncio.gather(*unit), 3)
+
+    asyncio.run(drive())
+    assert len(_orders("consent-user")) == 1
+    rows = asyncio.run(store.query("confirmations", "consent-user", limit=20))
+    assert [r.get("closedBy") for r in rows] == ["redemption"]

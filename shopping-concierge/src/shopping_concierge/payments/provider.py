@@ -208,7 +208,7 @@ HOLD_REFERENCE_WINDOW = 20
 #: The fields a hold names what it would pay for by: a cart, or an itinerary.
 _HOLD_PURCHASE_KEYS = ("cartId", "itineraryId")
 #: The one status of a hold that can still be approved. A hold that was declined, and the
-#: record of a withdrawn approval, carry another: they are closed.
+#: record that a purchase's approval was withdrawn or used, carry another: they are closed.
 HOLD_OPEN = "pending"
 
 
@@ -252,9 +252,9 @@ def hold_is_current(hold: dict[str, Any], rows: list[dict[str, Any]], *, user_id
                     session_id: str | None = None) -> bool:
     """Whether ``hold`` can still be approved, as far as ``rows`` show: it is open, it is one
     of ``rows``, and no record for the same purchase in ``rows`` — of ``user_id`` and
-    ``session_id``, when given — is newer. A later quote replaces it, and a withdrawal or a
-    decline newer than it closes it, whether or not the sweep that deletes replaced holds
-    managed to delete it. Expiry is the caller's to check. ``rows`` are the caller's newest
+    ``session_id``, when given — is newer. A later quote replaces it, and a closing record (a
+    withdrawal or a redemption) or a decline newer than it closes it, whether or not the sweep
+    that deletes replaced holds managed to delete it. Expiry is the caller's to check. ``rows`` are the caller's newest
     records, newest first: a record newer than ``hold`` is in them whenever ``hold`` is, and a
     hold older than all of them — one no approval card could show — is not current."""
     if hold.get("status") != HOLD_OPEN or not any(row.get("id") == hold.get("id") for row in rows):
@@ -269,9 +269,9 @@ def current_hold(rows: list[dict[str, Any]], purchase: str, *, user_id: str | No
     """The hold that can still be approved for ``purchase``, or ``None``: the newest of the
     purchase's records in ``rows``, if it is an open hold — and, with ``now``, unexpired.
 
-    The newest record decides, not the newest open one: a withdrawal record, a declined hold
-    or a newer expired quote closes every older hold for the purchase, so a hold the sweep
-    could not delete is never brought back by removing the one that replaced it.
+    The newest record decides, not the newest open one: a closing record, a declined hold or
+    a newer expired quote closes every older hold for the purchase, so a hold the sweep could
+    not delete is never brought back by withdrawing or using the one that replaced it.
     """
     records = _purchase_records(rows, purchase, user_id, session_id)
     if not records:
@@ -288,8 +288,8 @@ async def _owned_hold(handle: str, principal: PaymentPrincipal) -> dict[str, Any
 
     A reference is looked for only among the caller's own newest holds from this
     conversation. Either way, the hold must be the current one for its purchase
-    (:func:`hold_is_current`): one a later quote replaced, or whose approval was withdrawn
-    or declined, is not it, even where the sweep that retires replaced holds could not
+    (:func:`hold_is_current`): one a later quote replaced, or whose approval was withdrawn,
+    declined or used, is not it, even where the sweep that retires replaced holds could not
     delete it. Whatever is found is then checked as an id is.
     """
     rows = [row for row in await store.query("confirmations", principal.user_id, limit=HOLD_REFERENCE_WINDOW)

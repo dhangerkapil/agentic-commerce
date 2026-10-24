@@ -1457,11 +1457,6 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
             "Check the order history before requesting checkout again.",
         )
 
-    # The approval is spent, and the redeemed hold is gone with it: record that this cart's
-    # approval was closed, so an earlier hold the re-quote sweep could not delete does not
-    # become the newest record again — whether the order is written or the payment fails.
-    await _close_purchase(record, str(doc["id"]), held)
-
     # Payment, after the redeem and before the order is written. The ledger claim inside
     # ``execute`` is the arbiter for money the way the order's derived id is for the
     # order: two redemptions for one cart cannot both reach a provider. A payment that did
@@ -1477,7 +1472,14 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
     # landed, the order is left to ``recover_order``, from the record kept with the claim.
     # On a real rail the insert is made under the payment's finalization claim, so a reversal
     # of the authorization that paid for it is refused while the order may be written.
+    #
+    # The unit's first step records that this cart's approval was used: the redeemed hold is
+    # gone, and an earlier hold the re-quote sweep could not delete must not become the newest
+    # record again, whether the order is written or the payment fails. It is inside the unit
+    # because nothing may wait between the redeem and the protected work — a turn cancelled
+    # while that write waited would leave the approval spent and nothing started.
     async def pay_then_insert() -> tuple[payments.PaymentOutcome, dict[str, Any] | None, str, dict[str, Any]]:
+        await _close_purchase(record, str(doc["id"]), held)
         paid = await rail.execute(purchase)
         if not paid.committed:
             return paid, None, "not_paid", {}
@@ -1680,15 +1682,31 @@ async def cancel_checkout(confirmation_id: str | None = None) -> dict[str, Any]:
 
     token = str(confirmation_id or "").strip()
     if token:
-        # What a decline withdraws is the cart's outstanding approval. A named hold of this
-        # conversation says which cart; the approval withdrawn is that cart's current one,
-        # which a later quote may have replaced. Another conversation's is not this decline's.
+        # A named approval is withdrawn only if it is this conversation's open one: the newest
+        # record for its cart, unexpired. A name that resolves to anything else — nothing,
+        # another conversation's, or a hold a later record replaced or closed — is not a request
+        # to withdraw some other approval, so nothing is written or deleted, and the answer
+        # says so. Omitting the name withdraws the current cart's approval, as before.
         named = await store.read("confirmations", token)
-        if named and named.get("cartId") and named.get("sessionId") == telemetry.current_context().session_id:
-            cart_id = str(named["cartId"])
-
-    rows = await store.query("confirmations", limit=payments.HOLD_REFERENCE_WINDOW) if cart_id else []
-    hold = payments.current_hold(rows, cart_id, now=time.time()) if cart_id else None
+        named_cart = str(named.get("cartId") or "") if named else ""
+        rows = await store.query("confirmations", limit=payments.HOLD_REFERENCE_WINDOW) if named_cart else []
+        hold = payments.current_hold(
+            rows, named_cart, session_id=telemetry.current_context().session_id, now=time.time(),
+        ) if named_cart else None
+        if hold is None or str(hold.get("id")) != token:
+            return {
+                "cancelled": False,
+                "cart_id": cart_id,
+                "simulated": True,
+                "message": (
+                    "That approval is not one this conversation has open, so nothing was withdrawn. "
+                    "Check what is waiting for the shopper's answer before withdrawing anything."
+                ),
+            }
+        cart_id = named_cart
+    else:
+        rows = await store.query("confirmations", limit=payments.HOLD_REFERENCE_WINDOW) if cart_id else []
+        hold = payments.current_hold(rows, cart_id, now=time.time()) if cart_id else None
 
     # Not an error either way. "Not yet" said when nothing is pending is a shopper being
     # careful, and answering care with a failure teaches them not to say it. Said about a
