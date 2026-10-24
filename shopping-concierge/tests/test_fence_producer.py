@@ -4,8 +4,9 @@ wired to fakes, with every connection off this machine refused.
 docs/13, "Releasing an authorization after an ambiguous write". The producer runs only when a
 test calls it: no application module imports it, and it refuses a durable store. These tests drive
 it through each answer the store can give at the key — its own fence created, or landed after a
-lost reply; nothing there; this payment's own order or booking, another genuine one, or a row that
-is not a genuine purchase at all; another fence, or a malformed one; a store that does not answer —
+lost reply; nothing there; this payment's own order or booking, bound to its payment record and
+attempt by every binding, a genuine one that is not so bound, or a row that is not a genuine purchase
+at all; another fence, or a malformed one; a store that does not answer —
 and through claims that change under it, before, during and after every await, a restart in
 between, and late writers before and after the fence. Nothing is released here: production's
 ``RELEASE_PROOFS`` stays empty.
@@ -33,6 +34,10 @@ BOUGHT = "cartId" if DOMAIN == "order" else "itineraryId"
 #: attempt that paid — never a credential.
 PAID = {"provider": provider.VISA_SANDBOX, "simulated": False, "status": "authorized", "exposure": "HELD",
         "code": "", "references": {"ledger": ledger.purchase_doc_id(BUSINESS_REF), "attempt": "1"}}
+#: What a real checkout or booking keeps with the payment, before anything is sent, to write its order or
+#: booking from: the row :func:`_order` builds names the same approval, reference and cart or trip.
+KEPT = {"id": BUSINESS_REF, "userId": USER, "confirmationId": "cnf-1", REFERENCE: "REF-LATE1",
+        BOUGHT: "bought-for-the-test"}
 
 
 @pytest.fixture(autouse=True)
@@ -207,8 +212,9 @@ async def test_a_late_insert_that_lands_before_the_fence_is_the_order_on_file_an
 ):
     """The old writer's delayed insert lands between the producer's claim and its create. The create
     is refused, the key holds this payment's own order or booking, and that is recorded: the
-    reversal is refused for good, and the money stays held. No fence is made."""
-    await _authorized(rail)
+    reversal is refused for good, and the money stays held. No fence is made. The payment keeps what
+    a real checkout or booking keeps, so every binding can be checked."""
+    await _authorized_for(rail, KEPT)
     writer = await _uncertain_writer(rail)
     real_create = store.create
 
@@ -335,6 +341,84 @@ async def test_a_genuine_purchase_that_is_not_exactly_this_payments_is_a_conflic
     held = await _held()
     assert (held["state"], held["fence"]["stage"]) == ("inserting", "purchase_conflict")
     assert await _key() == before
+    _held_money(await ledger.read(BUSINESS_REF, USER))
+
+
+#: Rows naming exactly this payment's approval, reference and cart or trip whose payment does not bind them to
+#: this payment record and attempt — each with the bindings it lacks or contradicts, as kept on the claim.
+_UNBOUND = {
+    "a payment naming only that it is not simulated": (
+        lambda row: row.update(payment={"simulated": False}),
+        {"missing": ["rail", "payment record", "attempt", "payment state"], "differs": []}),
+    "no payment record named": (
+        lambda row: row["payment"]["references"].pop("ledger"), {"missing": ["payment record"], "differs": []}),
+    "no attempt named": (
+        lambda row: row["payment"]["references"].pop("attempt"), {"missing": ["attempt"], "differs": []}),
+    "no rail named": (lambda row: row["payment"].pop("provider"), {"missing": ["rail"], "differs": []}),
+    "not said whether simulated": (
+        lambda row: row["payment"].pop("simulated"), {"missing": ["simulated"], "differs": []}),
+    "references that are not a mapping": (
+        lambda row: row["payment"].update(references="pay-ledger-1"),
+        {"missing": ["payment record", "attempt"], "differs": []}),
+    "no payment named": (
+        lambda row: row.pop("payment"),
+        {"missing": ["rail", "payment record", "attempt", "payment state", "simulated"], "differs": []}),
+    "described as not authorized": (
+        lambda row: row["payment"].update(status="unknown", exposure="UNKNOWN"),
+        {"missing": [], "differs": ["payment state"]}),
+    "another rail named": (
+        lambda row: row["payment"].update(provider="unrelated-processor"), {"missing": [], "differs": ["rail"]}),
+    "another payment record named": (
+        lambda row: row["payment"]["references"].update(ledger="pay-another"),
+        {"missing": [], "differs": ["payment record"]}),
+    "another attempt named": (
+        lambda row: row["payment"]["references"].update(attempt="2"), {"missing": [], "differs": ["attempt"]}),
+    "the attempt not as text": (
+        lambda row: row["payment"]["references"].update(attempt=1), {"missing": [], "differs": ["attempt"]}),
+    "a simulated payment": (
+        lambda row: row["payment"].update(simulated=True), {"missing": [], "differs": ["simulated"]}),
+}
+
+
+@pytest.mark.parametrize("case", list(_UNBOUND))
+async def test_a_purchase_whose_payment_does_not_bind_it_to_this_record_and_attempt_is_never_recorded(rail, case):
+    """The 09:23Z review: a row naming exactly this payment's approval, reference and cart or trip, but
+    whose payment said only that it was not simulated, was recorded as this payment's purchase — an absent
+    payment record or attempt was read as a match. Every binding must now be present on both sides and
+    equal. A row whose payment names no rail, record or attempt, or another, or that it does not describe
+    as authorized, is a conflict: nothing is recorded as written, the bindings it lacked or contradicted
+    are kept on the claim, the row and the money stay as they were, and nothing is sent."""
+    await _authorized_for(rail, KEPT)
+    writer = await _uncertain_writer(rail)
+    change, binding = _UNBOUND[case]
+    row = _order()
+    change(row)
+    assert await store.create(CONTAINER, row)
+    before = await _key()
+    sent = rail.sent()
+    result = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1, take_over=writer)
+    assert result == {"stage": "purchase_conflict", "purchase": {"confirmationId": "cnf-1", "reference": "REF-LATE1"}}
+    held = await _held()
+    assert (held["state"], held["fence"]["stage"], held["fence"]["binding"]) == (
+        "inserting", "purchase_conflict", binding)
+    assert await _key() == before and rail.sent() == sent
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "order_being_recorded"}
+    _held_money(await ledger.read(BUSINESS_REF, USER))
+
+
+async def test_a_record_that_kept_no_reference_or_cart_or_trip_proves_no_purchase_its_own(rail):
+    """The binding has two sides. A payment record that kept no reference or cart or trip for its attempt —
+    which no checkout or booking here writes — cannot bind even a complete row at the key to itself: absence
+    on the record's side is no wildcard either. A conflict, with the money held."""
+    await _authorized(rail)
+    kept = (await ledger.read(BUSINESS_REF, USER))["recovery"]
+    assert REFERENCE not in kept and BOUGHT not in kept
+    assert await store.create(CONTAINER, _order())
+    result = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1)
+    assert result["stage"] == "purchase_conflict"
+    held = await _held()
+    assert (held["state"], held["fence"]["binding"]) == (
+        "inserting", {"missing": ["reference", "cart or trip"], "differs": []})
     _held_money(await ledger.read(BUSINESS_REF, USER))
 
 

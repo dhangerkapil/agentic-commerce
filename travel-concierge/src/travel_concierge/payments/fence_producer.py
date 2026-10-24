@@ -18,14 +18,15 @@ same way, or checks a proven fence again. It decides only from what the store sa
 
 - its own fence, read back with its full provenance — container, key, owner, attempt and claim
   token — at a version and never expiring: ``proven``, with the proof recorded;
-- this payment's own order or booking — a genuine, confirmed one at exactly this key, naming the
-  approval, reference and cart or trip this payment's record was made for, and paid through this
-  record at this attempt: ``purchase_on_file``, recorded as such, so the money stays held and
-  the reversal is refused for good;
-- another genuine purchase, a row that is not a genuine purchase at all, a fence with other
-  provenance or a malformed one, or a fence that vanished after this producer created it: a
-  finished stage that refuses, and the money stays held. A row that is not a genuine purchase is
-  never recorded as one, and no receipt is made from it;
+- this payment's own order or booking — a genuine, confirmed one at exactly this key, bound to
+  this payment record and attempt by every binding in :func:`_binding`, each present on both
+  sides and equal: ``purchase_on_file``, recorded as such, so the money stays held and the
+  reversal is refused for good;
+- a genuine purchase that is not so bound — it names something else, or does not name enough —
+  a row that is not a genuine purchase at all, a fence with other provenance or a malformed one,
+  or a fence that vanished after this producer created it: a finished stage that refuses, and the
+  money stays held. Nothing not so bound is ever recorded as this payment's purchase, and no
+  receipt is made from it;
 - nothing at the key after a create that may still land, or a read or a write whose outcome is
   unknown: ``uncertain``, with the claim and the stage kept for a later call. Absence is never
   proof — not after time, a restart or any number of reads.
@@ -168,8 +169,8 @@ def _authority_refusal(
 def _purchase_identity(row: Any, where: Where) -> dict[str, Any] | None:
     """What the row at the key names, when it is a genuine order or booking: confirmed, at exactly
     this key and owner, naming the approval that bought it, its reference and the cart or trip it
-    was bought for. ``None`` for anything else: a row that cannot be read as a purchase is never
-    taken for one."""
+    was bought for — and, as found, how it says it was paid. ``None`` for anything else: a row
+    that cannot be read as a purchase is never taken for one."""
     container, record_id, owner = where
     fields = PURCHASE_FIELDS.get(container)
     if fields is None or not isinstance(row, dict) or fence.is_fence(row):
@@ -183,26 +184,61 @@ def _purchase_identity(row: Any, where: Where) -> dict[str, Any] | None:
         return None
     paid = row.get("payment") if isinstance(row.get("payment"), dict) else {}
     refs = paid.get("references") if isinstance(paid.get("references"), dict) else {}
-    return {**named, "paidOnRecord": paid.get("simulated") is False,
-            "ledger": str(refs.get("ledger") or ""), "attempt": str(refs.get("attempt") or "")}
+    return {**named, "payment": {"provider": paid.get("provider"), "simulated": paid.get("simulated"),
+                                 "status": paid.get("status"), "ledger": refs.get("ledger"),
+                                 "attempt": refs.get("attempt")}}
 
 
-def _paid_for(doc: dict[str, Any], identity: dict[str, Any], where: Where, attempt: int) -> bool:
-    """Whether the purchase at the key is the one this payment paid for. It names the approval this
-    payment's record was made for and, where the record keeps them, the same reference and the
-    same cart or trip; it was paid on a rail that keeps payment records; and it names no other
-    payment record, and no other attempt, than this one."""
+def _binding(doc: dict[str, Any], identity: dict[str, Any], where: Where, attempt: int) -> dict[str, list[str]]:
+    """How the purchase at the key binds to this payment: the bindings it lacks (``missing``) and
+    those it contradicts (``differs``). It is this payment's purchase when, and only when, both
+    are empty.
+
+    Each binding is read from the row and from the payment record — the authority for the
+    payment, read after the key — and must be present on both sides and equal:
+
+    - the approval: the row's ``confirmationId``; the record's kept ``confirmationId``, else
+      its ``holdId``;
+    - the reference, and the cart or trip: the row's; those the record kept for this attempt
+      (``recovery``, which every checkout and booking writes before anything is sent);
+    - the rail: the row's ``payment.provider``, with ``payment.simulated`` false; the record's
+      ``provider``;
+    - the payment record: the row's ``payment.references.ledger``; the record's ``id``;
+    - the attempt: the row's ``payment.references.attempt``; the attempt the claim is for;
+    - the payment's state: the row's ``payment.status``, "authorized" — what every writer here
+      writes on an order or booking, and the record's own state, required authorized before
+      every stage.
+
+    An absent value binds nothing: it is never a wildcard, on either side. No earlier form is
+    accepted — a row whose writer named no record or attempt, or a record that kept no reference
+    or cart or trip, does not prove this attempt's purchase. Nor is a row's description of its
+    payment reconciled from the record: no writer here describes an order's payment as anything
+    but authorized, so a row that does is not provably one of theirs."""
     recovery = doc.get("recovery") if isinstance(doc.get("recovery"), dict) else {}
-    expected = str(recovery.get("confirmationId") or (doc.get("purchase") or {}).get("holdId") or "")
-    if not expected or identity["confirmationId"] != expected or not identity["paidOnRecord"]:
-        return False
     reference_field, bought_field = PURCHASE_FIELDS[where[0]]
-    for field, found in ((reference_field, identity["reference"]), (bought_field, identity["bought"])):
-        if recovery.get(field) not in (None, "") and str(recovery.get(field)) != found:
-            return False
-    if identity["ledger"] and identity["ledger"] != str(doc.get("id") or ""):
-        return False
-    return not identity["attempt"] or identity["attempt"] == str(attempt)
+    paid = identity["payment"]
+    pairs = (
+        ("approval", identity["confirmationId"],
+         recovery.get("confirmationId") or (doc.get("purchase") or {}).get("holdId")),
+        ("reference", identity["reference"], recovery.get(reference_field)),
+        ("cart or trip", identity["bought"], recovery.get(bought_field)),
+        ("rail", paid["provider"], doc.get("provider")),
+        ("payment record", paid["ledger"], doc.get("id")),
+        ("attempt", paid["attempt"], str(attempt)),
+        ("payment state", paid["status"], "authorized"),
+    )
+    missing: list[str] = []
+    differs: list[str] = []
+    for name, found, expected in pairs:
+        if found in (None, "") or expected in (None, ""):
+            missing.append(name)
+        elif not isinstance(found, str) or found != str(expected):
+            differs.append(name)
+    if paid["simulated"] is None:
+        missing.append("simulated")
+    elif paid["simulated"] is not False:
+        differs.append("simulated")
+    return {"missing": missing, "differs": differs}
 
 
 async def start(rail: Any, business_ref: str, *, attempt: int, take_over: str = "") -> dict[str, Any]:
@@ -423,9 +459,10 @@ async def _record(
     written leaves the stage to be found again by a later call.
 
     A row at the key that is not a fence is decided here, against the record as it is now: this
-    payment's own order or booking (``purchase_on_file``), another genuine one
-    (``purchase_conflict``), or a row that is not a genuine purchase at all
-    (``occupant_unrecognized``), which is never recorded as a purchase and names none."""
+    payment's own order or booking, bound to this record and attempt by every binding
+    (``purchase_on_file``); a genuine one that is not so bound (``purchase_conflict``, with the
+    bindings it lacked or contradicted kept on the claim); or a row that is not a genuine purchase
+    at all (``occupant_unrecognized``), which is never recorded as a purchase and names none."""
     for _ in range(_ROUNDS):
         try:
             doc = await ledger.read(business_ref, principal.user_id)
@@ -436,15 +473,19 @@ async def _record(
                                      proof=expect_proof)
         if refused:
             return {**refused, "found": stage}
-        resolved, detail = stage, dict(found)
+        resolved, detail, kept = stage, dict(found), {}
         if stage == _OCCUPIED:
             if identity is None:
                 resolved = OCCUPANT_UNRECOGNIZED
             else:
-                resolved = PURCHASE_ON_FILE if _paid_for(doc, identity, where, attempt) else PURCHASE_CONFLICT
+                binding = _binding(doc, identity, where, attempt)
+                bound = not binding["missing"] and not binding["differs"]
+                resolved = PURCHASE_ON_FILE if bound else PURCHASE_CONFLICT
                 detail["purchase"] = {"confirmationId": identity["confirmationId"], "reference": identity["reference"]}
+                if not bound:
+                    kept["binding"] = binding  # what a follow-up needs: which bindings were absent or other
         held = _held(doc)
-        ended = {**held, "fence": {**_staged(doc), **detail, "stage": resolved, "at": rail._clock()}}
+        ended = {**held, "fence": {**_staged(doc), **detail, **kept, "stage": resolved, "at": rail._clock()}}
         if resolved == PURCHASE_ON_FILE:
             ended.update(state="recorded", recordedAt=rail._clock(), recordedBy=token)
         try:

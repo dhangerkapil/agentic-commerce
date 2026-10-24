@@ -700,6 +700,70 @@ def test_a_fence_the_producer_made_stops_the_real_writer_the_recovery_and_the_vo
     assert rail.sent() == sent and _sales() == []
 
 
+def _lost_inserts(monkeypatch, container: str) -> dict:
+    """From here on, the first insert of a row into ``container`` lands and every insert's reply is lost, and
+    once one has landed the key cannot be read — until ``healed`` is set. A fence's insert is left alone."""
+    real_create, real_read = store.create, store.read
+    state = {"landed": False, "healed": False}
+
+    async def create(name, doc):
+        if name == container and not fence.is_fence(doc) and not state["healed"]:
+            if not state["landed"]:
+                state["landed"] = True
+                await real_create(name, doc)
+            raise RuntimeError("offline: the store's reply was lost")
+        return await real_create(name, doc)
+
+    async def read(name, item_id, user_id=None):
+        if name == container and state["landed"] and not state["healed"]:
+            raise RuntimeError("offline: the store cannot be read")
+        return await real_read(name, item_id, user_id)
+
+    monkeypatch.setattr(store, "create", create)
+    monkeypatch.setattr(store, "read", read)
+    return state
+
+
+@pytest.mark.parametrize("writer", ["checkout", "recovery"])
+def test_the_producer_records_the_order_the_applications_own_writer_wrote_as_this_payments(
+    client, rail, monkeypatch, writer,
+):
+    """The binding, checked against the row this application's own writers produce. The checkout's insert —
+    or the recovery's — lands and every reply is lost, and the key then cannot be read: the writer's claim
+    is left uncertain, with the money held. The producer, taking over exactly that claim, finds the order
+    the writer wrote, bound to this payment record and attempt by everything the writer put on it, and
+    records it on file. The reversal is then refused for good, the money stays held, the order is as the
+    writer left it, and nothing is sent."""
+    if writer == "checkout":
+        cart_id, hold_id, total = _quote(client)
+        _visa_ready(rail, hold_id, total)
+        lost = _lost_inserts(monkeypatch, "orders")
+        _agree()
+        _refused(_confirm(cart_id, hold_id), "order_record_unknown")
+    else:
+        cart_id, hold_id, first = _unrecorded(client, rail, monkeypatch)
+        _refused(first, "order_record_unknown")
+        lost = _lost_inserts(monkeypatch, "orders")
+        rail.bind(user=USER, session=SESSION)
+        assert asyncio.run(checkout.recover_order(cart_id))["state"] == "unknown"
+    lost["healed"] = True
+    business_ref = _key(cart_id)
+    rail.bind(user=USER, session=SESSION)
+    held = asyncio.run(ledger.read(business_ref, USER))["finalization"]
+    assert (held["state"], held["by"]) == ("uncertain", writer)
+    written = _row(cart_id)
+    assert written["payment"]["references"] == {**written["payment"]["references"], "attempt": "1",
+                                                "ledger": ledger.purchase_doc_id(business_ref)}
+    sent = rail.sent()
+    result = asyncio.run(fence_producer.start(rail.provider, business_ref, attempt=1, take_over=held["token"]))
+    assert result == {"stage": "purchase_on_file",
+                      "purchase": {"confirmationId": hold_id, "reference": written["orderReference"]}}
+    record = asyncio.run(ledger.read(business_ref, USER))
+    assert (record["finalization"]["state"], record["state"], record["exposure"]) == ("recorded", "authorized", "HELD")
+    assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "order_recorded"}
+    assert _row(cart_id) == written and rail.sent() == sent
+
+
 def test_ordinary_checkout_recovery_and_reversal_never_produce_a_fence(client, rail, monkeypatch):
     """Nothing in the application reaches the producer: a checkout whose insert failed, its
     recovery, and the reversal's refusal leave no fence at the key and no producer stage on the
