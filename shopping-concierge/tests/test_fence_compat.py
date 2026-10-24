@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from shopping_concierge import outcome, planner, store, telemetry
-from shopping_concierge.payments import fence, fence_producer, ledger, provider
+from shopping_concierge.payments import fence, fence_producer, fence_replacement, ledger, provider
 from shopping_concierge.tools import cart as cart_tools
 from shopping_concierge.tools import checkout
 from test_payment_checkout import (  # noqa: F401 - the shop's payment fixtures and helpers
@@ -626,8 +626,12 @@ def test_every_function_that_reads_or_deletes_orders_tells_a_fence_from_an_order
     assert unaware == []
 
 
-def _reaches_the_producer(text: str) -> bool:
-    """Whether a module imports the producer, or names it in any string but a docstring."""
+#: The offline modules: built and tested, and reachable from nowhere in the application.
+OFFLINE = ("payments/fence_producer.py", "payments/fence_replacement.py")
+
+
+def _reaches(text: str, module: str) -> bool:
+    """Whether a module imports ``module``, or names it in any string but a docstring."""
     tree = ast.parse(text)
     docstrings = {id(node.body[0].value) for node in ast.walk(tree)
                   if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
@@ -638,25 +642,29 @@ def _reaches_the_producer(text: str) -> bool:
         elif isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
-            names = [node.value] if "fence_producer" in node.value else []
+            names = [node.value] if module in node.value else []
         else:
             continue
-        if any(name.split(".")[-1] == "fence_producer" or "fence_producer" in name for name in names):
+        if any(name.split(".")[-1] == module or module in name for name in names):
             return True
     return False
 
 
-def test_no_application_path_reaches_the_producer_or_opens_the_release_gate():
-    """The producer is built, offline only, and reachable from nowhere in the application: only it
-    and the fence module build a fence document, no module imports or names it outside a docstring,
-    nothing writes fence lineage, and no release proof kind is accepted."""
-    assert provider.RELEASE_PROOFS == frozenset() and fence_producer.OFFLINE_ONLY is True
+def test_no_application_path_reaches_the_producer_or_the_replacement_or_opens_the_release_gate():
+    """The producer and the fence replacement are built, offline only, and reachable from nowhere in the
+    application: only the producer and the fence module build a fence document; no module but the
+    replacement — which shares the producer's rule for a purchase — imports or names the producer outside a
+    docstring, and none imports or names the replacement; only the replacement writes fence lineage; and no
+    release proof kind is accepted."""
+    assert provider.RELEASE_PROOFS == frozenset()
+    assert fence_producer.OFFLINE_ONLY is True and fence_replacement.OFFLINE_ONLY is True
     texts = {path.relative_to(SOURCE).as_posix(): path.read_text(encoding="utf-8") for path in SOURCE.rglob("*.py")}
     assert sorted(name for name, text in texts.items() if "fence_document(" in text) == [
         "payments/fence.py", "payments/fence_producer.py"]
+    assert [name for name, text in texts.items() if name not in OFFLINE and _reaches(text, "fence_producer")] == []
     assert [name for name, text in texts.items()
-            if name != "payments/fence_producer.py" and _reaches_the_producer(text)] == []
-    assert [name for name, text in texts.items() if "fence.LINEAGE" in text] == []
+            if name != "payments/fence_replacement.py" and _reaches(text, "fence_replacement")] == []
+    assert [name for name, text in texts.items() if "fence.LINEAGE" in text] == ["payments/fence_replacement.py"]
 
 
 def test_a_row_rewritten_never_to_expire_keeps_no_earlier_deadline(clean_store, monkeypatch):
@@ -821,3 +829,68 @@ def test_ordinary_checkout_recovery_and_reversal_never_produce_a_fence(client, r
     rows = asyncio.run(store.query("orders", USER, limit=50))
     assert rows and [fence.is_fence(r) for r in rows] == [False] * len(rows)
     assert "fence" not in asyncio.run(ledger.read(business_ref, USER))["finalization"]
+
+
+def test_the_offline_replacement_puts_the_shops_own_later_order_in_the_fences_place_and_every_path_reads_it(
+    client, rail, monkeypatch,
+):
+    """docs/13 (c) on the shop's own key and rows, offline. Attempt 1: the real checkout's inserts failed, the
+    producer fenced the key, its claim was given back on its proof and the authorization reversed — the gate
+    opened for that only. Attempt 2: authorized for the same cart through the payments module, since the
+    checkout itself refuses a fenced key before paying; the checkout's own writer then meets the fence and
+    leaves its claim uncertain. The offline replacement puts in the fence's place the order the checkout's
+    own row builder makes from the payment's own record, under that writer's claim. Then the lookup shows
+    it; attempt 1's late insert is a conflict and attempt 2's finds it on file; the void leaves it; the
+    reversal is refused; and the key, read before any new payment, is occupied. Nothing is read from the
+    vault or sent, and nothing counted as a sale, after attempt 2's authorization."""
+    cart_id, hold_id, result = _unrecorded(client, rail, monkeypatch)
+    _refused(result, "order_record_unknown")
+    business_ref = _key(cart_id)
+    rail.bind(user=USER, session=SESSION)
+    writer = asyncio.run(ledger.read(business_ref, USER))["finalization"]
+    made = asyncio.run(fence_producer.start(rail.provider, business_ref, attempt=1, take_over=writer["token"]))
+    assert made["stage"] == "proven"
+    monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({fence.PROOF_KIND}))
+    assert asyncio.run(rail.provider.finish_finalization(
+        business_ref, made["token"], outcome="absent", attempt=1, proof=made["proof"])) == {"state": "released"}
+    assert asyncio.run(rail.provider.reverse(business_ref))["reversed"] is True
+    monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset())
+    fenced = _row(cart_id)
+    first = asyncio.run(ledger.read(business_ref, USER))
+    late = {**first["recovery"], "payment": {"provider": "visa_sandbox", "simulated": False, "status": "authorized"}}
+    later = {**first["recovery"], "confirmationId": "cnf-later", "orderReference": "ORD-LATER"}
+    amount = first["purchase"]["amount"]
+    payer = rail.bind(user=USER, session=SESSION)
+    asyncio.run(rail.instruct(payer, hold="cnf-later", amount=amount))
+    assert asyncio.run(rail.provider.execute(provider.Purchase(
+        domain="order", business_ref=business_ref, hold_id="cnf-later", amount=amount, currency="USD",
+        description="1 item(s)", recovery=later))).status == "authorized"
+    order = checkout._placed_order(later, asyncio.run(rail.provider.committed_purchase(business_ref))["payment"])
+    inserted, _, claim = asyncio.run(checkout._finalize_order(business_ref, order, attempt=2, by="checkout"))
+    assert inserted == "fenced"
+    held = asyncio.run(ledger.read(business_ref, USER))["finalization"]
+    assert (held["state"], held["token"]) == ("uncertain", claim["token"])
+    reads, sent = _credential_reads(rail, monkeypatch), rail.sent()
+    telemetry._recent.clear()
+    done = asyncio.run(fence_replacement.replace(rail.provider, business_ref, attempt=2, token=claim["token"],
+                                                 purchase=order))
+    row = _row(cart_id)
+    lineage = [{"fence": fenced["fence"], "etag": fenced["_etag"],
+                "replacedBy": {"attempt": 2, "token": claim["token"]}}]
+    assert done == {"stage": "replaced", "purchase": {"confirmationId": "cnf-later", "reference": "ORD-LATER"},
+                    "lineage": lineage, "rowEtag": row["_etag"]}
+    assert {k: v for k, v in row.items() if not k.startswith("_")} == {
+        **order, "ttl": fence.NEVER_EXPIRES, fence.LINEAGE: lineage}
+    record = asyncio.run(ledger.read(business_ref, USER))
+    assert (record["finalization"]["state"], record["state"], record["exposure"]) == ("recorded", "authorized", "HELD")
+    _look()
+    shown = asyncio.run(checkout.get_order())
+    assert (shown["found"], shown["order_reference"], shown["order_status"]) == (True, "ORD-LATER", "confirmed")
+    assert asyncio.run(checkout._insert_order(late)) == ("conflict", row)
+    assert asyncio.run(checkout._insert_order(order)) == ("exists", row)
+    asyncio.run(planner._void_order(cart_id, "ORD-LATER"))
+    assert _row(cart_id) == row
+    assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "order_recorded"}
+    assert asyncio.run(checkout._order_key_before_payment(business_ref)) == "occupied"
+    assert asyncio.run(ledger.read(business_ref, USER)) == record
+    assert reads == [] and rail.sent() == sent and _sales() == []
