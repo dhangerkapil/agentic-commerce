@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-24 04:52 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-24 05:03 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -383,7 +383,8 @@ these paths has run against Visa.
   and Travel marks its open holds declined. Either is said to have happened only once it is recorded:
   Shopping's withdrawal fails if its record cannot be written, and Travel's decline counts as recorded once
   the closing record or the newest hold's own declined mark is confirmed written — either closes the trip's
-  approval — and otherwise says the decline may not have been recorded, not "Nothing booked". Redeeming an
+  approval — and otherwise says the decline may not have been recorded, not "Nothing booked", as it does when
+  the trip's holds cannot even be read. Redeeming an
   approval writes a closing record as the first step of the protected payment-and-order unit, in both
   applications, whether the order or booking is then written or the payment does not complete, and a turn
   cancelled while it is written still completes that unit. The re-quote sweep deletes only open holds. So
@@ -565,7 +566,7 @@ assertion they ruled diagnostic: an older read that finds the order on file stil
 approval record — the order exists, and the payment's pause stays, decided by the newer record. Their
 ordering fixture passes in full.
 
-**Correction (2026-10-24, 04:52 UTC).** The version reviewed at 02:26 UTC let a withdrawn re-quote bring
+**Correction (2026-10-24, 05:03 UTC).** The version reviewed at 02:26 UTC let a withdrawn re-quote bring
 back the quote it replaced. The reviewer reproduced it in Shopping, offline, through the real routes: a
 quote; a re-quote whose sweep of the first quote failed (stubbed to the sweep's own answer, nothing
 retired); the shopper's "no", which deleted the re-quote; a reload, which restored the first quote — USD
@@ -598,7 +599,11 @@ left the approval spent and nothing started; no payment was involved in that tes
 decline was reported honoured when its mark on the newest hold failed, after which a reload showed the
 approval again and a bare "yes" booked it. All three are fixed in `f2427e5`, as described above, and that
 review's own fixtures pass against it, with only their paths changed — including its fixture for the
-ordered-cart withdrawal message, which `d15125e` had already corrected in source.
+ordered-cart withdrawal message, which `d15125e` had already corrected in source. Its next hourly review, at
+04:36 UTC, verified those fixes on `f2427e5`'s source and found one narrower case: the decline's own read of the
+trip's holds turned a store failure into "no holds", so "no" was again reported honoured with nothing
+written. In `11ffe70` a read that fails is reported as the decline not confirmed, and that review's fixture
+passes against it.
 
 The 02:26 UTC review also corrected three statements: the handoff said the raw hold id never leaves the process,
 although the live model is given it and its reply is not redacted; this page's paragraph saying no signing
@@ -674,7 +679,7 @@ the statement:
   and the confirm step refuses it as already ordered or booked; but after a payment that did not complete,
   losing that write as well as the re-quote's sweep lets the earlier quote be offered again until it expires.
   That two-failure case is not covered. Travel's decline is said to be honoured only once its closing record
-  or the newest hold's declined mark is confirmed written; if neither is, it says so, and the hold stays open,
-  as a reload then shows. A record that landed although its write reported a failure still closes the
+  or the newest hold's declined mark is confirmed written; if neither is — or the trip's holds cannot be read
+  — it says so, and the hold stays open, as a reload then shows; a later "yes", after that answer, approves it. A record that landed although its write reported a failure still closes the
   approval, while the reply says the decline may not have been recorded. All of it was checked with the
   in-memory store, not against Cosmos DB.

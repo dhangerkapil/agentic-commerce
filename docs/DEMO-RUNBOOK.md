@@ -33,7 +33,7 @@ detail is in the [appendix](#appendix-engineering-detail).
 > S1–S4 and T1, T3–T4 were observed in a browser with the corrected payment-rail wording on
 > the first corrected build (`018fd8d`). The next build (`e04b251`) was checked only through
 > **Trust controls → Explain**, with no journey. The corrections committed after it
-> (`1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023`, `d15125e` and `f2427e5`, which add manual payment
+> (`1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023`, `d15125e`, `f2427e5` and `11ffe70`, which add manual payment
 > follow-up controls, the report status, the payment pause, the hold reference and keep a withdrawn
 > approval withdrawn) are tested offline and not deployed; `e04b251` remains the last verified publication.
 > The trust-test card shows only on an empty conversation (X1 starts with New
@@ -366,18 +366,18 @@ verified.
 
 ### Deployed 2026-10-23 corrected build, current
 
-**Committed, not deployed: `1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023`, `d15125e` and
-`f2427e5`.** The corrections for the 19:08Z, 20:56Z, 22:34Z, 00:29Z and 02:26Z reviews, and for
-Codex's 03:35Z hourly review (docs/13) — with the payment pause, the report status and manual
-payment follow-up controls in both web UIs, evidence ordered across receipts and payment records, a
-bounded report history with counts over every attempt, the approval card's hold reference, and an
-approval that stays closed once withdrawn or used — are committed and tested offline: full suites on
-`f2427e5` Shopping 1,668 passed, 5 failed, 3 skipped and Travel 1,581 passed, 5 failed, 2 skipped,
-the five failures in each being the known baseline below, so neither suite is green; web checks
-Shopping 167 + 128, Travel 194 + 128, which are Node + happy-dom DOM tests against a scripted
-server, not a browser. The web code is unchanged since `e289023`: local builds of `f2427e5` produce
-the same bundles, `index-yRwxsLFQ.js` (Shopping, SHA-256 `7ba1baa7…ce13`) and `index-De6v3dxm.js`
-(Travel, SHA-256 `153b3662…50c6`). They are not
+**Committed, not deployed: `1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023`, `d15125e`,
+`f2427e5` and `11ffe70`.** The corrections for the 19:08Z, 20:56Z, 22:34Z, 00:29Z and 02:26Z
+reviews, and for Codex's 03:35Z and 04:36Z hourly reviews (docs/13) — with the payment pause, the
+report status and manual payment follow-up controls in both web UIs, evidence ordered across
+receipts and payment records, a bounded report history with counts over every attempt, the approval
+card's hold reference, and an approval that stays closed once withdrawn or used — are committed and
+tested offline: full suites on `11ffe70` Shopping 1,668 passed, 5 failed, 3 skipped (its code
+unchanged since `f2427e5`) and Travel 1,582 passed, 5 failed, 2 skipped, the five failures in each being the known baseline
+below, so neither suite is green; web checks Shopping 167 + 128, Travel 194 + 128, which are Node +
+happy-dom DOM tests against a scripted server, not a browser. The web code is unchanged since
+`e289023`: local builds of `11ffe70` produce the same bundles, `index-yRwxsLFQ.js` (Shopping,
+SHA-256 `7ba1baa7…ce13`) and `index-De6v3dxm.js` (Travel, SHA-256 `153b3662…50c6`). They are not
 deployed, and deployment is not the only work left: docs/13 lists the open engineering item by
 item, and none of the new behaviour has been observed in a real browser. Two existing-target
 `azd deploy` requests, from `1a25adc`, were denied at 20:41:43.763Z and 20:43:12.720Z before
@@ -416,7 +416,7 @@ conversation**; S1 (or T1) reaches the approval card and places the order (or bo
 before, and a reload then shows the receipt and no approval card; and, in Shopping, **Not now** at
 the approval, then a reload, shows no approval card.
 
-To deploy `f2427e5` on a genuine decision — existing targets only, as the Caldova admin
+To deploy `11ffe70` on a genuine decision — existing targets only, as the Caldova admin
 through the isolated Azure CLI profile, nothing provisioned — run, in `shopping-concierge`,
 `azd deploy ac-shopping-api -e shopping-caldova --no-prompt` and
 `azd deploy shopping-agent -e shopping-caldova --no-prompt`; and, in `travel-concierge`,
