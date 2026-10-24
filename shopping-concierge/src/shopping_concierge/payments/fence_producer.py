@@ -5,9 +5,10 @@ docs/13, "Releasing an authorization after an ambiguous write", steps 1 to 3, an
 step 4 relies on. In this build it is offline-only and reachable from nowhere in the
 application: no route, planner, tool, provider flow or scheduler imports it, no setting turns it
 on, and it refuses to run against a durable store (:data:`OFFLINE_ONLY`). It never sends
-anything to Visa or to the processor, never gives a claim back and never reverses. A release
-stays gated by ``provider.RELEASE_PROOFS``, which is empty, and a claim that took over another is
-never given back (``VisaSandboxProvider.finish_finalization``).
+anything to Visa or to the processor, never gives a claim back and never reverses. Giving a claim
+back is the provider's (``VisaSandboxProvider.finish_finalization``): a claim, taken over or not, is
+given back only on a proof of a kind ``provider.RELEASE_PROOFS`` accepts — empty in this build —
+borne out by the stored fence it names.
 
 A call is bounded. :func:`start` takes the claim — fresh, or by taking over exactly the claim its
 caller names — and records the stage it is about to reach in that same conditional write. It

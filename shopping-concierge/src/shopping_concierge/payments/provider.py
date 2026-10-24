@@ -117,13 +117,14 @@ CREDENTIAL_FORMAT_PINNED = False
 #: booking — under the purchase's business reference, in its owner's partition.
 BUSINESS_RECORDS = {"order": "orders", "booking": "bookings"}
 #: The kinds of proof — that a finalization claim's order or booking is absent and can no
-#: longer be written — which this build produces. A claim is given back only with one, and a
-#: reversal re-checks it before relying on the release. None is produced yet: the fenced-key
-#: release (docs/13, "Releasing an authorization after an ambiguous write") is not built — only
-#: its compatibility half is (:mod:`.fence`). Until it is, an ``absent`` is recorded as
-#: ``uncertain`` whoever asserts it, and the authorization stays held. Naming a kind here is
-#: never enough on its own: a proof is relied on only when the fence it names is read back, at
-#: its version, for that claim (:meth:`VisaSandboxProvider._release_proof_holds`).
+#: longer be written — which this build accepts. A claim, taken over or not, is given back only
+#: with one, and a reversal re-checks it before relying on the release. None is accepted: the
+#: fenced-key proof (docs/13, "Releasing an authorization after an ambiguous write") is made only
+#: by the offline producer, which nothing in the application reaches, and accepting it needs the
+#: preconditions docs/13 lists. Until then an ``absent`` is recorded as ``uncertain`` whoever
+#: asserts it, and the authorization stays held. Naming a kind here is never enough on its own: a
+#: proof is relied on only when the fence it names is read back, at its version, for that claim
+#: (:meth:`VisaSandboxProvider._release_proof_holds`).
 RELEASE_PROOFS: frozenset[str] = frozenset()
 
 
@@ -1735,19 +1736,25 @@ class VisaSandboxProvider:
         token and its version (:func:`.fence.proves_release`). A fence that cannot be read proves
         nothing. With :data:`RELEASE_PROOFS` empty, as in this build, nothing is proven.
         """
+        return await self._release_proof_state(doc, attempt=attempt, token=token, proof=proof) == "proven"
+
+    async def _release_proof_state(self, doc: dict[str, Any], *, attempt: Any, token: str, proof: Any) -> str:
+        """:meth:`_release_proof_holds`, telling a fence that could not be read (``unreadable``) —
+        nothing decided — from one read and not as ``proof`` says, or no proof (``unproven``)."""
         if not release_proven(proof):
-            return False
+            return "unproven"
         where = self._business_key(doc)
         if where is None:
-            return False
+            return "unproven"
         container, record_id, owner = where
         try:
             row = await store.read(container, record_id, owner)
         except Exception:  # noqa: BLE001 - not read, so not borne out
             logger.warning("payments: the fence a release proof names could not be read", exc_info=True)
-            return False
-        return fence.proves_release(proof, row, container=container, purchase=record_id, owner=owner,
-                                    attempt=attempt, token=token)
+            return "unreadable"
+        proven = fence.proves_release(proof, row, container=container, purchase=record_id, owner=owner,
+                                      attempt=attempt, token=token)
+        return "proven" if proven else "unproven"
 
     async def committed_purchase(self, business_ref: str) -> dict[str, Any]:
         """What this caller's record says about the money, and whether its order can be written. Read-only.
@@ -1812,8 +1819,8 @@ class VisaSandboxProvider:
         way, so whichever lands first decides. Inserting the order is idempotent, so a claim
         left by an earlier writer — one that stopped, or is still trying — is taken over rather
         than waited on; the earlier writer can then still record that the order was written, but
-        can no longer give the claim back, and neither can the writer that took it over (see
-        :meth:`finish_finalization`). ``attempt``
+        can no longer give the claim back, and the writer that took it over can give it back only
+        on a proof whose fence stops them both (see :meth:`finish_finalization`). ``attempt``
         binds the claim to the attempt the caller was paid by. Returns ``claimed`` with a
         token, or ``refused`` with the reason; nothing is sent either way.
         """
@@ -1858,19 +1865,34 @@ class VisaSandboxProvider:
         applied, so such a caller reports ``uncertain``. ``uncertain``: whether one exists is
         not known, so the claim stays and the reversal stays refused. Only the claim's own
         holder, by its token, releases it or marks it uncertain; a holder that was taken over
-        changes nothing. A claim that took over another never releases it: the writer it took
-        over may still be inserting, so its ``absent`` is recorded as ``uncertain``.
-        ``attempt`` is the attempt the claim was made for: nothing is written once the record
-        has moved to another attempt, or while one is under way, whose own writes this one
-        would otherwise make fail.
+        changes nothing. ``attempt`` is the attempt the claim was made for: nothing is written
+        once the record has moved to another attempt, or while one is under way, whose own writes
+        this one would otherwise make fail.
 
-        ``proof`` is that durable proof: of a kind this build produces (:data:`RELEASE_PROOFS`),
-        and borne out by the fence it names, read back now for this claim
-        (:meth:`_release_proof_holds`). It is kept with the release, and a reversal checks it
-        again. An ``absent`` without one — asserted by hand, by a caller that only looked, or with a
-        proof of the right kind whose fence is not there as it says — is recorded as
-        ``uncertain``. No kind is produced yet, so in this build no claim is released: the money
-        stays held until the order or booking is written."""
+        ``proof`` is that durable proof: of a kind :data:`RELEASE_PROOFS` accepts, and borne out
+        by the fence it names, read back now for this claim (:meth:`_release_proof_holds`) — this
+        container, key and owner, this attempt and this claim's token, at that version, never
+        expiring. It is kept with the release, and a reversal checks it again. An ``absent``
+        without one — asserted by hand, by a caller that only looked or only holds the token, or
+        with a proof whose fence is not there as it says — is recorded as ``uncertain``, and so is
+        one for a record no longer authorized, or with a reversal under way; a claim so ended is not
+        given back afterwards. A fence that cannot be read decides nothing: the claim is left as it
+        was, still its holder's, and ``unchanged`` is returned, so a later call can read it again.
+        A claim that took over another is given back on the same proof and on nothing less: the
+        writer it took over may still be inserting, but the fence the proof names stops that writer
+        as it stops any other, since every writer of the key inserts if absent. The takeover's
+        record stays with the release. No kind is accepted in this build (:data:`RELEASE_PROOFS` is
+        empty), so no claim is given back: the money stays held until the order or booking is
+        written.
+
+        The release is written conditional on the version read before the proof was read, so a
+        claim taken over, or a record moved on, while the fence was being read releases nothing:
+        the record is read again and the decision made afresh. A write whose answer is lost is
+        reported ``unrecorded``, never as the state it meant to write; if it landed, calling
+        again with the same token and proof finds the release it made.
+
+        A claim given back is a local record, not money: the authorization stays authorized and
+        held, and the fence stays as it is. Nothing here reads a credential or sends anything."""
         principal = self._principal()
         for _ in range(self._FINALIZE_ROUNDS):
             doc = await ledger.read(business_ref, principal.user_id)
@@ -1892,13 +1914,18 @@ class VisaSandboxProvider:
                 ended = {**held, "state": "recorded", "attempt": current, "recordedAt": self._clock(),
                          "recordedBy": token}
             else:
+                if (outcome == "absent" and release_proven(proof) and held.get("state") == "released"
+                        and held.get("token") == token and held.get("releaseProof") == proof
+                        and int(held.get("attempt") or 0) == current):
+                    # An earlier call under this token gave the claim back on exactly this proof, and
+                    # its answer was lost: this is that release, read back. Nothing more is written.
+                    return {"state": "released"}
                 if held.get("token") != token or held.get("state") != "inserting":
                     return {"state": "superseded"}
                 if outcome == "absent":
-                    if held.get("tookOver"):
-                        kept = "taken_over"
-                    elif not await self._release_proof_holds(doc, attempt=current, token=token, proof=proof):
-                        kept = "release_unproven"
+                    kept = await self._release_refusal(doc, held, attempt=current, token=token, proof=proof)
+                    if kept == "fence_unreadable":
+                        return {"state": "unchanged", "reason": kept}
                 released = outcome == "absent" and not kept
                 ended = {**held, "state": "released" if released else "uncertain", "endedAt": self._clock()}
                 if released:
@@ -1909,8 +1936,32 @@ class VisaSandboxProvider:
                 await ledger.transition(doc, finalization=ended)
             except store.PreconditionFailed:
                 continue
+            except Exception:  # noqa: BLE001 - the write may or may not have landed; nothing is claimed for it
+                logger.warning("payments: how a finalization ended could not be confirmed written", exc_info=True)
+                return {"state": "unrecorded"}
             return {"state": ended["state"], **({"reason": kept} if kept else {})}
         return {"state": "contended"}
+
+    async def _release_refusal(
+        self, doc: dict[str, Any], held: dict[str, Any], *, attempt: int, token: str, proof: Any,
+    ) -> str:
+        """Why the claim ``token`` holds may not be given back now on ``proof``, or ``""``. The
+        record must still be authorized, with no reversal under way; the claim must be for this
+        attempt; and ``proof`` must hold (:meth:`_release_proof_holds`) — ``fence_unreadable`` when
+        its fence could not be read, which decides nothing. Whether the claim took over another changes
+        nothing: the fence the proof names stops every writer of the key."""
+        if doc.get("state") != ledger.AUTHORIZED:
+            return "not_authorized"
+        if self._reversal_unsettled(doc):
+            return "reversal_unresolved"
+        if int(held.get("attempt") or 0) != attempt:
+            return "attempt_changed"
+        proven = await self._release_proof_state(doc, attempt=attempt, token=token, proof=proof)
+        if proven == "unreadable":
+            return "fence_unreadable"
+        if proven != "proven":
+            return "release_unproven"
+        return ""
 
     def _undeliverable(self, holder: dict[str, Any]) -> str:
         """Why one attempt's outcome report cannot be delivered by hand now, or ``""``.

@@ -8,10 +8,13 @@ lost reply; nothing there; this payment's own order or booking, bound to its pay
 attempt by every binding, a genuine one that is not so bound, or a row that is not a genuine purchase
 at all; another fence, or a malformed one; a store that does not answer —
 and through claims that change under it, before, during and after every await, a restart in
-between, and late writers before and after the fence. Nothing is released here: production's
-``RELEASE_PROOFS`` stays empty.
-Where a test opens it, that is to show the producer's proof is one the verifier accepts, and that a
-claim the producer took over is still never given back.
+between, and late writers before and after the fence. Production's ``RELEASE_PROOFS`` stays empty.
+Where a test opens it, for that test only, it is to give the producer's claim back on its own proof
+— docs/13 step 4, whether or not the claim took another over — and to show everything that gives
+nothing back: no proof, another kind, a proof naming anything else, a fence gone, changed, able to
+expire, someone else's or unreadable, a claim or record that changed while the fence was read, and a
+write whose reply was lost. A claim given back is a local record: the authorization stays held, and
+nothing is reversed, read from the vault or sent.
 """
 
 from __future__ import annotations
@@ -910,13 +913,12 @@ async def test_the_producer_refuses_a_durable_store_and_any_rail_but_the_visa_ra
     assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == before["_etag"] and await _key() is None
 
 
-async def test_the_producers_proof_is_one_the_verifier_accepts_and_a_taken_over_claim_is_still_kept(
+async def test_the_producers_proof_is_one_the_verifier_accepts_and_its_release_lifts_no_legacy_refusal(
     rail, monkeypatch,
 ):
     """With the release gate opened for this test only: the proof the producer derived for a fresh
     claim is accepted, and the claim is given back on it — and that release still does not lift the
-    refusal for a purchase from before writers claimed, with nothing sent. A claim the producer took
-    over is never given back, proof or not."""
+    refusal for a purchase from before writers claimed, with nothing sent."""
     monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({fence.PROOF_KIND}))
     await _authorized(rail)
     fresh = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1)
@@ -931,20 +933,432 @@ async def test_the_producers_proof_is_one_the_verifier_accepts_and_a_taken_over_
     assert rail.sent() == sent and credentials == []
 
 
-async def test_a_claim_the_producer_took_over_is_never_given_back_even_on_its_own_proof(rail, monkeypatch):
-    """The takeover guard stays as it was: the writer taken over may have been mid-insert, and this
-    build never gives such a claim back — with the gate opened for this test, on a proof the verifier
-    accepts, the claim stays uncertain and the money held."""
-    monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({fence.PROOF_KIND}))
-    await _authorized(rail)
-    writer = await _uncertain_writer(rail)
-    result = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1, take_over=writer)
-    ended = await rail.provider.finish_finalization(BUSINESS_REF, result["token"], outcome="absent",
-                                                    proof=result["proof"])
-    assert ended == {"state": "uncertain", "reason": "taken_over"}
-    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "order_being_recorded"}
-    _held_money(await ledger.read(BUSINESS_REF, USER))
+# --------------------------------------------------------------------------------
+# Giving the claim back on the producer's own proof (docs/13 step 4)
+# --------------------------------------------------------------------------------
 
+def _open_gate(monkeypatch) -> None:
+    """The release gate opened for this test only: production's ``RELEASE_PROOFS`` stays empty."""
+    monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({fence.PROOF_KIND}))
+
+
+def _credential_reads(rail, monkeypatch) -> list[str]:
+    """Every read of the organization's Visa credentials or of the processor's, from here on."""
+    reads: list[str] = []
+    real_bundle, real_processor = rail.provider.bundle, rail.provider._processor_credentials
+
+    async def bundle():
+        reads.append("visa credentials")
+        return await real_bundle()
+
+    async def processor_credentials():
+        reads.append("processor credentials")
+        return await real_processor()
+
+    monkeypatch.setattr(rail.provider, "bundle", bundle)
+    monkeypatch.setattr(rail.provider, "_processor_credentials", processor_credentials)
+    return reads
+
+
+async def _proven(rail, taken_over: str = "uncertain") -> tuple[dict, str]:
+    """A payment authorized, and the producer's claim at ``proven``: taken over from a writer's claim
+    left ``uncertain`` by an ambiguous insert, as the checkout leaves it — the ordinary case — or from
+    one still ``inserting``, or fresh (``""``). The producer's result, and the token it took over."""
+    await _authorized(rail)
+    writer = ""
+    if taken_over == "uncertain":
+        writer = await _uncertain_writer(rail)
+    elif taken_over == "inserting":
+        writer = (await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="checkout"))["token"]
+    made = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1, take_over=writer)
+    assert made["stage"] == "proven"
+    return made, writer
+
+
+async def _give_back(rail, made: dict, *, token: str = "", **changes) -> dict:
+    """The producer's claim given back by its holder, for attempt 1, on the producer's own proof —
+    unless the test changes one of them."""
+    ending = {"outcome": "absent", "attempt": 1, "proof": made["proof"], **changes}
+    return await rail.provider.finish_finalization(BUSINESS_REF, token or made["token"], **ending)
+
+
+def _bare(row: dict) -> dict:
+    return {k: v for k, v in row.items() if not k.startswith("_")}
+
+
+async def _replace_key(row: dict) -> dict:
+    """``row`` at the key in place of the producer's fence, as stored. Test-only: nothing in either
+    application deletes a fence."""
+    assert await store.delete(CONTAINER, BUSINESS_REF, USER)
+    assert await store.create(CONTAINER, row)
+    return await _key()
+
+
+@pytest.mark.parametrize("taken_over", ["uncertain", "inserting", ""],
+                         ids=["took-over-uncertain", "took-over-inserting", "fresh"])
+async def test_a_claim_is_given_back_on_its_own_fences_exact_proof_whether_or_not_it_took_another_over(
+    rail, monkeypatch, taken_over,
+):
+    """docs/13 step 4, with the gate opened for this test only. The producer's claim — taken over from a
+    writer left uncertain by an ambiguous insert, the ordinary case, or from one still inserting, or
+    fresh — is given back on the proof the producer derived, borne out now by the fence read at the key.
+    The fence stops the writer taken over as it stops any other. The release keeps everything the claim
+    held — the takeover's record, the producer's stage — and stores the proof. It is a local record, not
+    money: the authorization stays authorized and held with no step added, the fence exactly as it was,
+    and nothing is read from the vault or sent. The writer taken over can neither land its insert nor end
+    the claim, even with the proof, and the producer neither resumes nor starts again."""
+    _open_gate(monkeypatch)
+    made, writer = await _proven(rail, taken_over)
+    before = await ledger.read(BUSINESS_REF, USER)
+    fenced = await _key()
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    assert await _give_back(rail, made) == {"state": "released"}
+    record = await ledger.read(BUSINESS_REF, USER)
+    held = record["finalization"]
+    assert {k: v for k, v in held.items() if k not in ("endedAt", "releaseProof")} == {
+        **before["finalization"], "state": "released"}
+    assert (held["token"], held["by"], held["releaseProof"]) == (made["token"], "fence", made["proof"])
+    assert ("tookOver" in held) is bool(writer)
+    if writer:
+        assert (held["tookOver"]["token"], held["tookOver"]["state"]) == (writer, taken_over)
+    assert (record["steps"], record["attempt"]) == (before["steps"], before["attempt"])
+    _held_money(record)
+    assert await _key() == fenced
+    assert await store.create(CONTAINER, _order()) is False, "the late insert still cannot land"
+    if writer:
+        for ending in ({"outcome": "uncertain"}, {"outcome": "absent", "proof": made["proof"]}):
+            assert await rail.provider.finish_finalization(BUSINESS_REF, writer, **ending) == {"state": "superseded"}
+    assert await fence_producer.resume(rail.provider, BUSINESS_REF, attempt=1, token=made["token"]) == {
+        "stage": "refused", "reason": "claim_changed"}
+    assert await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1) == {
+        "stage": "refused", "reason": "fence_in_progress"}
+    assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == record["_etag"]
+    assert await _key() == fenced
+    assert reads == [] and rail.sent() == sent
+
+
+async def test_with_the_gate_as_production_has_it_the_exact_proof_gives_nothing_back(rail, monkeypatch):
+    """Production's gate is empty, and with it even the producer's exact proof gives nothing back: the
+    claim ends uncertain — the takeover's record and the producer's stage kept, no proof stored — and is
+    not given back afterwards, not even once the gate is opened. The money stays held; nothing is read
+    from the vault or sent."""
+    assert provider.RELEASE_PROOFS == frozenset()
+    made, writer = await _proven(rail)
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    assert await _give_back(rail, made) == {"state": "uncertain", "reason": "release_unproven"}
+    held = await _held()
+    assert (held["state"], held["absentKept"], held["fence"]["stage"], held["tookOver"]["token"]) == (
+        "uncertain", "release_unproven", "proven", writer)
+    assert "releaseProof" not in held
+    _open_gate(monkeypatch)
+    assert await _give_back(rail, made) == {"state": "superseded"}
+    assert (await _held())["state"] == "uncertain"
+    _held_money(await ledger.read(BUSINESS_REF, USER))
+    assert reads == [] and rail.sent() == sent
+
+
+#: An ``absent`` the fence at the key does not bear out: how the proof, or the key, differs.
+_UNPROVEN = [
+    "no proof", "no proof, years later", "the kind alone", "another kind", "naming another container",
+    "naming another key", "naming another owner", "naming another attempt", "naming the token taken over",
+    "naming another version", "the fence gone", "the fence rewritten since", "a fence that may expire",
+    "a fence under another token", "a fence for another attempt", "a fence naming another owner",
+    "a malformed fence", "an order in the fence's place",
+]
+
+
+@pytest.mark.parametrize("case", _UNPROVEN)
+async def test_an_absent_the_fence_at_the_key_does_not_bear_out_gives_nothing_back(rail, monkeypatch, case):
+    """With the gate opened, an ``absent`` from the claim's own holder is still not enough without its
+    proof: none, however long after; a dict of the right kind alone, or of another kind; one naming any
+    container, key, owner, attempt, token or version but the fence's; or the producer's exact proof with
+    the fence not there as it says — gone, rewritten, able to expire, someone else's, malformed, or an
+    order in its place. Each is recorded as uncertain, the takeover's record and the producer's stage
+    kept and no proof stored. The key stays as the test left it, the money held, and nothing is read from
+    the vault or sent."""
+    _open_gate(monkeypatch)
+    made, writer = await _proven(rail)
+    fenced = await _key()
+    proof = copy.deepcopy(made["proof"])
+    if case.startswith("no proof"):
+        proof = None
+        if case == "no proof, years later":
+            rail.offset = 10 * 365 * 86400.0
+    elif case == "the kind alone":
+        proof = {"kind": fence.PROOF_KIND}
+    elif case == "another kind":
+        proof["kind"] = "fenced_key_unregistered"
+    elif case.startswith("naming "):
+        field, value = {
+            "naming another container": ("container", ledger.CONTAINER),
+            "naming another key": ("id", "another-purchase"),
+            "naming another owner": ("owner", "user-2"),
+            "naming another attempt": ("attempt", 2),
+            "naming the token taken over": ("token", writer),
+            "naming another version": ("etag", '"not-the-fences-version"'),
+        }[case]
+        proof[field] = value
+    elif case == "the fence gone":
+        assert await store.delete(CONTAINER, BUSINESS_REF, USER)
+    elif case == "the fence rewritten since":
+        await store.upsert(CONTAINER, _bare(fenced))
+        assert (await _key())["_etag"] != fenced["_etag"]
+    elif case == "a fence that may expire":
+        await store.upsert(CONTAINER, {**_bare(fenced), "ttl": 3600})
+        proof["etag"] = (await _key())["_etag"]
+    else:
+        mine = _fence(token=made["token"])
+        row = {
+            "a fence under another token": _fence(token="tok-someone-else"),
+            "a fence for another attempt": _fence(attempt=2, token=made["token"]),
+            "a fence naming another owner": {**mine, fence.FENCE: {**mine[fence.FENCE], "owner": "user-2"}},
+            "a malformed fence": {**mine, fence.FENCE: {"container": CONTAINER}},
+            "an order in the fence's place": _order(),
+        }[case]
+        proof["etag"] = (await _replace_key(row))["_etag"]
+    key_before = await _key()
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    assert await _give_back(rail, made, proof=proof) == {"state": "uncertain", "reason": "release_unproven"}
+    held = await _held()
+    assert (held["state"], held["absentKept"], held["token"], held["fence"]["stage"], held["tookOver"]["token"]) == (
+        "uncertain", "release_unproven", made["token"], "proven", writer)
+    assert "releaseProof" not in held
+    assert await _key() == key_before
+    _held_money(await ledger.read(BUSINESS_REF, USER))
+    assert reads == [] and rail.sent() == sent
+
+
+async def test_a_fence_that_cannot_be_read_decides_nothing_and_the_claim_is_given_back_once_it_is_read(
+    rail, monkeypatch,
+):
+    """The fence is read to bear the proof out, and the store does not answer: nothing is decided, so
+    nothing is written — the claim stays the producer's, inserting, at its stage — and ``unchanged`` is
+    returned, never released. Read later, the same proof gives the claim back."""
+    _open_gate(monkeypatch)
+    made, writer = await _proven(rail)
+    before = await ledger.read(BUSINESS_REF, USER)
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    real_read = store.read
+
+    async def unreadable(container, item_id, user_id=None):
+        if container == CONTAINER:
+            raise RuntimeError("offline: the store cannot be read")
+        return await real_read(container, item_id, user_id)
+
+    monkeypatch.setattr(store, "read", unreadable)
+    assert await _give_back(rail, made) == {"state": "unchanged", "reason": "fence_unreadable"}
+    monkeypatch.setattr(store, "read", real_read)
+    assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == before["_etag"]
+    assert await _give_back(rail, made) == {"state": "released"}
+    held = await _held()
+    assert (held["releaseProof"], held["tookOver"]["token"]) == (made["proof"], writer)
+    _held_money(await ledger.read(BUSINESS_REF, USER))
+    assert reads == [] and rail.sent() == sent
+
+
+@pytest.mark.parametrize("case", ["another customer", "another token", "the token taken over", "another attempt"])
+async def test_only_the_claims_holder_for_its_attempt_can_give_it_back(rail, monkeypatch, case):
+    """The exact proof is of no use to anyone but the claim's holder, for the attempt the claim is for:
+    another customer finds no record, another token — the writer's taken over among them — is
+    superseded, and another attempt is refused. Nothing is written; the claim stays the producer's."""
+    _open_gate(monkeypatch)
+    made, writer = await _proven(rail)
+    before = await ledger.read(BUSINESS_REF, USER)
+    if case == "another customer":
+        rail.bind(user="user-2")
+        result = await _give_back(rail, made)
+        rail.bind()
+    else:
+        result = await _give_back(rail, made, **{
+            "another token": {"token": "tok-not-the-claims"},
+            "the token taken over": {"token": writer},
+            "another attempt": {"attempt": 2},
+        }[case])
+    assert result == {
+        "another customer": {"state": "refused", "reason": "not_found"},
+        "another token": {"state": "superseded"},
+        "the token taken over": {"state": "superseded"},
+        "another attempt": {"state": "attempt_changed", "attempt": 1},
+    }[case]
+    now = await ledger.read(BUSINESS_REF, USER)
+    assert now["_etag"] == before["_etag"] and now["finalization"]["state"] == "inserting"
+
+
+@pytest.mark.parametrize("case", ["the record no longer authorized", "a reversal under way"])
+async def test_a_claim_is_not_given_back_for_a_record_that_could_not_be_released(rail, monkeypatch, case):
+    """The exact proof, its fence standing — but the record is no longer authorized, or a reversal step is
+    under way: the claim is not given back. It ends uncertain, saying why, and nothing is sent."""
+    _open_gate(monkeypatch)
+    made, writer = await _proven(rail)
+    doc = await ledger.read(BUSINESS_REF, USER)
+    if case == "the record no longer authorized":
+        await ledger.transition(doc, state=ledger.UNKNOWN)
+    else:
+        await ledger.transition(doc, steps=[*doc["steps"], {"op": "reverse", "state": "dispatching"}])
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    reason = {"the record no longer authorized": "not_authorized", "a reversal under way": "reversal_unresolved"}[case]
+    assert await _give_back(rail, made) == {"state": "uncertain", "reason": reason}
+    held = await _held()
+    assert (held["state"], held["absentKept"], "releaseProof" in held) == ("uncertain", reason, False)
+    assert reads == [] and rail.sent() == sent
+
+
+@pytest.mark.parametrize("change", ["a recovery takes the claim over", "the record moves to another attempt",
+                                    "the record moves to another attempt, the caller naming none",
+                                    "the record leaves authorized"])
+async def test_a_claim_or_record_that_changes_while_the_fence_is_read_is_decided_again(rail, monkeypatch, change):
+    """While the fence is read to bear the proof out, a recovery takes the claim over, or the record moves
+    to another attempt or leaves authorized. The release was to be written conditional on the version read
+    before, so it is not written; the record is read again and decided afresh: the recovery's claim is left
+    exactly as it took it; another attempt is refused with nothing written when the caller names its own,
+    and when it names none the claim, made for the earlier attempt, ends uncertain; and a record no longer
+    authorized ends the claim uncertain. Nothing is given back, read from the vault or sent."""
+    _open_gate(monkeypatch)
+    made, writer = await _proven(rail)
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    real_read = store.read
+    changed: dict = {}
+
+    async def changed_during_the_read(container, item_id, user_id=None):
+        row = await real_read(container, item_id, user_id)
+        if container == CONTAINER and not changed:
+            changed["read"] = True
+            if change == "a recovery takes the claim over":
+                changed["claim"] = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
+            else:
+                moved = {"attempt": 2} if "another attempt" in change else {"state": ledger.UNKNOWN}
+                await ledger.transition(await ledger.read(BUSINESS_REF, USER), **moved)
+            changed["record"] = await ledger.read(BUSINESS_REF, USER)
+        return row
+
+    monkeypatch.setattr(store, "read", changed_during_the_read)
+    result = await _give_back(rail, made, attempt=None if change.endswith("naming none") else 1)
+    monkeypatch.setattr(store, "read", real_read)
+    now = await ledger.read(BUSINESS_REF, USER)
+    if change == "a recovery takes the claim over":
+        assert changed["claim"]["state"] == "claimed" and result == {"state": "superseded"}
+        assert now["_etag"] == changed["record"]["_etag"], "nothing is written after the takeover"
+        held = now["finalization"]
+        assert (held["by"], held["token"], held["state"], held["tookOver"]["token"]) == (
+            "recovery", changed["claim"]["token"], "inserting", made["token"])
+    elif change == "the record moves to another attempt":
+        assert result == {"state": "attempt_changed", "attempt": 2}
+        assert now["_etag"] == changed["record"]["_etag"]
+    elif change.endswith("naming none"):
+        assert result == {"state": "uncertain", "reason": "attempt_changed"}
+        assert (now["attempt"], now["finalization"]["attempt"], now["finalization"]["absentKept"]) == (
+            2, 1, "attempt_changed")
+    else:
+        assert result == {"state": "uncertain", "reason": "not_authorized"}
+        assert (now["finalization"]["state"], now["finalization"]["absentKept"]) == ("uncertain", "not_authorized")
+    assert "releaseProof" not in now["finalization"]
+    assert reads == [] and rail.sent() == sent
+
+
+@pytest.mark.parametrize("race", ["an unrelated write", "a takeover"])
+async def test_a_release_whose_conditional_write_loses_is_decided_again_from_the_record_as_it_is(
+    rail, monkeypatch, race,
+):
+    """The release is about to be written, conditional on the version read, and another write lands first.
+    An unrelated one, not to the claim: the release is decided again, its fence read again, and written on
+    the next version, the other write kept. A recovery's takeover: superseded, nothing given back, and the
+    recovery's claim left as it took it. Either way the money stays held and nothing is sent."""
+    _open_gate(monkeypatch)
+    made, writer = await _proven(rail)
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    real_transition = ledger.transition
+    raced: dict = {}
+
+    async def another_write_first(doc, **changes):
+        if not raced and (changes.get("finalization") or {}).get("state") == "released":
+            if race == "an unrelated write":
+                raced["write"] = await real_transition(await ledger.read(BUSINESS_REF, USER), observedBy="a-reader")
+            else:
+                raced["claim"] = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
+            raced["record"] = await ledger.read(BUSINESS_REF, USER)
+        return await real_transition(doc, **changes)
+
+    monkeypatch.setattr(ledger, "transition", another_write_first)
+    result = await _give_back(rail, made)
+    monkeypatch.setattr(ledger, "transition", real_transition)
+    now = await ledger.read(BUSINESS_REF, USER)
+    if race == "an unrelated write":
+        assert result == {"state": "released"}
+        assert (now["observedBy"], now["finalization"]["state"], now["finalization"]["releaseProof"]) == (
+            "a-reader", "released", made["proof"])
+    else:
+        assert raced["claim"]["state"] == "claimed" and result == {"state": "superseded"}
+        assert now["_etag"] == raced["record"]["_etag"]
+        assert (now["finalization"]["by"], now["finalization"]["tookOver"]["token"]) == ("recovery", made["token"])
+    _held_money(now)
+    assert reads == [] and rail.sent() == sent
+
+
+@pytest.mark.parametrize("landed", [True, False], ids=["landed", "not-landed"])
+async def test_a_release_whose_write_does_not_answer_is_unrecorded_and_found_or_made_on_the_next_call(
+    rail, monkeypatch, landed,
+):
+    """The release is written and the store's reply is lost — after it landed, or with nothing written.
+    Either way the call reports ``unrecorded``, never released. The next call with the same token and proof
+    — after a restart too — finds the release that landed, writing nothing more, or makes it now; a call
+    with anything but that proof, or with the gate closed again, is never told it was released. The fence
+    stays as it was, the money held, and nothing is read from the vault or sent."""
+    _open_gate(monkeypatch)
+    made, writer = await _proven(rail)
+    fenced = await _key()
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    real_upsert = store.upsert
+    lost = {"n": 0}
+
+    async def reply_lost(container, doc, **kw):
+        if container == ledger.CONTAINER and (doc.get("finalization") or {}).get("state") == "released" \
+                and not lost["n"]:
+            lost["n"] = 1
+            if landed:
+                await real_upsert(container, doc, **kw)
+            raise TimeoutError("offline: the store's reply was lost")
+        return await real_upsert(container, doc, **kw)
+
+    monkeypatch.setattr(store, "upsert", reply_lost)
+    assert await _give_back(rail, made) == {"state": "unrecorded"}
+    monkeypatch.setattr(store, "upsert", real_upsert)
+    record = await ledger.read(BUSINESS_REF, USER)
+    if landed:
+        assert (record["finalization"]["state"], record["finalization"]["releaseProof"]) == ("released", made["proof"])
+        for other in ({"proof": {**made["proof"], "etag": '"another-version"'}}, {"proof": None},
+                      {"token": writer}):
+            assert await _give_back(rail, made, **other) == {"state": "superseded"}
+        monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset())
+        assert await _give_back(rail, made) == {"state": "superseded"}
+        _open_gate(monkeypatch)
+        assert await _give_back(rail, made) == {"state": "released"}
+        assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == record["_etag"], "found, not written again"
+    else:
+        assert record["finalization"]["state"] == "inserting" and "releaseProof" not in record["finalization"]
+        assert await _give_back(rail, made) == {"state": "released"}
+    settled = await ledger.read(BUSINESS_REF, USER)
+    restarted = Rail(rail.keys)
+    restarted_reads = _credential_reads(restarted, monkeypatch)
+    assert await restarted.provider.finish_finalization(BUSINESS_REF, made["token"], outcome="absent", attempt=1,
+                                                        proof=made["proof"]) == {"state": "released"}
+    assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == settled["_etag"]
+    assert settled["finalization"]["tookOver"]["token"] == writer
+    assert await _key() == fenced
+    _held_money(settled)
+    assert reads == [] and restarted_reads == [] and rail.sent() == sent and restarted.sent() == (0, 0)
+
+
+# --------------------------------------------------------------------------------
+# Ordinary flows: no fence, and the gate empty
+# --------------------------------------------------------------------------------
 
 async def test_ordinary_payment_flows_never_fence_and_the_release_gate_stays_empty(rail):
     """Authorizing, claiming, recording, ending a claim uncertain and reversing create no fence and
