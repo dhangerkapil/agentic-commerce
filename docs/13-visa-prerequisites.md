@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-24 04:20 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-24 04:52 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -378,20 +378,27 @@ these paths has run against Visa.
   assurance intake, the live agent's routing and the transaction specialist's context, the offline planner's
   answer to a bare "yes", and the confirm step itself, which refuses any other hold
   (`confirmation_superseded`). A later quote replaces an earlier one; a withdrawal, a decline or a
-  redemption newer than a quote closes it. The decision is kept: withdrawing an approval in Shopping writes a
-  closing record before deleting the hold; redeeming one writes a closing record just after the redeem, in
-  both applications, whether the order or booking is then written or the payment does not complete; Travel's
-  offline decline keeps the declined hold; and the re-quote sweep deletes only open holds. So when the sweep
-  could not delete an earlier quote, removing the quote that replaced it — by withdrawing it or by using it —
-  no longer brings the earlier one back. If that closing record could not be written, an ordered cart or a
-  booked trip still offers no approval to the reload (which shows the receipt), routing, the specialist's
-  context, the offline planner or a withdrawal; the assurance intake would still resolve the earlier quote,
-  and the confirm step refuses it, as it refuses any other approval presented for a purchase already made: as
-  already ordered or already booked, naming it, before anything is spent. Travel now checks this before
-  reading the hold, as Shopping already did for an ordered cart. A withdrawal that finds the hold already gone says it may have just been used,
-  rather than "Nothing was ordered". Travel's live agent still has no tool to decline: after "no" there, the
-  hold stays open until it expires, as it did before. Checked offline, through the real routes, in both
-  applications.
+  redemption newer than a quote closes it. The decision is kept. Withdrawing an approval in Shopping, and
+  declining one in Travel's offline planner, writes a closing record first; Shopping then deletes the hold,
+  and Travel marks its open holds declined. Either is said to have happened only once it is recorded:
+  Shopping's withdrawal fails if its record cannot be written, and Travel's decline counts as recorded once
+  the closing record or the newest hold's own declined mark is confirmed written — either closes the trip's
+  approval — and otherwise says the decline may not have been recorded, not "Nothing booked". Redeeming an
+  approval writes a closing record as the first step of the protected payment-and-order unit, in both
+  applications, whether the order or booking is then written or the payment does not complete, and a turn
+  cancelled while it is written still completes that unit. The re-quote sweep deletes only open holds. So
+  when the sweep could not delete an earlier quote, removing the quote that replaced it — by withdrawing it
+  or by using it — no longer brings the earlier one back. If a redemption's closing record could not be
+  written, an ordered cart or a booked trip still offers no approval to the reload (which shows the receipt),
+  routing, the specialist's context, the offline planner or a withdrawal; the assurance intake would still
+  resolve the earlier quote, and the confirm step refuses it, as it refuses any other approval presented for
+  a purchase already made: as already ordered or already booked, naming it, before anything is spent. Travel
+  now checks this before reading the hold, as Shopping already did for an ordered cart. A Shopping withdrawal
+  that names an approval acts only on this conversation's open one — the newest record for its cart,
+  unexpired; any other name withdraws nothing and says so. A withdrawal that finds the hold already gone says
+  it may have just been used, rather than "Nothing was ordered". Travel's live agent still has no tool to
+  decline: after "no" there, the hold stays open until it expires, as it did before. Checked offline,
+  through the real routes, in both applications.
 - **Engineering policy, not a Visa requirement:** we may also pin Visa's token-encryption certificate (its
   fingerprint or issuing CA, which the toolkit supports as an option) and alert when it rotates. That is our
   own hardening choice (`AC_VISA_JWKS_CERT_SHA256`, unset). Visa has not stated it as a prerequisite, and not
@@ -558,7 +565,7 @@ assertion they ruled diagnostic: an older read that finds the order on file stil
 approval record — the order exists, and the payment's pause stays, decided by the newer record. Their
 ordering fixture passes in full.
 
-**Correction (2026-10-24, 04:20 UTC).** The version reviewed at 02:26 UTC let a withdrawn re-quote bring
+**Correction (2026-10-24, 04:52 UTC).** The version reviewed at 02:26 UTC let a withdrawn re-quote bring
 back the quote it replaced. The reviewer reproduced it in Shopping, offline, through the real routes: a
 quote; a re-quote whose sweep of the first quote failed (stubbed to the sweep's own answer, nothing
 retired); the shopper's "no", which deleted the re-quote; a reload, which restored the first quote — USD
@@ -581,6 +588,17 @@ planner, whose bare "yes" spent it — only the booking's derived id stopped a s
 redemption now writes a closing record too, and an ordered cart or booked trip offers no approval to routing,
 the specialist's context, the offline planner or a withdrawal. Both were checked offline in both
 applications, each with the change disabled as a control.
+
+Codex's hourly review at 03:35 UTC, run on snapshots of this work while it was still in progress, found three
+more, reproduced them offline, and found them still present in `d15125e`'s source. A Shopping withdrawal
+that named an approval other than this conversation's open one — in its test, a name matching no hold —
+fell back to the current cart and withdrew that approval instead. The redemption's closing record was
+awaited between the redeem and the protected payment-and-order unit, so a turn cancelled while it waited
+left the approval spent and nothing started; no payment was involved in that test. And Travel's offline
+decline was reported honoured when its mark on the newest hold failed, after which a reload showed the
+approval again and a bare "yes" booked it. All three are fixed in `f2427e5`, as described above, and that
+review's own fixtures pass against it, with only their paths changed — including its fixture for the
+ordered-cart withdrawal message, which `d15125e` had already corrected in source.
 
 The 02:26 UTC review also corrected three statements: the handoff said the raw hold id never leaves the process,
 although the live model is given it and its reply is not redacted; this page's paragraph saying no signing
@@ -655,6 +673,8 @@ the statement:
   booking, the purchase's own status keeps the earlier quote closed everywhere except the assurance intake,
   and the confirm step refuses it as already ordered or booked; but after a payment that did not complete,
   losing that write as well as the re-quote's sweep lets the earlier quote be offered again until it expires.
-  That two-failure case is not covered. Travel's decline marks each open hold best-effort: if the
-  mark on the newest one fails, the decline is not recorded and that hold stays open, as a reload then shows.
-  All of it was checked with the in-memory store, not against Cosmos DB.
+  That two-failure case is not covered. Travel's decline is said to be honoured only once its closing record
+  or the newest hold's declined mark is confirmed written; if neither is, it says so, and the hold stays open,
+  as a reload then shows. A record that landed although its write reported a failure still closes the
+  approval, while the reply says the decline may not have been recorded. All of it was checked with the
+  in-memory store, not against Cosmos DB.
