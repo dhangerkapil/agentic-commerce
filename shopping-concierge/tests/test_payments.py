@@ -1889,9 +1889,16 @@ async def test_an_unknown_credential_with_no_authorization_is_never_settled_from
 # --------------------------------------------------------------------------------
 
 async def test_an_authorization_is_reversed_once_and_only_on_the_processors_word(rail):
+    """The release this build can make: an attempt made under the claim-first protocol — stamped
+    by the write that created it, as every attempt this build makes is — whose order or booking
+    no writer has claimed (its writer stopped after the payment). Any writer of it must take a
+    claim on this record first, which the reversal's own conditional step excludes; one that
+    tries afterwards is refused (``test_a_reversal_that_lands_before_the_order_is_claimed…``)."""
     payer = rail.bind()
     await rail.instruct(payer)
     assert (await rail.provider.execute(_purchase())).status == "authorized"
+    made = await ledger.read(BUSINESS_REF, USER)
+    assert ledger.unfenced_writers(made) == "" and "finalization" not in made
     before = len(rail.processor.requests)
     released = await rail.provider.reverse(BUSINESS_REF)
     assert released == {"reversed": True, "state": "reversed", "report": "not_implemented"}
@@ -3325,6 +3332,19 @@ async def _authorized(rail) -> principal.PaymentPrincipal:
     return payer
 
 
+def _count_credentials(rail, monkeypatch) -> list[int]:
+    """Every read of the processor's credentials from here on, appended to the list returned."""
+    reads: list[int] = []
+    real = rail.provider._processor_credentials
+
+    async def counted():
+        reads.append(1)
+        return await real()
+
+    monkeypatch.setattr(rail.provider, "_processor_credentials", counted)
+    return reads
+
+
 @pytest.mark.parametrize(("ending", "reason"), [
     (None, "order_being_recorded"), ("uncertain", "order_being_recorded"), ("recorded", "order_recorded"),
 ], ids=["claimed", "uncertain", "recorded"])
@@ -3340,13 +3360,84 @@ async def test_an_authorization_whose_order_may_be_written_is_never_reversed(rai
     assert (await ledger.read(BUSINESS_REF, USER))["state"] == "authorized"
 
 
-async def test_a_claim_given_back_after_a_verified_absence_lets_a_reversal_win_and_no_order_follows(rail):
+@pytest.mark.parametrize("proof", [None, {"kind": "fenced_key", "id": BUSINESS_REF}, {"kind": ""}],
+                         ids=["none", "unproduced-kind", "empty-kind"])
+async def test_an_absent_without_a_proof_this_build_produces_gives_nothing_back(rail, monkeypatch, proof):
+    """The 05:07Z review: a claim given back on an ``absent`` asserted by hand — no mechanism
+    produced it — let the reversal go ahead, although the writer that asserted it may still be
+    inserting. This build produces no release proof, so ``absent`` is recorded as ``uncertain``
+    — with or without a ``proof`` naming a kind nothing here produces — and the money stays held."""
     await _authorized(rail)
+    credentials = _count_credentials(rail, monkeypatch)
     claim = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="checkout")
-    assert (await rail.provider.finish_finalization(BUSINESS_REF, claim["token"], outcome="absent"))["state"] == "released"
-    assert (await rail.provider.reverse(BUSINESS_REF))["reversed"] is True
-    refused = await rail.provider.claim_finalization(BUSINESS_REF, by="recovery")
-    assert (refused["state"], refused["reason"], refused["ledgerState"]) == ("refused", "not_authorized", "reversed")
+    ended = await rail.provider.finish_finalization(BUSINESS_REF, claim["token"], outcome="absent", proof=proof)
+    assert ended == {"state": "uncertain", "reason": "release_unproven"}
+    held = (await ledger.read(BUSINESS_REF, USER))["finalization"]
+    assert (held["state"], held["absentKept"], "releaseProof" in held) == ("uncertain", "release_unproven", False)
+    sent = rail.sent()
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "order_being_recorded"}
+    assert rail.sent() == sent and credentials == []
+    assert (await ledger.read(BUSINESS_REF, USER))["state"] == "authorized"
+
+
+async def test_a_claim_an_earlier_build_gave_back_without_proof_is_not_relied_on(rail, monkeypatch):
+    """A release written without a proof — by a build from before proofs were required — says
+    only what its writer saw. The reversal refuses it before reading credentials or sending."""
+    await _authorized(rail)
+    credentials = _count_credentials(rail, monkeypatch)
+    record = await ledger.read(BUSINESS_REF, USER)
+    released = {"state": "released", "attempt": 1, "token": "an-earlier-writer", "by": "checkout"}
+    await store.upsert("payments", {**{k: v for k, v in record.items() if not k.startswith("_")},
+                                    "finalization": released})
+    before = await ledger.read(BUSINESS_REF, USER)
+    sent = rail.sent()
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "release_unproven"}
+    assert rail.sent() == sent and credentials == []
+    assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == before["_etag"]
+
+
+@pytest.mark.parametrize("state", ["", "abandoned", None])
+async def test_a_claim_in_a_state_this_build_does_not_know_keeps_the_money_held(rail, monkeypatch, state):
+    """A claim for this attempt that is neither held, written, uncertain nor given back with a
+    proof — written by some other build, or damaged — is taken as one that may still be writing."""
+    await _authorized(rail)
+    credentials = _count_credentials(rail, monkeypatch)
+    record = await ledger.read(BUSINESS_REF, USER)
+    claim = {"attempt": 1, "token": "another-build", "by": "checkout"}
+    if state is not None:
+        claim["state"] = state
+    await store.upsert("payments", {**{k: v for k, v in record.items() if not k.startswith("_")},
+                                    "finalization": claim})
+    sent = rail.sent()
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "order_being_recorded"}
+    assert rail.sent() == sent and credentials == []
+
+
+async def test_a_release_proof_is_kept_checked_again_and_never_lifts_the_legacy_refusal(rail, monkeypatch):
+    """The verifying half of a release, exercised with a kind registered for this test only —
+    it stands in for the producer this build does not have, and nothing here is released by
+    it. A release keeps its proof; the reversal checks it against the kinds this build
+    produces, not against the record's word; and a proven release does not lift the refusal for
+    a purchase from before writers claimed, whose writers no release of a claim can stop."""
+    monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({"stand-in"}))
+    await _authorized(rail)
+    credentials = _count_credentials(rail, monkeypatch)
+    claim = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="checkout")
+    proof = {"kind": "stand-in", "id": BUSINESS_REF}
+    ended = await rail.provider.finish_finalization(BUSINESS_REF, claim["token"], outcome="absent", proof=proof)
+    assert ended == {"state": "released"}
+    held = (await ledger.read(BUSINESS_REF, USER))["finalization"]
+    assert (held["state"], held["releaseProof"]) == ("released", proof)
+    sent = rail.sent()
+    monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset())
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "release_unproven"}
+    monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({"stand-in"}))
+    record = await ledger.read(BUSINESS_REF, USER)
+    await store.upsert("payments", {k: v for k, v in record.items()
+                                    if not k.startswith("_") and k != ledger.WRITER_FENCE})
+    assert await rail.provider.reverse(BUSINESS_REF) == {
+        "reversed": False, "reason": "legacy_writer_unfenced", "unfenced": "current_attempt"}
+    assert rail.sent() == sent and credentials == []
 
 
 @pytest.mark.parametrize("step_state", ["dispatching", "unknown", "declined", "reversed"])
@@ -3436,14 +3527,16 @@ async def test_an_order_recorded_late_is_never_written_onto_another_attempt(rail
     """Recording an order is bound to the attempt its claim was for. In the review's
     interleaving a late ``recorded`` took the reopened attempt's number, refusing that
     attempt's reversal; written while an attempt is under way, it would also fail that
-    attempt's next write. Neither record is written."""
-    payer = await _authorized(rail)
+    attempt's next write. Neither record is written.
+
+    This build never gives a claim back, so a record cannot reach another attempt while a claim
+    on it is held, and the record is moved on here directly — as a proven release and a reversal
+    would move it once such a proof exists — to check the binding itself. Nothing is reversed."""
+    await _authorized(rail)
     stale = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="checkout")
-    released = await rail.provider.finish_finalization(BUSINESS_REF, stale["token"], outcome="absent", attempt=1)
-    assert released["state"] == "released"
-    assert (await rail.provider.reverse(BUSINESS_REF))["reversed"] is True
-    await rail.instruct(payer, hold="cnf-2")
-    assert (await rail.provider.execute(_purchase(hold="cnf-2"))).status == "authorized"
+    record = await ledger.read(BUSINESS_REF, USER)
+    moved = {k: v for k, v in record.items() if not k.startswith("_") and k != "finalization"}
+    await store.upsert("payments", {**moved, "attempt": 2})
     late = await rail.provider.finish_finalization(BUSINESS_REF, stale["token"], outcome="recorded", attempt=1)
     assert late == {"state": "attempt_changed", "attempt": 2}
     record = await ledger.read(BUSINESS_REF, USER)
@@ -3453,6 +3546,142 @@ async def test_an_order_recorded_late_is_never_written_onto_another_attempt(rail
     during = await rail.provider.finish_finalization(BUSINESS_REF, stale["token"], outcome="recorded", attempt=2)
     assert during == {"state": "attempt_changed", "attempt": 2}
     assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == in_flight["_etag"]
+
+
+# --------------------------------------------------------------------------------
+# A purchase from before writers claimed is never released: its writer may still land
+# --------------------------------------------------------------------------------
+
+def _without_stamp(record: dict, *, also: tuple = ()) -> dict:
+    """``record`` as a build from before the claim-first protocol wrote it: no stamp on its
+    attempt (and none of ``also``)."""
+    return {k: v for k, v in record.items()
+            if not k.startswith("_") and k != ledger.WRITER_FENCE and k not in also}
+
+
+async def test_each_attempt_is_stamped_by_the_write_that_creates_it_and_by_nothing_else(rail):
+    """The stamp is the record's own provenance for its attempt: written with the attempt,
+    before anything is sent, naming that attempt and its claim. A finalization claim, its end,
+    a reversal and a reopen leave earlier stamps as they were and add none of their own."""
+    payer = await _authorized(rail)
+    first = await ledger.read(BUSINESS_REF, USER)
+    assert first[ledger.WRITER_FENCE] == {"protocol": ledger.WRITER_PROTOCOL, "attempt": 1,
+                                          "claimId": first["claimId"]}
+    assert ledger.unfenced_writers(first) == ""
+    assert (await rail.provider.reverse(BUSINESS_REF))["reversed"] is True
+    await rail.instruct(payer, hold="cnf-2")
+    assert (await rail.provider.execute(_purchase(hold="cnf-2"))).status == "authorized"
+    claim = await rail.provider.claim_finalization(BUSINESS_REF, attempt=2, by="checkout")
+    await rail.provider.finish_finalization(BUSINESS_REF, claim["token"], outcome="uncertain")
+    second = await ledger.read(BUSINESS_REF, USER)
+    assert second["claimId"] != first["claimId"]
+    assert second[ledger.WRITER_FENCE] == {"protocol": ledger.WRITER_PROTOCOL, "attempt": 2,
+                                           "claimId": second["claimId"]}
+    assert second["history"][0][ledger.WRITER_FENCE] == first[ledger.WRITER_FENCE]
+    assert ledger.unfenced_writers(second) == ""
+
+
+@pytest.mark.parametrize("since", ["nothing", "a month", "a restart", "a claim given back"])
+async def test_a_legacy_writer_landing_after_an_absent_read_finds_the_money_still_held(rail, monkeypatch, since):
+    """The 05:07Z review: a purchase from before writers took claims — no stamp, no claim — was
+    released once a read found its order or booking absent. That build's writer never claims, so
+    the ledger's conditional step cannot exclude it, and its insert can land after the read. Here
+    it does: the reversal is refused before the processor's credentials are read or anything is
+    written or sent, and the record is exactly as it was. Not after a month either, nor after a
+    restart, nor once a new claim was taken on the old attempt and given back — none of which
+    can show the old writer is gone, and none of which writes the stamp."""
+    await _authorized(rail)
+    record = await ledger.read(BUSINESS_REF, USER)
+    await store.upsert("payments", _without_stamp(record))
+    rails = [rail]
+    if since == "a month":
+        rail.offset = 30 * 86400.0
+    elif since == "a restart":
+        rails.append(Rail(rail.keys))
+        rail.bind()
+    elif since == "a claim given back":
+        claim = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
+        monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({"stand-in"}))
+        given_back = await rail.provider.finish_finalization(BUSINESS_REF, claim["token"], outcome="absent",
+                                                             proof={"kind": "stand-in"})
+        assert given_back == {"state": "released"}
+    reversing = rails[-1].provider
+    before = await ledger.read(BUSINESS_REF, USER)
+    assert ledger.WRITER_FENCE not in before
+    credentials = []
+    real_credentials = reversing._processor_credentials
+
+    async def counted():
+        credentials.append(1)
+        return await real_credentials()
+
+    monkeypatch.setattr(reversing, "_processor_credentials", counted)
+    container = provider.BUSINESS_RECORDS[DOMAIN]
+    real_read = store.read
+    landed: dict = {}
+
+    async def old_writer_lands_after_the_read(name, item_id, user_id=None):
+        row = await real_read(name, item_id, user_id)
+        if name == container and item_id == BUSINESS_REF and not landed:
+            # The legacy writer's insert, which takes no claim, lands just after the read.
+            landed["created"] = await store.create(container, {"id": BUSINESS_REF, "userId": USER,
+                                                               "confirmationId": "cnf-1"})
+        return row
+
+    monkeypatch.setattr(store, "read", old_writer_lands_after_the_read)
+    sent = [r.sent() for r in rails]
+    refused = await reversing.reverse(BUSINESS_REF)
+    assert refused == {"reversed": False, "reason": "legacy_writer_unfenced", "unfenced": "current_attempt"}
+    assert landed == {"created": True}, "the old writer's insert landed after the read found nothing"
+    assert [r.sent() for r in rails] == sent and credentials == []
+    after = await ledger.read(BUSINESS_REF, USER)
+    assert after["_etag"] == before["_etag"], "nothing was written"
+    assert (after["state"], after["exposure"]) == ("authorized", "HELD")
+    assert not [s for s in after["steps"] if s.get("op") == "reverse"]
+    # The order the held payment paid for is on file now, and the money is still held for it.
+    assert await reversing.reverse(BUSINESS_REF) == {"reversed": False, "reason": "order_recorded"}
+    assert [r.sent() for r in rails] == sent and credentials == []
+
+
+@pytest.mark.parametrize(("change", "unfenced"), [
+    ("earlier attempt from before the protocol", "earlier_attempt"),
+    ("earlier attempt missing from the history", "history_incomplete"),
+    ("stamp naming another attempt", "current_attempt"),
+    ("stamp naming another claim", "current_attempt"),
+    ("stamp naming no attempt", "current_attempt"),
+    ("stamp of an unknown protocol", "current_attempt"),
+])
+async def test_every_attempt_must_carry_its_own_stamp_before_a_reversal(rail, monkeypatch, change, unfenced):
+    """The order or booking id is the purchase's own, the same for every attempt, so a writer
+    from an earlier attempt could land it too. A later attempt's stamp does not vouch for an
+    earlier one, and a stamp vouches only for the attempt and the claim that wrote it."""
+    payer = await _authorized(rail)
+    assert (await rail.provider.reverse(BUSINESS_REF))["reversed"] is True
+    await rail.instruct(payer, hold="cnf-2")
+    assert (await rail.provider.execute(_purchase(hold="cnf-2"))).status == "authorized"
+    record = {k: v for k, v in (await ledger.read(BUSINESS_REF, USER)).items() if not k.startswith("_")}
+    if change == "earlier attempt from before the protocol":
+        record["history"] = [_without_stamp(record["history"][0])]
+    elif change == "earlier attempt missing from the history":
+        record["history"] = []
+    elif change == "stamp naming another attempt":
+        record[ledger.WRITER_FENCE] = {**record[ledger.WRITER_FENCE], "attempt": 1}
+    elif change == "stamp naming another claim":
+        record[ledger.WRITER_FENCE] = {**record[ledger.WRITER_FENCE], "claimId": "a-claim-made-later"}
+    elif change == "stamp naming no attempt":
+        # A record whose attempt is no number, with a stamp that names none: the two agree only
+        # in naming nothing, and an empty history would match an attempt count of nothing.
+        record.update({"attempt": "second", "history": [], ledger.WRITER_FENCE: {
+            k: v for k, v in record[ledger.WRITER_FENCE].items() if k != "attempt"}})
+    else:
+        record[ledger.WRITER_FENCE] = {**record[ledger.WRITER_FENCE], "protocol": "claim-before-insert/0"}
+    await store.upsert("payments", record)
+    credentials = _count_credentials(rail, monkeypatch)
+    sent = rail.sent()
+    assert await rail.provider.reverse(BUSINESS_REF) == {
+        "reversed": False, "reason": "legacy_writer_unfenced", "unfenced": unfenced}
+    assert rail.sent() == sent and credentials == []
+    assert (await ledger.read(BUSINESS_REF, USER))["state"] == "authorized"
 
 
 # --------------------------------------------------------------------------------

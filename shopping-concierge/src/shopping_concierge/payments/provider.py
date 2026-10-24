@@ -114,6 +114,18 @@ CREDENTIAL_FORMAT_PINNED = False
 #: Where each purchase domain keeps the record a payment pays for — the order or the
 #: booking — under the purchase's business reference, in its owner's partition.
 BUSINESS_RECORDS = {"order": "orders", "booking": "bookings"}
+#: The kinds of proof — that a finalization claim's order or booking is absent and can no
+#: longer be written — which this build produces. A claim is given back only with one, and a
+#: reversal re-checks it before relying on the release. None is produced yet: the fenced-key
+#: release (docs/13, "Releasing an authorization after an ambiguous write") is designed, not
+#: built. Until it is, an ``absent`` is recorded as ``uncertain`` whoever asserts it, and the
+#: authorization stays held — the conservative half of that mechanism, not the mechanism.
+RELEASE_PROOFS: frozenset[str] = frozenset()
+
+
+def release_proven(proof: Any) -> bool:
+    """Whether ``proof`` is of a kind :data:`RELEASE_PROOFS` names."""
+    return isinstance(proof, dict) and proof.get("kind") in RELEASE_PROOFS
 
 
 @dataclass(frozen=True)
@@ -1585,6 +1597,14 @@ class VisaSandboxProvider:
         authorization is reversed. Anything else leaves it ``authorized`` and the reversal
         recorded as unresolved. Reporting the reversal to Visa is not implemented: what
         ``confirmations`` expects for one has not been observed, so it is recorded as owed.
+
+        Released only where this record can exclude every writer of the order or booking it
+        paid for: none holds a claim for this attempt, none has written it, and every attempt
+        was made under the protocol in which writers claim first. A purchase with an attempt
+        from before that protocol is refused — ``legacy_writer_unfenced`` — before the
+        processor's credentials are read and before anything is written or sent, and stays
+        held: such a writer may still land the order, and nothing this build can do yet proves
+        that it will not (docs/13, "Releasing an authorization after an ambiguous write").
         """
         principal = self._principal()
         doc = await ledger.read(business_ref, principal.user_id)
@@ -1598,16 +1618,22 @@ class VisaSandboxProvider:
         # Releasing the authorization and writing the order it paid for exclude each other:
         # while a claim to write it is held, or once it is written, the money stays held. The
         # step below is written conditional on this version, so a claim landing after this
-        # read makes the reversal refuse instead of overtaking it.
+        # read makes the reversal refuse instead of overtaking it. A claim for this attempt in
+        # a state this build does not know is taken as one still writing.
         held = doc.get("finalization") if isinstance(doc.get("finalization"), dict) else {}
-        if held.get("state") in ("inserting", "uncertain", "recorded") and (
-            int(held.get("attempt") or 0) == int(doc.get("attempt") or 1)
-        ):
+        this_attempt = bool(held) and int(held.get("attempt") or 0) == int(doc.get("attempt") or 1)
+        if this_attempt and held.get("state") != "released":
             return {"reversed": False, "reason": "order_recorded" if held.get("state") == "recorded"
                     else "order_being_recorded"}
-        # No finalization for this attempt says the order is absent: a record from before
-        # finalization claims existed has none at all, and a released claim only says what
-        # its writer saw. The order or booking itself is read, and the authorization it may
+        # A claim given back says the order is absent and can no longer be written only with a
+        # proof of a kind this build produces (``RELEASE_PROOFS``). One given back without — by
+        # an earlier build, or asserted by hand — says only what its writer saw, and that
+        # writer's insert may still land.
+        if this_attempt and not release_proven(held.get("releaseProof")):
+            return {"reversed": False, "reason": "release_unproven"}
+        # Otherwise no claim for this attempt says anything: none was taken — its writer stopped
+        # after the payment, or has yet to claim and will then be refused — or the record
+        # predates claims. The order or booking itself is read, and the authorization it may
         # have paid for is released only if it is not on file. A row that exists — legacy or
         # not — keeps the money held; a row that cannot be read keeps it held too.
         on_file = await self._business_record(doc)
@@ -1615,6 +1641,16 @@ class VisaSandboxProvider:
             return {"reversed": False, "reason": "order_recorded"}
         if on_file != "absent":
             return {"reversed": False, "reason": "business_record_unverified"}
+        # Absent is not enough on its own. The step below excludes every writer that claims
+        # first; a writer from before claims existed does not, and may still land the order
+        # after this read, however long ago it started. So the release goes ahead only if every
+        # attempt of this purchase carries the stamp its creating write put on it, as one whose
+        # writers claim first — never on the strength of this read, the time that has passed, a
+        # restart, or a claim taken or given back since, none of which writes that stamp. Refused
+        # before the processor's credentials are read and before any step is written or sent.
+        unfenced = ledger.unfenced_writers(doc)
+        if unfenced:
+            return {"reversed": False, "reason": "legacy_writer_unfenced", "unfenced": unfenced}
         authorizations = [s for s in steps if s.get("op") == "authorize"]
         transaction = self._authorized_transaction(ledger.Claim(doc))
         reference = str((authorizations[-1] if authorizations else {}).get("clientReference") or "")
@@ -1760,6 +1796,7 @@ class VisaSandboxProvider:
 
     async def finish_finalization(
         self, business_ref: str, token: str, *, outcome: str, attempt: int | None = None,
+        proof: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Record how a finalization ended. ``recorded``: the order or booking exists, which ends
         any claim for the attempt and refuses its reversal for good. ``absent``: the caller has
@@ -1773,7 +1810,13 @@ class VisaSandboxProvider:
         over may still be inserting, so its ``absent`` is recorded as ``uncertain``.
         ``attempt`` is the attempt the claim was made for: nothing is written once the record
         has moved to another attempt, or while one is under way, whose own writes this one
-        would otherwise make fail."""
+        would otherwise make fail.
+
+        ``proof`` is that durable proof, and it must be of a kind this build produces
+        (:data:`RELEASE_PROOFS`); it is kept with the release, and a reversal checks it again.
+        An ``absent`` without one — asserted by hand, or by a caller that only looked — is
+        recorded as ``uncertain``. No kind is produced yet, so in this build no claim is
+        released: the money stays held until the order or booking is written."""
         principal = self._principal()
         for _ in range(self._FINALIZE_ROUNDS):
             doc = await ledger.read(business_ref, principal.user_id)
@@ -1786,6 +1829,7 @@ class VisaSandboxProvider:
                                  attempt, business_ref, current, doc.get("state"))
                 return {"state": "attempt_changed", "attempt": current}
             held = doc.get("finalization") if isinstance(doc.get("finalization"), dict) else {}
+            kept = ""
             if outcome == "recorded":
                 if held.get("state") == "recorded":
                     return {"state": "recorded"}
@@ -1796,13 +1840,19 @@ class VisaSandboxProvider:
             else:
                 if held.get("token") != token or held.get("state") != "inserting":
                     return {"state": "superseded"}
-                released = outcome == "absent" and not held.get("tookOver")
+                if outcome == "absent":
+                    kept = "taken_over" if held.get("tookOver") else "" if release_proven(proof) else "release_unproven"
+                released = outcome == "absent" and not kept
                 ended = {**held, "state": "released" if released else "uncertain", "endedAt": self._clock()}
+                if released:
+                    ended["releaseProof"] = copy.deepcopy(proof)
+                elif kept:
+                    ended["absentKept"] = kept
             try:
                 await ledger.transition(doc, finalization=ended)
             except store.PreconditionFailed:
                 continue
-            return {"state": ended["state"]}
+            return {"state": ended["state"], **({"reason": kept} if kept else {})}
         return {"state": "contended"}
 
     def _undeliverable(self, holder: dict[str, Any]) -> str:
@@ -2210,9 +2260,12 @@ async def claim_finalization(business_ref: str, *, attempt: int | None = None, b
         return {"state": "refused", "reason": "payment_record_unavailable"}
 
 
-async def finish_finalization(business_ref: str, claim: dict[str, Any], *, outcome: str) -> dict[str, Any]:
+async def finish_finalization(
+    business_ref: str, claim: dict[str, Any], *, outcome: str, proof: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Record how the order write a :func:`claim_finalization` claim covered ended. Best effort:
-    a claim left as it is keeps its reversal refused, which is the safe side."""
+    a claim left as it is keeps its reversal refused, which is the safe side. ``proof``: see
+    :meth:`VisaSandboxProvider.finish_finalization`."""
     if claim.get("state") != "claimed":
         return {"state": "not_applicable"}
     rail = get_provider()
@@ -2220,7 +2273,7 @@ async def finish_finalization(business_ref: str, claim: dict[str, Any], *, outco
         return {"state": "not_applicable"}
     try:
         return await rail.finish_finalization(business_ref, str(claim.get("token") or ""), outcome=outcome,
-                                              attempt=claim.get("attempt"))
+                                              attempt=claim.get("attempt"), proof=proof)
     except Exception:  # noqa: BLE001 - see the docstring
         logger.exception("payments: could not record how a paid order write ended")
         return {"state": "unrecorded"}
