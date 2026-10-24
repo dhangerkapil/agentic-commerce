@@ -20,10 +20,11 @@ This module is the compatibility half, and nothing in it writes to the store:
 - a release proof is relied on only when the fence it names is still there, at that version,
   for that claim (:func:`proves_release`) — never on its kind alone.
 
-Not built here: the producer, which would create a fence and give the finalization claim back
-with its proof (``provider.RELEASE_PROOFS`` stays empty, so no proof is accepted), and the
-replacement of a fence by a later attempt's record, which would carry the fences before it in
-:data:`LINEAGE`. A later attempt's writer that finds a fence refuses instead.
+The producer that creates a fence is the ``fence_producer`` module: offline-only, and reachable
+from nowhere in the application. It derives a proof from what the store returns and gives no claim
+back; ``provider.RELEASE_PROOFS`` stays empty, so no proof is accepted. Not built: the replacement
+of a fence by a later attempt's record, which would carry the fences before it in :data:`LINEAGE`.
+A later attempt's writer that finds a fence refuses instead.
 """
 
 from __future__ import annotations
@@ -105,8 +106,8 @@ def fence_document(
 ) -> dict[str, Any]:
     """The fence for ``attempt`` of the purchase whose key is ``purchase``, in ``owner``'s partition.
 
-    What the producer would create, insert-if-absent, under the finalization claim ``token``.
-    Nothing in this build creates one outside the tests. It carries no order or booking field,
+    What the producer creates, insert-if-absent, under the finalization claim ``token``; nothing
+    in the application calls it. It carries no order or booking field,
     so nothing reading one can take it for a purchase; no top-level timestamp, so no query
     window is ordered by it; and ``ttl`` :data:`NEVER_EXPIRES`, so it never expires.
     """

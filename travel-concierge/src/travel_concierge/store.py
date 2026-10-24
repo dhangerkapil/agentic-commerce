@@ -215,6 +215,11 @@ class MemoryBackend:
         ttl = stored.get("ttl")
         if isinstance(ttl, int) and ttl > 0:
             self._expiry[(container, stored["id"], stored["userId"])] = time.time() + ttl
+        else:
+            # Cosmos DB reads an item's ttl afresh on every write, so an earlier deadline does not
+            # outlive a rewrite, and -1 never expires. This store models no container default, so
+            # a row without a positive ttl never expires here.
+            self._expiry.pop((container, stored["id"], stored["userId"]), None)
         return copy.deepcopy(stored)
 
     async def upsert(

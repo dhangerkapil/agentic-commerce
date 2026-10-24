@@ -42,8 +42,10 @@ endpoint), never by paying again. Writing it and releasing the authorization exc
 other: every writer first claims finalization on the purchase record
 (:meth:`VisaSandboxProvider.claim_finalization`), conditional on the version it read and
 refused once any reversal step exists, and :meth:`VisaSandboxProvider.reverse` refuses
-while a claim is held or once the order is recorded. A claim is given back only when every
-insert failed and a read afterwards found no row. Only an authoritative reversal, run
+while a claim is held or once the order is recorded. A claim is given back only with a proof that
+no order exists and none can still be written — a fence at the order's key, read back as its proof
+says — and no proof is accepted in this build (`RELEASE_PROOFS` is empty); a read that finds no row
+after inserts that failed is never that proof. Only an authoritative reversal, run
 deliberately, moves an authorized purchase on and lets it be attempted again; nothing
 runs one automatically. An exact reconciliation can only settle an unknown purchase as
 authorized, and not while a related lifecycle record — a reversal, void, refund or
