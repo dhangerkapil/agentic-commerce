@@ -23,7 +23,7 @@ from test_payment_booking import (  # noqa: F401 - Travel's payment fixtures and
     SESSION, USER, _agree, _bookings, _confirm, _quote, _refused, _unrecorded, _visa_ready, client,
 )
 from travel_concierge import outcome, planner, store, telemetry
-from travel_concierge.payments import fence, ledger, provider
+from travel_concierge.payments import fence, fence_producer, ledger, provider
 from travel_concierge.tools import booking
 from travel_concierge.tools import itinerary as itinerary_tools
 from test_payments import Rail, keys, rail, tenant_env  # noqa: F401 - the Visa rail, wired to fakes
@@ -432,11 +432,92 @@ def test_every_function_that_reads_or_deletes_bookings_tells_a_fence_from_a_book
     assert unaware == []
 
 
-def test_nothing_in_this_build_creates_or_replaces_a_fence_or_opens_the_release_gate():
-    """The producer and replacement are not built: no module but the fence module itself builds a
-    fence document or writes fence lineage, and no release proof kind is accepted."""
-    assert provider.RELEASE_PROOFS == frozenset()
-    builders = [path.relative_to(SOURCE).as_posix() for path in SOURCE.rglob("*.py")
-                if path.name != "fence.py" and ("fence_document(" in path.read_text(encoding="utf-8")
-                                                or "fence.LINEAGE" in path.read_text(encoding="utf-8"))]
-    assert builders == []
+def _reaches_the_producer(text: str) -> bool:
+    """Whether a module imports the producer, or names it in any string but a docstring."""
+    tree = ast.parse(text)
+    docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                  if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                  and node.body and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant)}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            names = [node.module or "", *(alias.name for alias in node.names)]
+        elif isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
+            names = [node.value] if "fence_producer" in node.value else []
+        else:
+            continue
+        if any(name.split(".")[-1] == "fence_producer" or "fence_producer" in name for name in names):
+            return True
+    return False
+
+
+def test_no_application_path_reaches_the_producer_or_opens_the_release_gate():
+    """The producer is built, offline only, and reachable from nowhere in the application: only it
+    and the fence module build a fence document, no module imports or names it outside a docstring,
+    nothing writes fence lineage, and no release proof kind is accepted."""
+    assert provider.RELEASE_PROOFS == frozenset() and fence_producer.OFFLINE_ONLY is True
+    texts = {path.relative_to(SOURCE).as_posix(): path.read_text(encoding="utf-8") for path in SOURCE.rglob("*.py")}
+    assert sorted(name for name, text in texts.items() if "fence_document(" in text) == [
+        "payments/fence.py", "payments/fence_producer.py"]
+    assert [name for name, text in texts.items()
+            if name != "payments/fence_producer.py" and _reaches_the_producer(text)] == []
+    assert [name for name, text in texts.items() if "fence.LINEAGE" in text] == []
+
+
+def test_a_row_rewritten_never_to_expire_keeps_no_earlier_deadline(clean_store, monkeypatch):
+    """Cosmos DB reads an item's ttl afresh on every write, and the in-memory store now does too. A row
+    first written to expire and then rewritten with ttl -1 — as a replacement of a fence would have to
+    be — no longer expires on the old deadline."""
+    store.set_current_user(USER)
+    key = _key("itn-ttl")
+    asyncio.run(store.upsert("bookings", {"id": key, "userId": USER, "ttl": 1}))
+    asyncio.run(store.upsert("bookings", {"id": key, "userId": USER, "ttl": fence.NEVER_EXPIRES}))
+    later = time.time() + 10 * 365 * 86400
+    monkeypatch.setattr(time, "time", lambda: later)
+    assert _row("itn-ttl") is not None
+
+
+def test_a_fence_the_producer_made_stops_the_real_writer_the_recovery_and_the_void(client, rail, monkeypatch):
+    """The offline producer, run on a payment the real booking left held with its booking unwritten:
+    it takes over exactly the writer's uncertain claim and fences the key. Then the booking's own
+    insert reports "fenced", the recovery refuses, the consent guardrail's void leaves the fence, the
+    lookup shows no booking, and the reversal stays refused — nothing sent beyond the authorization."""
+    itinerary_id, hold_id, result = _unrecorded(client, rail, monkeypatch)
+    _refused(result, "booking_record_unknown")
+    business_ref = _key(itinerary_id)
+    rail.bind(user=USER, session=SESSION)
+    writer = asyncio.run(ledger.read(business_ref, USER))["finalization"]
+    assert writer["state"] == "uncertain"
+    sent = rail.sent()
+    telemetry._recent.clear()
+    made = asyncio.run(fence_producer.start(rail.provider, business_ref, attempt=1, take_over=writer["token"]))
+    assert made["stage"] == "proven"
+    row = _row(itinerary_id)
+    assert fence.provenance(row)["token"] == made["token"] and row["ttl"] == fence.NEVER_EXPIRES
+    late = {**asyncio.run(ledger.read(business_ref, USER))["recovery"],
+            "payment": {"provider": "visa_sandbox", "simulated": False, "status": "authorized"}}
+    assert asyncio.run(booking._insert_booking(late)) == ("fenced", None)
+    assert asyncio.run(booking.recover_booking(itinerary_id)) == {
+        "recovered": False, "state": "refused", "reason": "booking_fenced"}
+    asyncio.run(planner._void_booking(itinerary_id, "TC-ANY"))
+    assert _row(itinerary_id) == row
+    _look()
+    assert asyncio.run(booking.get_booking())["count"] == 0
+    assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "order_being_recorded"}
+    assert rail.sent() == sent and _sales() == []
+
+
+def test_ordinary_booking_recovery_and_reversal_never_produce_a_fence(client, rail, monkeypatch):
+    """Nothing in the application reaches the producer: a booking whose insert failed, its
+    recovery, and the reversal's refusal leave no fence at the key and no producer stage on the
+    payment record."""
+    itinerary_id, hold_id, result = _unrecorded(client, rail, monkeypatch)
+    _refused(result, "booking_record_unknown")
+    rail.bind(user=USER, session=SESSION)
+    assert asyncio.run(booking.recover_booking(itinerary_id))["state"] == "committed"
+    business_ref = _key(itinerary_id)
+    assert asyncio.run(rail.provider.reverse(business_ref))["reason"] == "order_recorded"
+    rows = asyncio.run(store.query("bookings", USER, limit=50))
+    assert rows and [fence.is_fence(r) for r in rows] == [False] * len(rows)
+    assert "fence" not in asyncio.run(ledger.read(business_ref, USER))["finalization"]
