@@ -33,9 +33,9 @@ detail is in the [appendix](#appendix-engineering-detail).
 > S1–S4 and T1, T3–T4 were observed in a browser with the corrected payment-rail wording on
 > the first corrected build (`018fd8d`). The next build (`e04b251`) was checked only through
 > **Trust controls → Explain**, with no journey. The corrections committed after it
-> (`1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023`, `d15125e`, `f2427e5` and `11ffe70`, which add manual payment
-> follow-up controls, the report status, the payment pause, the hold reference and keep a withdrawn
-> approval withdrawn) are tested offline and not deployed; `e04b251` remains the last verified publication.
+> (`1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023`, `d15125e`, `f2427e5`, `11ffe70` and `a683b67`, which add manual payment
+> follow-up controls, the report status, the payment pause, the hold reference, keep a withdrawn
+> approval withdrawn and keep held a payment whose order a build from before claims may still write) are tested offline and not deployed; `e04b251` remains the last verified publication.
 > The trust-test card shows only on an empty conversation (X1 starts with New
 > conversation). The hosted agents were exercised separately, without a UI.
 
@@ -291,8 +291,8 @@ Say this plainly, in this order:
    authorization succeeds and its order cannot be written, the payment stays held and an
    owned, manual recovery writes the order from the payment's own record, without paying
    again. The authorization is released only by a deliberate reversal, which reads the
-   order first and is refused while one is on file, may still be written, or cannot be
-   read. An order on file is described with its payment as the payment's record says it
+   order first and is refused while one is on file, may still be written — including by a
+   build from before order writes were claimed — or cannot be read. An order on file is described with its payment as the payment's record says it
    stands now, and a spent approval whose payment record cannot be found is answered as
    unresolved, never as "check out again". An outcome nobody can establish stays
    unresolved, and is described as *funds may be held*. These are offline results, and
@@ -367,16 +367,16 @@ verified.
 ### Deployed 2026-10-23 corrected build, current
 
 **Committed, not deployed: `1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023`, `d15125e`,
-`f2427e5` and `11ffe70`.** The corrections for the 19:08Z, 20:56Z, 22:34Z, 00:29Z and 02:26Z
-reviews, and for Codex's 03:35Z and 04:36Z hourly reviews (docs/13) — with the payment pause, the
+`f2427e5`, `11ffe70` and `a683b67`.** The corrections for the 19:08Z, 20:56Z, 22:34Z, 00:29Z, 02:26Z
+and 05:07Z reviews, and for Codex's 03:35Z and 04:36Z hourly reviews (docs/13) — with the payment pause, the
 report status and manual payment follow-up controls in both web UIs, evidence ordered across
 receipts and payment records, a bounded report history with counts over every attempt, the approval
-card's hold reference, and an approval that stays closed once withdrawn or used — are committed and
-tested offline: full suites on `11ffe70` Shopping 1,668 passed, 5 failed, 3 skipped (its code
-unchanged since `f2427e5`) and Travel 1,582 passed, 5 failed, 2 skipped, the five failures in each being the known baseline
+card's hold reference, an approval that stays closed once withdrawn or used, and a reversal that keeps
+held a payment whose order or booking a build from before claims may still write — are committed and
+tested offline: full suites on `a683b67` Shopping 1,687 passed, 5 failed, 3 skipped and Travel 1,601 passed, 5 failed, 2 skipped, the five failures in each being the known baseline
 below, so neither suite is green; web checks Shopping 167 + 128, Travel 194 + 128, which are Node +
 happy-dom DOM tests against a scripted server, not a browser. The web code is unchanged since
-`e289023`: local builds of `11ffe70` produce the same bundles, `index-yRwxsLFQ.js` (Shopping,
+`e289023`: local builds of `a683b67` produce the same bundles, `index-yRwxsLFQ.js` (Shopping,
 SHA-256 `7ba1baa7…ce13`) and `index-De6v3dxm.js` (Travel, SHA-256 `153b3662…50c6`). They are not
 deployed, and deployment is not the only work left: docs/13 lists the open engineering item by
 item, and none of the new behaviour has been observed in a real browser. Two existing-target
@@ -387,7 +387,9 @@ not an Azure error. They were not retried, and none was made since. The deployed
 
 What changes on the simulated rail, which the demo uses. Most of the new code is the Visa rail's,
 which is switched off: there, the follow-up controls, the payment pause, the report status and
-the cancellation control do not appear, and receipts read as before. Four things change on every
+the cancellation control do not appear, and receipts read as before. `a683b67` changes nothing on
+the simulated rail: its attempt stamp is written only into the Visa rail's payment record, and its
+reversal guard and release proof run only on that rail. Four things change on every
 rail, the simulated one included:
 
 - **New conversation and the trust test wait for the saved state.** On load, and whenever the
@@ -416,7 +418,7 @@ conversation**; S1 (or T1) reaches the approval card and places the order (or bo
 before, and a reload then shows the receipt and no approval card; and, in Shopping, **Not now** at
 the approval, then a reload, shows no approval card.
 
-To deploy `11ffe70` on a genuine decision — existing targets only, as the Caldova admin
+To deploy `a683b67` on a genuine decision — existing targets only, as the Caldova admin
 through the isolated Azure CLI profile, nothing provisioned — run, in `shopping-concierge`,
 `azd deploy ac-shopping-api -e shopping-caldova --no-prompt` and
 `azd deploy shopping-agent -e shopping-caldova --no-prompt`; and, in `travel-concierge`,

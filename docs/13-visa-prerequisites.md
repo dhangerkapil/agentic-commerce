@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-24 05:03 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-24 06:04 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -14,7 +14,9 @@ both applications):
   spent once; exclusive use of a purchase instruction by either one purchase or one cancellation; a
   fail-closed assurance intake endpoint; the Cybersource sandbox authorization; outcome reporting under one
   acquisition shared by every path; read-only reconciliation that settles only on consistent evidence; one
-  owned reversal, which reads the order or booking first and is refused while one may be, or is, on file; an
+  owned reversal, which reads the order or booking first and is refused while one may be, or is, on file, and
+  for any purchase with an attempt that does not carry the claim-first protocol's stamp, which no earlier
+  build wrote; an
   owned, manual recovery that writes the order or booking an authorized payment paid for; manual delivery of
   an owed outcome report that provably never left, with a read-only, owner-scoped report status — a bounded
   list of attempts, and counts over every attempt; and, in the web UI, a pause over any payment the server
@@ -39,8 +41,10 @@ both applications):
   Independent of anything Visa supplies, and also open: deploying this build (a genuine decision is needed;
   see the runbook), observing the new controls — and the restore, *New conversation* and trust-test guard,
   which applies on the simulated rail too — in a real browser, a durable-store restart test against
-  Cosmos DB, a fence for orders written before finalization claims existed, and a proof-producing way to
-  release an authorization after an ambiguous order write (see [Limits](#limits-of-what-the-tests-show)).
+  Cosmos DB, and a proof-producing way to release an authorization after an ambiguous order write — the same
+  fence would let a purchase from before finalization claims existed be released, which this build refuses.
+  It is designed, with only its conservative half built: see
+  [Releasing an authorization after an ambiguous write](#releasing-an-authorization-after-an-ambiguous-write).
 - **Provider-controlled:** the assigned VIC project and its MLE Key-ID, signer registration, ICC/VPP settings
   for the passkey experience, Appendices B and C with the minimal discovery claims, and a VIC-issued credential
   authorizing through the merchant's Smartpay configuration.
@@ -123,7 +127,9 @@ registration for the real Key-ID. No replacement key is needed.
 
 The final list for the 29 October meeting has four follow-ups. This does not claim that any of them is
 missing at Visa. One step comes first and is ours, not a request: recovering the assigned MLE Key-ID and the
-project references from the team's existing setup, where earlier REST API work was reported. The
+project references from the team's existing setup, where earlier REST API work was reported. That recovery
+is assigned separately and is not confirmed: its reported result so far is *not recovered*, which does not
+show that no project or Key-ID exists, and the Key-ID's project and signer binding stays unverified. The
 registration request must carry that real Key-ID and our public key; neither is invented here, and Visa is
 not asked to repeat its provisioning checklist or to send secrets by email.
 
@@ -232,17 +238,24 @@ these paths has run against Visa.
 - **Writing the paid order and releasing its authorization are decided on the payment's record.** Every
   writer of the order — the checkout or booking itself, and the recovery — first claims finalization on the
   payment's own record, by a write conditional on the version it read and bound to the attempt that paid; the
-  claim is refused once any reversal step exists. The reversal refuses while a claim is held, uncertain or
-  recorded for the current attempt, and writes its own step conditionally, so whichever lands first decides
-  and the other changes nothing. Where no finalization for the current attempt says the order is absent — a
-  record from before finalization existed, or a claim given back — the reversal reads the order or booking
-  itself first: one on file, legacy or not, keeps the money held (`order_recorded`), and one that cannot be
-  read keeps it held too (`business_record_unverified`). A claim is given back only by the writer that made
-  it, and only on proof that no order exists and none can still be written. A read that finds no order after
-  inserts that raised is not that proof — one of those writes may still be applied — so it leaves the claim
-  `uncertain`, the reversal refused and the money held, for the ordinary insert and the recovery alike. A
-  writer that took over another's claim never gives it back. A late "order recorded" is bound to the attempt
-  its claim was for, and is never written onto another attempt.
+  claim is refused once any reversal step exists. Each attempt carries a stamp saying it was made under this
+  protocol (`writerFence`: the protocol, the attempt and its claim id), written by the same conditional write
+  that creates the attempt, before anything is sent; nothing else writes it. The reversal refuses while a
+  claim for the current attempt is held, uncertain or recorded — or in a state it does not know — and writes
+  its own step conditionally, so whichever lands first decides and the other changes nothing. Where no claim
+  for the current attempt says anything, the reversal reads the order or booking itself first: one on file,
+  legacy or not, keeps the money held (`order_recorded`), and one that cannot be read keeps it held too
+  (`business_record_unverified`). One read as absent is released only if every attempt of the purchase, from
+  the first, carries its own stamp: a purchase with an attempt made before the protocol is refused
+  (`legacy_writer_unfenced`), before the processor's credentials are read and before anything is written or
+  sent, because that build's writer takes no claim and may still land the order after the read. A claim is
+  given back only by the writer that made it, and only with a proof of a kind this build produces; none is
+  produced yet, so an `absent` is recorded as `uncertain` (`release_unproven`), and the reversal checks a
+  release's proof again rather than trusting the record (`release_unproven`). A read that finds no order
+  after inserts that raised is not that proof — one of those writes may still be applied — so it leaves the
+  claim `uncertain`, the reversal refused and the money held, for the ordinary insert and the recovery alike.
+  A writer that took over another's claim never gives it back. A late "order recorded" is bound to the
+  attempt its claim was for, and is never written onto another attempt.
 - **An order on file is described with its payment as the payment's record says it stands now.** A receipt
   returned for an existing order or booking — by the recovery route, by a repeated confirmation, by a reloaded
   page or by a turn that reads it back — reads the payment's own record on a rail that keeps one. An order
@@ -287,7 +300,8 @@ these paths has run against Visa.
   authorization was ever sent, is never settled from processor records. Not verified against the sandbox:
   how soon Transaction Search and the Details links reflect a later reversal or capture.
 - **One owned reversal.** It is sent at most once per authorization, unless an earlier try is proved never to
-  have been sent, and it is refused while the order it paid for may be written (see above). It moves the
+  have been sent, and it is refused while the order it paid for may be written, or may still be written by a
+  writer this record cannot exclude (see above). It moves the
   purchase to `reversed` only on the processor's answer that it is reversed. Reporting that reversal to Visa is
   unfinished engineering; it is recorded as owed.
 - Caller isolation: tenant, organization, application, person and conversation bound from the verified
@@ -612,6 +626,89 @@ coordinates the Visa list, which the user sends. The list itself was then revise
 email chain, on 24 October at 03:02 UTC; [What is needed from Visa](#what-is-needed-from-visa) summarizes it
 as it now stands: four follow-ups, after a Key-ID recovery that is ours.
 
+**Correction (2026-10-24, 06:04 UTC).** The version reviewed at 05:07 UTC let the reversal release a purchase
+from before order writers took claims once a read found its order or booking absent. That build's writer takes
+no claim, so the payment record's conditional step cannot exclude it, and its insert can land after the read;
+the review confirmed this from the source as a race, not as an observed event. The same version let a claim
+given back on an `absent` asserted by hand release the money: no production writer asserts it, but nothing
+checked that anything had produced it. In `a683b67` both are refused, as described above, and neither is
+lifted by an empty read, by time passing, by a restart, or by a claim taken on the old attempt and given back.
+The two fixtures that released on a hand-written `absent` were rewritten: one now shows that such an
+`absent` releases nothing, the other moves the record to its second attempt directly. The fixture that
+releases under the protocol — an attempt no writer has claimed yet — now asserts the stamp it relies on; the
+other tests that reverse rely on the same stamp, as a negative control that removes it shows. This is
+the conservative half of the release mechanism; the mechanism itself is designed below, and not built.
+
+## Releasing an authorization after an ambiguous write
+
+**Designed, not built.** What this build does instead is conservative, and it is not that mechanism.
+
+- **What is built.** The reversal is refused for any purchase with an attempt made before the claim-first
+  protocol, and every attempt this build makes carries the proof that it is not one: the stamp written by the
+  attempt's own creating write. A read, a claim, a release, a reconciliation, a restart and the passing of
+  time write no stamp, so none of them can make a purchase from before the protocol releasable. A claim is
+  given back only with a proof of a kind this build produces, kept with the release and checked again by the
+  reversal (`RELEASE_PROOFS`); there is none yet. Since `ed316ef` the production writers do not assert
+  `absent` — an ambiguous insert leaves the claim `uncertain` — so neither change moves money in this build's
+  own flows; they close paths that only a hand-written assertion or an older record could reach. Two builds
+  before it, `1a25adc` and `9dfa484`, did give a claim back on a read that found nothing; a release either
+  wrote carries no proof, and is refused.
+- **What it leaves.** An authorization whose order or booking write was ambiguous, or whose purchase predates
+  claims, stays held until the order is written — by the recovery — or it is released outside the application.
+  How long the sandbox processor keeps an unreleased authorization is unverified.
+- **The proof: a fence at the record's own key.** The order or booking is written insert-if-absent under the
+  purchase's own id, derived from the cart or itinerary, in its owner's partition, and no upsert of an order or
+  booking appears in this repository's source history. Cosmos DB identifies an item by its partition-key value
+  and its `id`
+  ([multitenancy guide](https://learn.microsoft.com/azure/architecture/guide/multitenant/service/cosmos-db#partitioning-strategies)),
+  and refuses a create whose id is taken with 409 Conflict
+  ([Create Document](https://learn.microsoft.com/rest/api/cosmos-db/create-a-document)). So a fence document
+  created under that same key before the money is released proves that no write of the order can land
+  afterwards: not a delayed request, not a retry, and not a writer from an older build that takes no claim —
+  which is what would let a purchase from before claims existed be released.
+- **The procedure** — manual and owned, like the recovery; nothing schedules it:
+  1. Hold the decision for the exact attempt: take over its finalization claim, or, for a purchase from before
+     claims existed, take one.
+  2. Create the fence under the order's key, naming the purchase, the attempt and the claim's token, with no
+     `ttl`: the order and booking containers honour per-item TTL, and a fence that expired would re-open the key.
+  3. Decide only from what the store says about that key. The fence created: proof. Refused because the id is
+     taken: read it — this fence, from an earlier try of this step, is proof; the order or booking means it was
+     written, so record it and keep the money held; anything else, stop. A create that failed without an
+     answer: read it; if nothing is there, stop and try again later — never decide from absence.
+  4. Give the claim back with the proof (`fenced_key`: container, id, token and the fence's `_etag`), the kind
+     then registered in `RELEASE_PROOFS`. A claim that took over another may be given back on this proof,
+     because the fence stops the writer it took over as well (this build keeps a taken-over claim held, proof or
+     not).
+  5. The reversal reads the fence again — present, same token — before its conditional step. Only this proof
+     lifts the refusal for a purchase from before claims existed.
+- **What must change first, in this order.** (a) Every reader of orders and bookings ignores fences: the turn
+  outcome, receipts and reloads, the history, `get_order` and `get_booking`, the recovery's and the confirm
+  step's existence checks, the status check and the KPIs. (b) Nothing deletes a fence. The consent
+  guardrail's voids in both applications (`planner._void_order`, `planner._void_booking`) delete the row at the
+  purchase's key unless it carries a different reference, so a fence, which carries none, would be deleted, and a
+  deleted fence re-opens the key; Shopping's checkout deletes an order only when it carries that order's
+  reference. (c) Writers recognise a fence: a writer of the fenced attempt reports "not written,
+  and will not be", never "already ordered"; a writer of a later attempt — the purchase approved again after
+  the release and reversal, which reuses the id — replaces a fence of an earlier attempt only conditionally on
+  its `_etag`, under its own finalization claim. (d) Only once (a)–(c) are deployed everywhere is the producer
+  (steps 1–5) enabled: a reader from before fences would show one as an order.
+- **Preconditions, to be checked before (d), not assumed.** One write region for the account: with multiple
+  write regions, inserts of the same id in two regions are both accepted and then resolved by the conflict
+  policy, last writer wins by default
+  ([conflict types](https://learn.microsoft.com/azure/cosmos-db/conflict-resolution-policies)), so
+  insert-if-absent is no fence there. The account is shared and not managed by this repository, and its
+  setting was not checked in this round. No `ttl` on fences, and no writer of these containers using upsert.
+  Then acceptance against Cosmos DB, not the in-memory store: an insert whose answer is lost but which is
+  applied, racing the fence; the same across a restart; and the fence racing a writer of a later attempt.
+- **REJECTED.** Deciding after a delay or after more reads: neither shows that a request still in flight, or a
+  writer from an older build, will not land. A per-purchase slot document updated in the same transactional
+  batch as the order insert (a fencing token): it stops the writers that use it, but not a writer from an older
+  build, so it could never release a purchase from before claims existed, and it has the same reader cost.
+  Treating some store errors as "not applied": an error shows that only where the service documents it, for
+  every code the client can surface after its retries; the fence needs no such reading. The tombstone that
+  [Limits](#limits-of-what-the-tests-show) rejected as an interim fix is this design: its costs are real, and
+  they are steps (a)–(c) above.
+
 ## Limits of what the tests show
 
 The lifecycle guarantees above are checked offline only, against fakes on the wire. These limits are part of
@@ -628,13 +725,24 @@ the statement:
   no order after a write that raised: such a write may still be applied, so the claim stays uncertain and the
   authorization held. The cost is real: once that happens, this application cannot release that
   authorization at all — the recovery writes the order, after which the reversal is refused for good — so
-  releasing it would be follow-up outside the application. REJECTED: a tombstone written into the order (or
-  booking) container under the same id, which would let a reversal proceed safely, because every reader of
-  that container — the turn outcome, the cart, the history, the status check, the same-turn void — would have
-  to learn to ignore it, and a purchase attempted again after a reversal reuses the same id.
-- **Legacy records.** An order with no finalization is protected by reading it, not by a claim: the read and
-  the reversal step are two operations. New writers claim first, so the reversal's conditional write refuses
-  if a claim lands between them; a writer from before claims existed has no such fence.
+  releasing it would be follow-up outside the application. REJECTED as an interim fix: a tombstone written
+  into the order (or booking) container under the same id, which would let a reversal proceed safely, because
+  every reader of that container — the turn outcome, the cart, the history, the status check, the same-turn
+  void — would have to learn to ignore it, and a purchase attempted again after a reversal reuses the same id.
+  Those costs stand; it is now the designed mechanism, with them as its first steps
+  ([Releasing an authorization after an ambiguous write](#releasing-an-authorization-after-an-ambiguous-write)),
+  and it is not built.
+- **Legacy records.** A writer from before claims existed has no fence: the read of its order and the
+  reversal step are two operations, and its insert can land between them. So the reversal is refused for any
+  purchase with such an attempt (`legacy_writer_unfenced`), and its money stays held. Which attempts were made
+  under the protocol is told by the stamp each attempt's creating write puts on it. The stamp vouches for the
+  writers of the build that made the attempt; it cannot stop a build from before the protocol acting on a newer
+  record, so the Visa rail must never be enabled on such a build against a store holding these records — none
+  has been: no deployment has enabled the Visa rail. Attempts made by builds from `1a25adc` to `11ffe70` did
+  claim first but carry no stamp, so they are refused too; no deployment ran any of those builds. The
+  delayed writer, the empty read, the passing of a month, a restart and a claim given back since were each
+  checked offline with the in-memory store: the reversal is refused with no credentials read and nothing sent,
+  and the record is left exactly as it was.
 - **A stopped process.** The purchase and consent are stored before anything is sent, and a finalization claim
   left by a stopped writer can be taken over, because the insert is insert-if-absent under the same id; a
   claim taken over is never given back, so its authorization stays held until the order is written. Both were
