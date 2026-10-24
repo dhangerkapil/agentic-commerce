@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-24 08:16 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-24 09:28 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -17,9 +17,12 @@ both applications):
   owned reversal, which reads the order or booking first and is refused while one may be, or is, on file, and
   for any purchase with an attempt that does not carry the claim-first protocol's stamp, which no earlier
   build wrote; fence compatibility — a record that would hold an order's or booking's key for good is never
-  read as a purchase, deleted or left to expire, a later approval for such a key is refused before it pays,
-  and a release proof is relied on only when its fence reads back as it says; an offline fence producer,
-  reachable from nowhere in the application, that refuses a durable store and gives no claim back; an
+  read as a purchase, deleted or left to expire, and a release proof is relied on only when its fence reads
+  back as it says; a payment on the Visa rail that proceeds only when the store answers that its order or
+  booking key is empty, and is otherwise refused before anything is redeemed, recorded, read from the vault
+  or sent; an offline fence producer, reachable from nowhere in the application, that refuses a durable
+  store, decides only on authority it still holds, records only a genuine purchase as one, and gives no
+  claim back; an
   owned, manual recovery that writes the order or booking an authorized payment paid for; manual delivery of
   an owed outcome report that provably never left, with a read-only, owner-scoped report status — a bounded
   list of attempts, and counts over every attempt; and, in the web UI, a pause over any payment the server
@@ -48,9 +51,9 @@ both applications):
   fence would let a purchase from before finalization claims existed be released, which this build refuses.
   Its conservative half, its compatibility half and an offline producer are built; nothing in the application
   calls the producer, it runs only against the in-memory store, and no claim is given back on its proofs.
-  Still open before it can be switched on: the check before paying failing closed on a key it cannot read,
-  a later attempt replacing a fence, giving a claim back on a proof where the takeover rule allows it,
-  acceptance against Cosmos DB, and every build that touches the store recognising fences: see
+  Still open before it can be switched on: a later attempt replacing a fence, giving a claim back on a proof
+  where the takeover rule allows it, acceptance against Cosmos DB, and every build that touches the store
+  recognising fences and refusing to pay on a key it cannot read: see
   [Releasing an authorization after an ambiguous write](#releasing-an-authorization-after-an-ambiguous-write).
 - **Provider-controlled:** the assigned VIC project and its MLE Key-ID, signer registration, ICC/VPP settings
   for the passkey experience, Appendices B and C with the minimal discovery claims, and a VIC-issued credential
@@ -276,9 +279,9 @@ these paths has run against Visa.
   attempt — reports `order_fenced` or `booking_fenced`: nothing written and none can be, never "already
   ordered" and never a receipt; a writer that holds a finalization claim leaves it `uncertain`, with the
   money held. On a rail that
-  keeps payment records, a later approval whose key holds a fence is refused before anything is redeemed or
-  sent (`order_place_fenced`, `booking_place_fenced`); a key that cannot be read then is left to the insert.
-  The recovery refuses a fenced key without claiming anything. Nothing deletes a fence or a record carrying
+  keeps payment records, a payment whose key holds a fence is refused before anything is redeemed or sent
+  (`order_place_fenced`, `booking_place_fenced`), and so is one whose key holds anything else or cannot be
+  read (below). The recovery refuses a fenced key without claiming anything. Nothing deletes a fence or a record carrying
   fence lineage: not the consent guardrail's voids in either application, nor Shopping's cleanup of an order a
   reversal overtook. Each of those deletes is now conditional on the version read (`If-Match`), so a fence
   that took a row's place after the read is not removed on that older read. The reversal refuses on a fence
@@ -293,19 +296,52 @@ these paths has run against Visa.
   producer call's — and records the stage it is about to reach (`creating`) in that same write. It then sends
   one insert-if-absent create of the fence (`ttl` -1), reads the key once, and records what it found, under
   its own claim by a conditional write. Its own fence, read back with its full provenance at a version, is
-  `proven`, and the proof derived from that row is kept. This payment's own order or booking at the key is
-  recorded as written: the reversal is then refused for good and the money stays held. Another purchase, a
-  fence with other provenance or a malformed one, or a fence that vanished after it was created, ends the
-  attempt's fencing with the money held. A lost reply, a key that cannot be read, a write that does not
-  answer, or nothing at the key leaves the call `uncertain`: it returns its token, and whatever claim and stage
-  were stored stay for `resume`.
+  `proven`, and the proof derived from that row is kept. A row at the key is this payment's own order or
+  booking only when it is a genuine one — confirmed, at exactly that key and owner, naming its reference, the
+  cart or trip it was bought for and the approval — and names exactly what this payment's record kept: the
+  same approval, and the same reference and cart or trip where the record keeps them, paid on a rail that
+  keeps payment records, through this record and at this attempt where the row names them. Only that is
+  recorded as written: the reversal is then refused for good and the money stays held. Another genuine
+  purchase (`purchase_conflict`), a row that is not a genuine purchase at all (`occupant_unrecognized`, which
+  names no purchase and makes no receipt), a fence with other provenance or a malformed one, or a fence that
+  vanished after it was created, ends the attempt's fencing with the money held. A lost reply, a key that
+  cannot be read, a write that does not answer, or nothing at the key leaves the call `uncertain`: it returns
+  its token, and whatever claim and stage were stored stay for `resume`.
   `resume` continues only under the same token, claim, attempt and key, and re-sends the same
-  insert-if-absent create, which cannot make a second fence. A claim that changed under it records nothing.
+  insert-if-absent create, which cannot make a second fence. After every await — the create, the key's read —
+  the producer reads the payment record again, and goes on only while that record is still one it may act on
+  and the claim is still its own: the same token, still inserting, for the same attempt and key, at the stage
+  the call began from. A stage is then written conditional on the version read. So a claim taken over while
+  the key was read records nothing and vouches for nothing: a proven fence checked again is reported proven
+  only after that read, and an unknown outcome hands back its token only while the claim is still the
+  producer's. That read needs no write: a claim's token is never reused, so the same token still inserting
+  means the claim was the producer's throughout. A stage another continuation already moved on is never
+  written over.
   It never sends anything to Visa or the processor, gives no claim back and reverses nothing; it refuses a
   store that says it is durable — Cosmos DB — and any rail but the Visa rail; no route, planner, tool,
   provider flow or scheduler imports it, and no setting turns it on. Its proof is one the release verifier
   accepts, but the release stays gated: `RELEASE_PROOFS` is empty, and a claim it took over — the ordinary
   case — is never given back.
+- **A payment proceeds only on an order or booking key known to be empty.** On the Visa rail, the one rail
+  that keeps payment records, the confirm step reads the purchase's key once: before the rail reads any
+  credential, before the approval is redeemed, before anything is recorded on the cart or itinerary or in a
+  payment record, and before anything is sent. It goes on only when the store answers that nothing is there.
+  A fence is refused as before (`order_place_fenced`, `booking_place_fenced`); any other record — an order or
+  booking, or a record that is neither — is `order_place_occupied` or `booking_place_occupied`; a read that
+  fails, or answers with something that is not a record, is `order_place_unverified` or
+  `booking_place_unverified`. Nothing reads the key again or retries. Each refusal says only that this
+  approval was not used and nothing was sent for it, and none says that nothing is charged or that no order or
+  booking exists: an earlier payment for the same cart or trip, held or of unknown outcome, stays exactly as
+  its record says, the outcome still reads unresolved, and once the key can be read that payment's own refusal
+  is reported, as before. The fenced refusal no longer says that an earlier payment was released or that
+  nothing was charged: the check now comes before the rail's checks of earlier payments, and a fence does not
+  imply a release. The step counts as refused before the redeem. A fence that lands after the check is still
+  met by the insert, after the payment, which refuses it and leaves the money held — the backstop. The
+  simulated rail takes no money and keeps no payment record; it has no check before paying, as before.
+  REJECTED: reading the key again before refusing, an automatic retry the review ruled out — the shopper
+  confirms again once the order or booking status can be checked; treating an order at the key as "already ordered" and repairing the cart from it, which
+  would trust a record this check does not validate — the status check reads the order and answers that;
+  reading the payment record to word the refusal, a second read on a store that has just failed.
 - **An order on file is described with its payment as the payment's record says it stands now.** A receipt
   returned for an existing order or booking — by the recovery route, by a repeated confirmation, by a reloaded
   page or by a turn that reads it back — reads the payment's own record on a rail that keeps one. An order
@@ -708,6 +744,17 @@ and the description now says what the code does. The in-memory store kept an exp
 deadline when the row was rewritten never to expire; it now drops it, as Cosmos DB does for an item rewritten
 with `ttl` -1 ([time to live](https://learn.microsoft.com/azure/cosmos-db/time-to-live)).
 
+**Correction (2026-10-24, 09:28 UTC).** The review at 08:20 UTC found two defects in `14fca8e`'s producer, in
+both applications, and asked for the check before paying next. A continuation re-checking a proven fence
+returned `proven` with its old token after a recovery had legitimately taken the claim over during the key's
+read; and a row naming only the payment's approval — no reference, no cart or trip — was recorded as this
+payment's order, its finalization marked recorded. `563e8a1` reads the claim again after every await and
+records only a genuine, exactly matching purchase, as described above, and the check before paying now fails
+closed (item (e) below). One accepted producer fixture, `_order()`, built the same bare row the review
+flagged; it now builds the row the writers insert, and the tests using it assert what they asserted before.
+The accepted app test that asserted the best-effort behaviour — a key that cannot be read before paying lets
+the payment go ahead — now asserts the refusal, in both applications.
+
 ## Releasing an authorization after an ambiguous write
 
 **The compatibility half and an offline producer are built; neither releases anything.** What this build does
@@ -750,7 +797,7 @@ one only when a test calls it, against the in-memory store; and no claim is give
      written, so record it and keep the money held; anything else, stop. A create that failed without an
      answer: read it; if nothing is there, stop and try again later — never decide from absence. (Built
      offline: `start` and `resume` decide this way, reading the key back even after a create that
-     succeeded, and keep the stage on the claim.)
+     succeeded and reading the claim again after each await, and keep the stage on the claim.)
   4. Give the claim back with the proof (`fenced_key`: container, id, owner, attempt, token and the fence's
      `_etag`, as `fence.release_proof` builds it), the kind then registered in `RELEASE_PROOFS`; the release
      reads the fence back and checks every field (built). A claim that took over another may be given back on
@@ -772,8 +819,9 @@ one only when a test calls it, against the in-memory store; and no claim is give
   leaves both. Each of those deletes is conditional on the version read (`If-Match`; a 412 is read as a lost
   race), so a fence that took a row's place after the read is not deleted on that read. (c) **Built in
   part:** a writer that meets a fence reports "not written, and cannot be", never "already ordered", for the
-  fenced attempt and any other; a later attempt is refused before it pays when its key holds a fence, and its
-  writer refuses if a fence appears after it paid, leaving its money held. **Not built:** a later attempt
+  fenced attempt and any other; a payment is refused before it pays when its key holds a fence — or anything
+  else, or cannot be read: (e) — and its writer refuses if a fence appears after it paid, leaving its money
+  held. **Not built:** a later attempt
   replacing a fence. Its contract, for when it is: under the later attempt's own finalization claim, replace
   the fence conditionally on its `_etag` with the order or booking, carrying the provenance of every earlier
   fence (`fenceLineage`) and `ttl` -1; such a record is never deleted, as this build already ensures, so the
@@ -782,14 +830,14 @@ one only when a test calls it, against the in-memory store; and no claim is give
   it. It refuses a durable store, no application module imports it, and no setting enables it. Step 4, giving
   the claim back, stays gated: `RELEASE_PROOFS` is empty, and a claim the producer took over — the ordinary
   case, after an ambiguous insert — is never given back, so even an accepted proof releases nothing there.
-  Enabling it needs (a)–(c) in every build that touches the store (the deployed `e04b251` would show a fence
-  as an order, and its void would delete one), acceptance of this producer, (e), and the preconditions below.
-  (e) **Not built: the check before paying must fail closed first.** Today it is best effort: if the key
-  cannot be read, the payment goes ahead, and if the key holds a fence the insert refuses after the money was
-  authorized, which then stays held until it is followed up. While no fence exists that costs nothing; once a
-  producer can make one, an unreadable key may hold one. So before activation, an unreadable key is refused
-  before the redeem — the approval kept, nothing sent, the shopper told to try again — instead of paying on.
-  That is a refusal the application does not make today, which is why it waits for activation.
+  Enabling it needs (a)–(c) and (e) in every build that touches the store (the deployed `e04b251` would show a
+  fence as an order, its void would delete one, and it pays on a key it cannot read), acceptance of this
+  producer, and the preconditions below. (e) **Built: the check before paying fails closed.** It was best
+  effort: a key that could not be read let the payment go ahead, and if it held a fence the insert refused
+  after the money was authorized, leaving it held. Now, on the Visa rail, a payment proceeds only when the
+  store answers that the key is empty; a key that holds a fence or any other record, or cannot be read, is
+  refused before the redeem — the approval kept, nothing recorded, read from the vault or sent. Only a fence
+  that lands between that check and the insert is still met after the payment, by the insert: the backstop.
 - **The key's whole protected lifetime.** In this build a fenced key stays occupied: no path in either
   application deletes the fence, it never expires, no later attempt replaces it, and a record that replaced one —
   which nothing writes yet — is never deleted either; a delete conditional on the version it read cannot remove
@@ -868,9 +916,13 @@ the statement:
   a fenced key as their generic refusal ("Refused (order fenced). Nothing was written or sent.", or "booking
   fenced" in Travel); the pages were not changed. The reader inventory is a source scan of calls naming the
   container; a reader reaching the store by another path would not be caught by it. On a rail that keeps payment
-  records, the check before paying is best effort: a key it cannot read lets the payment go ahead, and if a
-  fence is there the insert refuses after the authorization, so the money stays held until followed up — the
-  limit (e) in the design section closes before any activation.
+  records, the check before paying refuses a key it cannot read or that holds anything; only a fence that lands
+  between that check and the insert is met after the authorization, and its money then stays held until
+  followed up. The readers of orders and bookings still take any row at the key that is not a fence as an order
+  or booking; only the producer requires a genuine purchase, and nothing in the application writes another
+  kind of row there. The producer's takeovers, races and lost replies are placed by the tests at fixed points
+  of one process — before, during and after its reads and conditional writes — not explored over every
+  interleaving.
 - **A stopped process.** The purchase and consent are stored before anything is sent, and a finalization claim
   left by a stopped writer can be taken over, because the insert is insert-if-absent under the same id; a
   claim taken over is never given back, so its authorization stays held until the order is written. Both were
