@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-23 22:00 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-24 00:18 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -16,19 +16,29 @@ both applications):
   acquisition shared by every path; read-only reconciliation that settles only on consistent evidence; one
   owned reversal, which reads the order or booking first and is refused while one may be, or is, on file; an
   owned, manual recovery that writes the order or booking an authorized payment paid for; manual delivery of
-  an owed outcome report that provably never left; and, in the web UI, manual controls for recovery and the
-  owed report and a fail-closed instruction-cancellation control, checked against a scripted server only. The
-  guarantees in [What we built](#what-we-built) are what those tests check, including the reviewer's own
-  reproductions. None is observed live, and the [limits](#limits-of-what-the-tests-show) are part of the
-  statement.
-- **Unfinished engineering**, ours to finish and not something Visa owes: reading an issued credential (it
-  waits on an observed `get-transaction-credentials` answer); verifying the passkey ceremony's result (the
-  intake refuses until a verifier exists); reporting a reversal to Visa (what `confirmations` expects for one
-  is unobserved); reviewing and pinning the tool schemas after discovery, which is also what lets an owed
-  report be sent at all; running Visa's ceremony in the browser, without which the cancellation control sends
-  nothing (and the page is not given the hold's id); and changing an instruction, which is not built. None of
-  these can be finished from the material supplied so far without inventing a format, a schema or an
-  assurance, so none was attempted.
+  an owed outcome report that provably never left, with a read-only, owner-scoped report status for every
+  attempt; and, in the web UI, a pause over any payment the server reports held or unresolved with nothing
+  written for it, manual controls for recovery, owed reports and a status re-read, and a fail-closed
+  instruction-cancellation control. The UI is checked by Node + happy-dom DOM integration tests against a
+  scripted server, not in a browser. The guarantees in [What we built](#what-we-built) are what those tests
+  check, including the reviewer's own reproductions. None is observed live, and the
+  [limits](#limits-of-what-the-tests-show) are part of the statement.
+- **Unfinished engineering**, ours to finish and not something Visa owes. Each item names the contract it
+  waits on — none of which may be invented — and the work that does not wait:
+
+  | Item | Waits on | Built without it | Still open without it |
+  |---|---|---|---|
+  | Reading an issued credential | An observed `get-transaction-credentials` answer: its credential fields and their encryption | The request, its ledger step, the instruction's exclusive use, a fail-closed parse (`CREDENTIAL_FORMAT_PINNED` is off, so preflight refuses) and the processor leg that uses the credential | — |
+  | Verifying the passkey ceremony's result | An observed ceremony result, and the ICC/VPP settings it is checked against | The authenticated intake, binding evidence to its intent, hold and owner, and spending it once; the intake refuses every result | — |
+  | Running Visa's ceremony in the browser | Visa's browser integration for the ceremony (the ICC/VPP experience) | The fail-closed cancellation control, which sends nothing without a ceremony result | Giving the page the hold id of its own pending approval (owner-scoped), which the control would name |
+  | Reporting a reversal to Visa | What `confirmations` expects for a reversal (unobserved) | The reversal itself; the debt is recorded (`reversalReport`) and shown apart from outcome reports | — |
+  | Pinning the tool schemas | Discovery, which needs the assigned MLE Key-ID (provider-controlled) | The contract registry and pin check; owed reports are refused until `confirmations` is pinned | — |
+  | Changing an instruction | The update tool's schema and its assurance semantics | Nothing | Owner-scoped plumbing, as for cancellation |
+
+  Independent of anything Visa supplies, and also open: deploying this build (a genuine decision is needed;
+  see the runbook), observing the new controls in a real browser, a durable-store restart test against
+  Cosmos DB, a fence for orders written before finalization claims existed, and a proof-producing way to
+  release an authorization after an ambiguous order write (see [Limits](#limits-of-what-the-tests-show)).
 - **Provider-controlled:** the assigned VIC project and its MLE Key-ID, signer registration, ICC/VPP settings
   for the passkey experience, Appendices B and C with the minimal discovery claims, and a VIC-issued credential
   authorizing through the merchant's Smartpay configuration.
@@ -304,19 +314,38 @@ these paths has run against Visa.
   an attempt is in flight on the record. A report for an
   authorization known only from reconciliation carries what the attempt can name itself; the processor's own
   codes, never received, are left out rather than invented. Whether Visa accepts such a report is unverified.
+- **Report status, for the purchase's owner.** Every payment record a page reads — a restored payment with no
+  order or booking, and every receipt on a rail that keeps payment records — now carries, besides its
+  money, the purchase's `reference` and one status per attempt that has a report: `pending` (owed, provably
+  never sent, deliverable by hand now), `in_progress` (taken by a delivery that has not recorded its answer,
+  for up to two minutes), `uncertain` (may have reached Visa: never sent again), `blocked` (owed, but not
+  deliverable by hand now, with the reason), `reported` or `none`, current and earlier attempts named apart.
+  It is the decision `deliver_owed_report` makes (`undeliverable`), read earlier, and the delivery makes it
+  again on the exact version it writes, so the status only invites. It never carries a report's inputs, an
+  authorization code, a step, an acquisition or the record. A reversal Visa is owed a report of is named
+  separately (`reversal_report: not_implemented`) and never counted as an outcome report.
 - **Manual follow-up in the web UI, on a rail that keeps payment records.** When a turn's refusal or the
-  restored session shows a payment held with no order recorded, or not settled, the page shows what is known —
-  held, or *funds may be held* — beside the existing unresolved-outcome lock, never instead of it, and offers
-  explicit, one-request controls for the two existing routes: recording the order from the payment record
-  (`POST /api/payments/recover`) and, for a held payment, sending an owed outcome report
-  (`POST /api/payments/report`). Each answer is shown by name; a control whose answer settles the question is
-  withdrawn, and a report that may already have left is never offered again. The one-click checkout (or
-  booking) request is withheld meanwhile, and no control confirms, approves or pays. The requests name only
-  the conversation and its cart or itinerary; the server decides ownership from the request's identity. The
+  server's own record shows a payment held with no order recorded, or not settled, the page shows what is
+  known — held, or *funds may be held* — beside the existing unresolved-outcome lock, never instead of it, and
+  **pauses**: the composer, sending, *New conversation* (which deletes nothing and keeps the conversation),
+  adding to the cart or booking, the approval, suggestions and the trust test are all refused, whether or
+  not this browser holds any record of an approval. A completed order or booking whose payment is held as it
+  should be is never paused. What the page knows is ordered by when it learned it: a later read with no
+  payment record settles nothing; a record of the same purchase read after a turn supersedes that turn's
+  refusal — a decline lifts the pause — while a record about another cart or itinerary, or a read answering
+  after a newer one, settles nothing and replaces nothing on screen. Until the conversation's saved state has
+  actually been read back — including after the page stops waiting for it — *New conversation* and the trust
+  test wait, so a slow read cannot be outrun by starting over. The page offers explicit, one-request controls for the existing routes, each naming exactly
+  that purchase: recording the order from the payment record (`POST /api/payments/recover`), sending an owed
+  outcome report (`POST /api/payments/report`) — after a held payment, an ordinary paid receipt or a decline,
+  when the record says one is owed — and reading the record again, which sends nothing. A report answer is
+  read by what it says happened: no reason with `report_unknown` or `report_tool_error`, and a lost or
+  unreadable answer, are told as *may have reached Visa*, never as unsent, and the report is offered again
+  only if a record read after that answer says it never left. No control confirms, approves or pays. The
   instruction-cancellation control hands Visa's ceremony result to `POST /api/payments/assurance` (intent
   `cancel`) only once a ceremony has produced one: this build has no ceremony, so it sends nothing and says
-  why. These controls are checked in a headless browser against a scripted server, not observed in a
-  deployment.
+  why. These controls are checked by Node + happy-dom DOM integration tests against a scripted server, not in
+  a browser and not in a deployment.
 - **Engineering policy, not a Visa requirement:** we may also pin Visa's token-encryption certificate (its
   fingerprint or issuing CA, which the toolkit supports as an option) and alert when it rotates. That is our
   own hardening choice (`AC_VISA_JWKS_CERT_SHA256`, unset). Visa has not stated it as a prerequisite, and not
@@ -327,8 +356,8 @@ items, each with its state: credential reader, ceremony verifier, reversal repor
 (`missing here`), and owed report delivery (`unverified`: built and tested offline, never sent to Visa).
 Visa-owned items this build cannot observe — signer registration, the ICC/VPP settings for consumer
 authentication, VIC to Smartpay — read `unverified`, never `missing`: our unwritten verifier is not evidence
-that Visa's settings are absent. Card enrollment (`enroll-card`) and changing an instruction are not built,
-because they wait on Visa material. Cancelling an instruction is implemented in the provider and has a
+that Visa's settings are absent. Card enrollment (`enroll-card`) and changing an instruction are not built:
+each waits on its tool's schema, which discovery has not returned. Cancelling an instruction is implemented in the provider and has a
 fail-closed control in the UI, which sends nothing until a Visa ceremony can produce a result: no instruction
 can exist before the ceremony does. A paid order or booking is never voided
 automatically; the same-turn guard flags it for reconciliation instead of deleting it.
@@ -427,9 +456,36 @@ is checked; and an insert that raised never gives its claim back. The reviewer's
 against the corrected tree, with one exception kept as reported: their earlier case
 `test_reversal_completed_during_recovery_does_not_create_paid_order` (and its booking twin) asserts, as its
 setup, that a reversal succeeds after every in-turn insert raised and a read found nothing. That release is
-exactly what the 20:56 UTC review ruled out, so the reversal is now refused (`order_being_recorded`), the
-recovery writes the order, and the money stays held for it. What the tests do not show is listed under
+exactly what the 20:56 UTC review ruled out, so the reversal is now refused (`order_being_recorded`) and that
+fixture fails at its own setup assertion, before its recovery returns — that run shows nothing about the order
+afterwards. Separate passing tests show the rest: the authorization stays held after such a write, and a later
+recovery writes the order once, without paying again. What the tests do not show is listed under
 [Limits of what the tests show](#limits-of-what-the-tests-show).
+
+**Correction (2026-10-24, 00:18 UTC).** The version reviewed at 22:34 UTC called the manual follow-up UI built, and
+said none of the remaining engineering could be built from the material supplied. The reviewer reproduced, in
+both applications, with Node + happy-dom DOM tests against a scripted server:
+
+- A payment the server reported held with no order (or booking) recorded, or unresolved, did not pause the
+  page when the browser held no record of an approval: the composer and *New conversation* stayed enabled,
+  and *New conversation* deleted the conversation and started another.
+- The report route's own answer for a report that may have reached Visa — `delivered: false`,
+  `report_unknown`, no reason — was shown as "Not sent … Nothing new was sent", with the report still
+  offered; a lost answer was also told as "nothing new was sent".
+- Nothing offered an owed report after an ordinary paid receipt or a decline: no read told the page that a
+  report was owed.
+- A later read with no payment record dropped a known held or unknown payment, and put the checkout (or
+  booking) request back.
+- A decline read after a turn's held refusal did not supersede that refusal.
+
+All five are corrected as described above, and the remaining engineering is now listed item by item with
+the contract each waits on. Our own code review then found two ways around the fixes, both corrected and
+covered by checks that fail without them: *New conversation* during the restore read (or after the page
+stopped waiting for it) deleted the conversation before the read could report the held payment; and a read
+answering after a newer one replaced the newer receipt, lifting or imposing the pause. The reviewer's fixture files pass in both applications, with one exception kept
+as they ruled it: their earlier recovery fixture, whose server keeps answering "held, no order" after the
+recovery says the order was written. The page keeps the held follow-up there, because a read that still
+shows no order is not proof that the uncertainty is settled.
 
 ## Limits of what the tests show
 
@@ -468,7 +524,13 @@ the statement:
   capture, are unverified; the cases tested are synthetic records, not observed payloads. Until then a
   missing or contradicting field leaves the purchase unresolved.
 - **Reporting.** Nothing is reported to Visa until the `confirmations` schema is observed and pinned, so
-  delivery is tested only against a fake. Whether Visa accepts a report is unverified.
-- **The UI.** The follow-up and cancellation controls are checked in a headless browser (happy-dom) against a
-  scripted server, in both applications. They are not deployed and were not observed in a real browser; on the
-  deployed build the rail is simulated, where they do not appear.
+  delivery is tested only against a fake. Whether Visa accepts a report is unverified. The report status a
+  page reads is the delivery's own eligibility decision made earlier; the delivery decides again on the version
+  it writes. A report taken by a delivery that never finished is shown `in_progress` for two minutes and then
+  offered again, which is safe because a delivery sends only after recording its step.
+- **The UI.** The follow-up, pause and cancellation controls are checked by Node + happy-dom DOM integration
+  tests (esbuild bundles run in Node) against a scripted server, in both applications: React and the DOM are
+  real; a browser engine, layout, sign-in and the network are not. They are not deployed and were not observed
+  in a real browser; on the deployed build the rail is simulated, where they do not appear. A page paused over
+  a payment whose outcome stays unknown stays paused in that tab — starting over there is refused by design,
+  and only the payment's own record settles it; a new tab starts a new conversation.

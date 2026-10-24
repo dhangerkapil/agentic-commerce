@@ -1,6 +1,6 @@
 # Agent handoff: architecture refresh and private repository transfer
 
-Snapshot: **2026-10-23 UTC**, updated after the fourth round of Visa payment-lifecycle corrections (the 20:56Z review's residuals) and the manual payment follow-up UI. Architecture refresh: **2026-10-20**.
+Snapshot: **2026-10-23 UTC**, updated after the fifth round of Visa corrections (the 22:34Z review's UI and report-status findings). Architecture refresh: **2026-10-20**.
 
 This is the continuation entry point for an agent working on another machine.
 Read the [conversation record](CHAT-HISTORY.md) for the user's requests and the
@@ -9,7 +9,26 @@ from older project evidence and work still pending.
 
 ## 1. Current assignment and status
 
-### Latest continuation: Visa payment-lifecycle corrections, fourth round, and the follow-up UI (2026-10-23, 21:15–22:30 UTC)
+### Latest continuation: payment pause, report status and report answers, fifth round (2026-10-23, 23:00 UTC onward)
+
+The reviewer's full review at 22:34Z (of `6419b2e`, code `ed316ef`) kept the 24 recovery, 8
+reconciliation and 9 reporting checks and the corrected receipt refresh, and withheld Visa
+acceptance and runbook `82406804…ab47`. It reproduced five UI findings in both apps (Node +
+happy-dom, scripted server) and found the owner-scoped report status missing from the backend.
+This batch (`4f18f13`) fixes them with offline fixtures only and corrects the docs. Phase-1
+acceptance stays bound to `73f753a` and runbook `a7c81829…3a7c`. Details:
+[docs/13](13-visa-prerequisites.md).
+
+| Work | Status |
+| --- | --- |
+| Fixed (both apps) | <ul><li>**F1, the pause.** A payment the server reports held with nothing written, or unresolved, pauses the page whether or not the tab saw the approval: composer and send, **New conversation** (refused; no `DELETE`, same session), add/book/checkout, the approval, starters and the trust test. Completed receipts held as they should be never pause. Recovery, the owed report and a read-only status re-read stay available, each naming exactly that cart or itinerary.</li><li>**F5/F6, evidence order.** Reads and turns are ordered on one page sequence: a read with no payment record keeps the known one; a record of the same purchase read after a turn supersedes its refusal (a decline lifts the pause); a record about another cart or itinerary, or an older read answering late, settles nothing.</li><li>**F2, report answers.** Read by the report state: no reason with `report_unknown`/`report_tool_error`, and a lost or unreadable answer, say *may have reached Visa*; never "nothing was sent". The report is offered again only on a record read after that answer saying it never left.</li><li>**F3, report status.** `payments.report_status`: per attempt (current and earlier), `pending`/`in_progress`/`uncertain`/`blocked`/`reported`/`none`, from the same `undeliverable` decision the delivery makes again at send time; on the session's payment and every real-rail receipt, with `reference`; never inputs, codes, steps or the record; reversal-report debt named apart. Owed-report controls after held payments, paid receipts and declines.</li><li>**Found by our code review, fixed:** *New conversation* during the restore read, or after the page stopped waiting for it, deleted the conversation before the read reported the held payment — it now waits for the read (as does the trust test); and a read answering after a newer one replaced the newer receipt — reads are now merged only if asked for after what is shown.</li></ul> |
+| Tests | <ul><li>Reviewer fixtures, unmodified, in each app's untracked `web/review-cache`: counterexamples 11/12, refresh 8/8 (0/12 and 3/8 before the fixes). The one failure is their stale-server F4 fixture, which they ruled superseded: the server keeps saying "held, no order", and the page keeps that authoritative read.</li><li>Backend: 19 new report-status tests (shared `test_payments.py`, including malformed records) and 3 session-level tests per app (paid receipt, decline, earlier attempt, owner isolation, no input leakage).</li><li>Full suites: Shopping 1,642 passed, 5 failed, 3 skipped; Travel 1,555 passed, 5 failed, 2 skipped. The five failures per app are the known baseline; the contamination hits are the same pre-existing ones. Neither suite is green.</li><li>Web (Node + happy-dom DOM tests against a scripted server, not a browser): Shopping console 163, app 110; Travel 190, 110. With the two code-review fixes disabled, exactly their 8 checks fail in each app. Builds succeed.</li></ul> |
+| Deployment | **Not deployed; `e04b251` remains the last verified publication.** No deployment was requested in this round. The commands for a genuine decision are in the runbook's [current-build section](DEMO-RUNBOOK.md#deployed-2026-10-23-corrected-build-current). |
+| Not done | <ul><li>Deployment on a genuine decision, then served-bundle comparison, the Trust row and one advice-only question per hosted agent; real-browser observation of the new controls; a Cosmos DB restart test.</li><li>Our engineering, each waiting on a contract that may not be invented (docs/13's table): reading an issued credential (an observed `get-transaction-credentials` answer), the ceremony verifier (an observed result), the ceremony in the browser (Visa's browser integration), reporting a reversal (what `confirmations` expects for one), pinning tool schemas (discovery), changing an instruction (its schema). Independent of Visa: giving the page its own hold id for cancellation, a fence for pre-claim legacy writers, a proof-producing release after an ambiguous write.</li><li>Provider items: the VIC project and its MLE Key-ID, signer registration, ICC/VPP settings, Appendices B and C with the minimal discovery claims, a VIC-issued credential through Smartpay.</li><li>Runbook hash agreement for this batch.</li></ul> |
+
+### Previous continuation: Visa payment-lifecycle corrections, fourth round, and the follow-up UI (2026-10-23, 21:15–22:30 UTC)
+
+*As delivered; the 22:34Z review found its UI incomplete — no pause over a server-reported payment, report answers misread, no owed-report control after receipts or declines — and its claim that no remaining engineering could be built overstated. Corrected in the latest continuation.*
 
 The reviewer's full review at 20:56Z (of `f70321e`, code `9dfa484`) verified nine provider
 checks, the live-predecessor finalization fix and late-finish attempt binding, and kept them.
