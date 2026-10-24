@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-24 12:45 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-24 14:55 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -25,7 +25,10 @@ both applications):
   binding ties it to that payment record and attempt, and gives no claim back; a finalization claim, taken
   over or not, given back only on its own fence's exact proof, read back from the store, of a kind this build
   accepts — and it accepts none; every payment attempt those paths compare named exactly, never rounded or
-  truncated into another; an
+  truncated into another; an offline fence replacement, reachable from nowhere in the application and refusing
+  a durable store, that puts a later attempt's exact purchase in the place of an earlier attempt's fence once
+  that attempt was given back on it and reversed — conditional on the fence's version, never expiring, and
+  carrying the fence's provenance; an
   owned, manual recovery that writes the order or booking an authorized payment paid for; manual delivery of
   an owed outcome report that provably never left, with a read-only, owner-scoped report status — a bounded
   list of attempts, and counts over every attempt; and, in the web UI, a pause over any payment the server
@@ -52,11 +55,12 @@ both applications):
   which applies on the simulated rail too — in a real browser, a durable-store restart test against
   Cosmos DB, and a proof-producing way to release an authorization after an ambiguous order write — the same
   fence would let a purchase from before finalization claims existed be released, which this build refuses.
-  Its conservative half, its compatibility half, an offline producer and the return of a claim — taken over
-  or not — on its fence's exact proof are built; nothing in the application calls the producer, it runs only
-  against the in-memory store, and with `RELEASE_PROOFS` empty no claim is given back on its proofs.
-  Still open before it can be switched on: a later attempt replacing a fence, acceptance against Cosmos DB,
-  and every build that touches the store recognising fences and refusing to pay on a key it cannot read: see
+  Its conservative half, its compatibility half, an offline producer, the return of a claim — taken over
+  or not — on its fence's exact proof, and the offline replacement of a fence by a later attempt's exact
+  purchase are built; nothing in the application calls the producer or the replacement, both run only against
+  the in-memory store, and with `RELEASE_PROOFS` empty no claim is given back on its proofs. Still open
+  before it can be switched on: a reviewed way for the application to reach them, acceptance against Cosmos
+  DB, and every build that touches the store recognising fences and refusing to pay on a key it cannot read: see
   [Releasing an authorization after an ambiguous write](#releasing-an-authorization-after-an-ambiguous-write).
 - **Provider-controlled:** the assigned VIC project and its MLE Key-ID, signer registration, ICC/VPP settings
   for the passkey experience, Appendices B and C with the minimal discovery claims, and a VIC-issued credential
@@ -849,13 +853,32 @@ never does. No accepted test's assertions changed; the writer-stamp test gained 
 `provider.py` that called `RELEASE_PROOFS` kinds the build "produces" rather than accepts. Production's
 `RELEASE_PROOFS` stays empty.
 
+**Correction (2026-10-24, 14:55 UTC).** The review at 12:56 UTC accepted `0320d93`'s exact attempts within its
+offline, disabled-production scope, and asked for the next documented step in both applications: replacing an
+older fence with a later, already-authorized attempt's exact purchase, offline only. `c952c41` builds it
+(`payments/fence_replacement.py`), as described under (c) below, and `439de45` corrects two defects the
+reviewer found at 14:02 UTC in the frozen work before it was committed, in both applications: before recording a
+landed replacement the call read the claim again but not the record's key or the purchase's binding, so a record
+changed during the readback — another key, reference, rail or kept value — was still recorded as replaced; and
+the caller's own purchase object was used after it was checked, so a caller changing it during the key's read had
+the changed row written and recorded. The purchase is now copied before anything is awaited, and the record's key
+and the purchase's binding are checked again, on the record as it is now, before anything is recorded. Nothing in either application imports or
+calls it, it refuses a durable store, and it never reads `RELEASE_PROOFS`, which stays empty. One accepted test
+changed, in both applications: the reachability test now also requires the replacement to be offline only and
+reached by nothing; lets it, and only it besides the producer itself, import the producer, whose rule for "this
+payment's purchase" it shares; and expects fence lineage to be written by it alone, where it expected none.
+Also qualified, in the handoff and the private evidence of the fourteenth round: a caller's or a record's attempt
+that names none is refused with nothing written, and so is a held claim's, except that `finish_finalization`
+asked to give such a claim back on a proof ends it `uncertain`, as the exact-attempt item above states.
+
 ## Releasing an authorization after an ambiguous write
 
-**The compatibility half, an offline producer and the proof-gated return of a claim are built; none releases
-anything.** What this build does is conservative, and it is not the mechanism: it recognises a fence and
-protects its key; the producer can make one only when a test calls it, against the in-memory store; a claim,
-taken over or not, is given back only on its own fence's exact proof; and with `RELEASE_PROOFS` empty no proof
-is accepted, so no claim is given back.
+**The compatibility half, an offline producer, the proof-gated return of a claim and an offline replacement of a
+fence are built; none releases anything.** What this build does is conservative, and it is not the mechanism: it
+recognises a fence and protects its key; the producer can make one only when a test calls it, against the
+in-memory store; a claim, taken over or not, is given back only on its own fence's exact proof; the replacement
+can put a later attempt's purchase in a released fence's place only when a test calls it; and with
+`RELEASE_PROOFS` empty no proof is accepted, so no claim is given back.
 
 - **What is built.** The reversal is refused for any purchase with an attempt made before the claim-first
   protocol, and every attempt this build makes carries the proof that it is not one: the stamp written by the
@@ -872,8 +895,9 @@ is accepted, so no claim is given back.
   claims, stays held until the order is written — by the recovery — or it is released outside the application.
   How long the sandbox processor keeps an unreleased authorization is unverified.
 - **The proof: a fence at the record's own key.** The order or booking is written insert-if-absent under the
-  purchase's own id, derived from the cart or itinerary, in its owner's partition, and no upsert of an order or
-  booking appears in this repository's source history. Cosmos DB identifies an item by its partition-key value
+  purchase's own id, derived from the cart or itinerary, in its owner's partition, and no unconditional upsert
+  of an order or booking appears in this repository's application source history: the one upsert of either, the
+  offline replacement's (`c952c41`), is conditional on a fence's version. Cosmos DB identifies an item by its partition-key value
   and its `id`
   ([multitenancy guide](https://learn.microsoft.com/azure/architecture/guide/multitenant/service/cosmos-db#partitioning-strategies)),
   and refuses a create whose id is taken with 409 Conflict
@@ -919,11 +943,31 @@ is accepted, so no claim is given back.
   part:** a writer that meets a fence reports "not written, and cannot be", never "already ordered", for the
   fenced attempt and any other; a payment is refused before it pays when its key holds a fence — or anything
   else, or cannot be read: (e) — and its writer refuses if a fence appears after it paid, leaving its money
-  held. **Not built:** a later attempt
-  replacing a fence. Its contract, for when it is: under the later attempt's own finalization claim, replace
-  the fence conditionally on its `_etag` with the order or booking, carrying the provenance of every earlier
-  fence (`fenceLineage`) and `ttl` -1; such a record is never deleted, as this build already ensures, so the
-  key stays occupied. Until then a fenced key takes no order or booking at all. (d) **Built offline, and
+  held. **Built offline, and reached by nothing** (`c952c41` and `439de45`, `payments/fence_replacement.py`): a later
+  attempt replacing a fence, to the contract set out before it was built — under the later attempt's own
+  finalization claim, replace the fence conditionally on its `_etag` with the order or booking, carrying the
+  provenance of every earlier fence (`fenceLineage`) and `ttl` -1; such a record is never deleted, so the key
+  stays occupied. `replace` acts only under the claim the record holds now for its current attempt, named
+  exactly, under the caller's token, inserting or uncertain, with the record authorized and no reversal under
+  way; and it takes, gives back, makes or advances nothing else — no claim or attempt, approval, hold,
+  credential, send or reversal. The purchase must be the one the producer would record as this payment's
+  (every binding to the record and attempt), plain JSON — copied before anything is awaited, so only the copy
+  is checked, written and compared — carrying every field the record kept for the attempt as the same JSON
+  value, and nothing of a fence's or the store's. The key must hold a complete fence for this
+  container, key and owner, never expiring (`ttl` exactly -1), of an earlier attempt: the one the record's
+  history shows given back on exactly this fence, at exactly this version, with no earlier attempt holding
+  money by the ledger's own rule. Lineage the fence already carries must be complete, and is carried whole.
+  The intent is recorded on the claim, conditional on the record's version read before the key; the
+  replacement is one conditional write — `If-Match` on the fence's `_etag`; never a delete and a create, an
+  insert where the key is empty, or a write over a purchase — and the key is then read back: only the row
+  exactly as planned, the same JSON field for field, is recorded, with the claim, as `recorded` — and only
+  while the record, read again, still names the same key with the purchase still bound to it exactly. A fence
+  rewritten, gone or replaced by another write ends it (`key_changed`, `fence_vanished`), with nothing more
+  written and the money held. A lost reply is `uncertain`, never `replaced`: the same call again continues
+  from what landed, checking the fence again before it sends the same conditional write again. A claim that
+  is no longer the call's is `unrecorded`: nothing is recorded on it. In the application a fenced key still
+  takes no order or booking: nothing reaches the replacement, and the check before paying still refuses a key
+  that holds anything. (d) **Built offline, and
   disabled:** the producer, steps 1 to 3 (`payments/fence_producer.py`); step 5's verifier was built before
   it. It refuses a durable store, no application module imports it, and no setting enables it. Step 4, giving
   the claim back, is built for a claim the producer took over — the ordinary case, after an ambiguous insert —
@@ -937,13 +981,14 @@ is accepted, so no claim is given back.
   refused before the redeem — the approval kept, nothing recorded, read from the vault or sent. Only a fence
   that lands between that check and the insert is still met after the payment, by the insert: the backstop.
 - **The key's whole protected lifetime.** In this build a fenced key stays occupied: no path in either
-  application deletes the fence, it never expires, no later attempt replaces it, and a record that replaced one —
-  which nothing writes yet — is never deleted either; a delete conditional on the version it read cannot remove
+  application deletes the fence, it never expires, only the offline replacement — which nothing in the
+  application calls — replaces it, in one conditional write, and a record that replaced one is never deleted or
+  left to expire either; a delete conditional on the version it read cannot remove
   a fence that appeared after the read. What this build cannot stop, and so states as preconditions: a delete or
   restore made outside the application (the portal, a script, a point-in-time restore), a change to the
   container, and a build from before this one running against the store. The in-memory store now reads an
   item's `ttl` afresh on each write, as Cosmos DB does ([time to live](https://learn.microsoft.com/azure/cosmos-db/time-to-live)), so a row rewritten with
-  `ttl` -1 keeps no earlier deadline — the property a replacement will rely on; before this, an expiring row
+  `ttl` -1 keeps no earlier deadline — the property the replacement relies on; before this, an expiring row
   rewritten never to expire kept its old deadline in the tests' store. That store models no container default,
   so a row without a positive `ttl` never expires there.
 - **Preconditions, to be checked before (d), not assumed.** One write region for the account: with multiple
@@ -951,7 +996,8 @@ is accepted, so no claim is given back.
   policy, last writer wins by default
   ([conflict types](https://learn.microsoft.com/azure/cosmos-db/conflict-resolution-policies)), so
   insert-if-absent is no fence there. The account is shared and not managed by this repository, and its
-  setting was not checked in this round. Fences carry `ttl` -1 (built), and no writer of these containers uses upsert.
+  setting was not checked in this round. Fences carry `ttl` -1 (built), and no writer of these containers uses an unconditional upsert: the
+  offline replacement's is conditional on the fence's version, and the row it writes carries `ttl` -1 too.
   Then acceptance against Cosmos DB, not the in-memory store: an insert whose answer is lost but which is
   applied, racing the fence; the same across a restart; and the fence racing a writer of a later attempt.
 - **REJECTED.** Deciding after a delay or after more reads: neither shows that a request still in flight, or a
@@ -960,9 +1006,14 @@ is accepted, so no claim is given back.
   build, so it could never release a purchase from before claims existed, and it has the same reader cost.
   Treating some store errors as "not applied": an error shows that only where the service documents it, for
   every code the client can surface after its retries; the fence needs no such reading. Replacing a fence in
-  this batch: a later attempt that paid and then found its key fenced would hold its money with no order to
-  write, so the attempt is refused before it pays, and replacement waits for its own conditional write to be
-  built and accepted. A check before each delete without a conditional delete: the row can change between the
+  that batch: a later attempt that paid and then found its key fenced would hold its money with no order to
+  write, so the attempt is refused before it pays — as it still is — and replacement waited for its own
+  conditional write, now built offline (`c952c41`). For that write: a delete and a create, which leaves the key
+  empty for a delayed insert; an unconditional write, which could land over another replacement or a purchase;
+  an insert where the fence is found gone; rebuilding the purchase from the record's `recovery` alone — a
+  writer adds fields the record does not keep, so the caller supplies the row, and it must carry every kept
+  field exactly; dropping or mending lineage that is not complete; and taking a history entry's state word as
+  proof that no money is held, rather than the ledger's own rule. A check before each delete without a conditional delete: the row can change between the
   read and the delete, the window `If-Match` closes. The tombstone that
   [Limits](#limits-of-what-the-tests-show) rejected as an interim fix is this design: its costs are real, and
   they are steps (a)–(c) above, now built in part.
@@ -989,9 +1040,23 @@ the statement:
   void — would have to learn to ignore it, and a purchase attempted again after a reversal reuses the same id.
   Those costs stand; it is now the designed mechanism, with them as its first steps
   ([Releasing an authorization after an ambiguous write](#releasing-an-authorization-after-an-ambiguous-write)).
-  Those first steps — its compatibility half — are built, and so are an offline producer that only tests call
-  and the return of a claim on its proof; with `RELEASE_PROOFS` empty no claim is given back, so nothing is
-  released this way.
+  Those first steps — its compatibility half — are built, and so are an offline producer that only tests call,
+  the return of a claim on its proof and an offline replacement of a fence; with `RELEASE_PROOFS` empty no claim
+  is given back, so nothing is released this way.
+- **The fence replacement** (`c952c41`) runs only offline, against the in-memory store, when a test calls it. No
+  write covers the record and the key together: a claim taken over between the intent's write and the
+  replacement's cannot stop the replacement, which then lands while the claim is someone else's. The call
+  answers `unrecorded` and records nothing, as it does when the record, read again before recording, names
+  another key or no longer binds the purchase exactly: that re-check narrows the window, it does not close it,
+  since the record can still change after it is read. The takeover keeps only the claim it took over, not the stage, so the
+  row's lineage, naming the replacing claim, is the trace, and the claim's holder finds the order or booking as
+  its own. `key_changed` ends the replacement for its claim even where the key holds the same purchase replaced
+  under an earlier claim of the same attempt; the claim's holder can still record it as any writer does.
+  `fence_vanished` leaves an empty key — only a delete outside the application could empty it — and the
+  replacement never fills it. A fence that already carries lineage cannot arise in this design, since a fence
+  is inserted only where the key is empty; the tests plant one to show it is carried whole. The readback
+  compares exact JSON: whether Cosmos DB returns every number as written is unverified, and a difference would
+  end the replacement as `key_changed`, the money held.
 - **Legacy records.** A writer from before claims existed has no fence: the read of its order and the
   reversal step are two operations, and its insert can land between them. So the reversal is refused for any
   purchase with such an attempt (`legacy_writer_unfenced`), and its money stays held. Which attempts were made
