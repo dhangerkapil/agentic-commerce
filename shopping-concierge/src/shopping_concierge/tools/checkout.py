@@ -122,6 +122,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .. import payments, policy, pricing, store, telemetry
+from ..payments import fence
 from . import ToolError, shop_tool
 from .cart import _load, _save, _summarise
 
@@ -239,10 +240,12 @@ async def _insert_order(order: dict[str, Any]) -> tuple[str, dict[str, Any] | No
 
     ``created``: this call wrote it. ``exists``: an order for this cart already names this
     confirmation, so an earlier try whose answer was lost did write it. ``conflict``: an
-    order names another confirmation (that row is returned). When every try raised, one
-    read decides what is known: ``exists`` or ``conflict`` as above, ``absent`` when the
-    read finds no order, and ``unrecorded`` when the read fails too — never read as "not
-    placed".
+    order names another confirmation (that row is returned). ``fenced``: the cart's order key
+    holds a fence (``payments.fence``) — this order was not written, and cannot be while the
+    fence stands, so it is never "already ordered" and the fence is not returned. When every
+    try raised, one read decides what is known: ``exists``, ``conflict`` or ``fenced`` as above,
+    ``absent`` when the read finds no order, and ``unrecorded`` when the read fails too — never
+    read as "not placed".
     """
     for attempt in range(ORDER_INSERT_ATTEMPTS):
         try:
@@ -255,6 +258,8 @@ async def _insert_order(order: dict[str, Any]) -> tuple[str, dict[str, Any] | No
             if attempt + 1 < ORDER_INSERT_ATTEMPTS:
                 await asyncio.sleep(0.1 * (attempt + 1))
             continue
+        if fence.is_fence(existing):
+            return "fenced", None
         if existing and str(existing.get("confirmationId") or "") == str(order.get("confirmationId") or ""):
             return "exists", existing
         return "conflict", existing
@@ -265,15 +270,28 @@ async def _insert_order(order: dict[str, Any]) -> tuple[str, dict[str, Any] | No
         return "unrecorded", None
     if not existing:
         return "absent", None
+    if fence.is_fence(existing):
+        return "fenced", None
     if str(existing.get("confirmationId") or "") == str(order.get("confirmationId") or ""):
         return "exists", existing
     return "conflict", existing
 
 
+async def _order_key_fenced(business_ref: str) -> bool:
+    """Whether this cart's order key holds a fence (``payments.fence``). Best effort: a key that
+    cannot be read is not called fenced here, and the insert refuses a fence on its own."""
+    try:
+        return fence.is_fence(await store.read("orders", business_ref))
+    except Exception:  # noqa: BLE001 - see the docstring
+        logger.warning("checkout: the order key could not be read for a fence", exc_info=True)
+        return False
+
+
 #: How an order write ended, as the payment's finalization claim records it. Only an order
 #: on file ends a claim; every other ending — including ``absent``, a read that found no
 #: order after inserts that raised and may still be applied — keeps it ``uncertain``, so the
-#: authorization stays held until a recovery writes the order.
+#: authorization stays held until a recovery writes the order. ``fenced`` keeps it too: no
+#: order can land while the fence stands, but this build releases nothing on a fence.
 _FINALIZED = {"created": "recorded", "exists": "recorded"}
 
 
@@ -673,8 +691,8 @@ async def _resume_committed_order(
     refusal that left the cart showing an unplaced order would be the same silent damage
     under a different code.
 
-    Returns ``None`` when no order exists, which is the other crash window — the token
-    was redeemed and the process stopped before the order row. On the simulated rail
+    Returns ``None`` when no order exists — a fence at its key is not one — which is the
+    other crash window: the token was redeemed and the process stopped before the order row. On the simulated rail
     nothing was committed there, so the existing refusal is correct and this does not
     interfere with it. On a real payment rail the payment may already be authorized:
     the caller then asks :func:`_refuse_if_payment_outstanding`, and the order is written
@@ -707,7 +725,7 @@ async def _resume_committed_order(
     """
     cart_id = str(doc["id"])
     ledger = await store.read("orders", order_document_id(cart_id))
-    if not ledger:
+    if not ledger or fence.is_fence(ledger):
         return None
     reference = str(ledger.get("orderReference") or "")
     placed_at = ledger.get("placedAt")
@@ -850,14 +868,18 @@ async def _refuse_if_payment_outstanding(doc: dict[str, Any]) -> None:
     references = {k: v for k, v in (payment.get("references") or {}).items() if k in _PAYMENT_REFERENCE_KEYS}
     if state == "authorized":
         # Whether or not the order can be rebuilt from the payment's record, the money is held,
-        # and a fresh approval would only risk a second purchase.
-        recoverable = bool(found.get("recoverable"))
+        # and a fresh approval would only risk a second purchase. A cart whose order key holds a
+        # fence can have no order written at all, so its payment needs follow-up too.
+        fenced = await _order_key_fenced(business_ref)
+        recoverable = bool(found.get("recoverable")) and not fenced
         raise ToolError(
             "payment_previous_attempt_authorized",
             "A payment for this cart was authorized and is held (not captured); its order is not "
             "recorded yet. Nothing new was sent."
-            + ("" if recoverable else " The order cannot be rebuilt from the payment's own record, so it "
-               "needs follow-up."),
+            + ("" if recoverable else
+               " Its order cannot be written: this cart's order place was closed for good, so it needs "
+               "follow-up." if fenced else
+               " The order cannot be rebuilt from the payment's own record, so it needs follow-up."),
             "Tell the shopper the payment went through and is held, not captured; "
             + ("that the order is completed from that payment's own record; " if recoverable else
                "that the order needs follow-up from that payment's record; ")
@@ -956,6 +978,11 @@ async def recover_order(cart_id: str | None = None) -> dict[str, Any]:
         doc = await _load(cart_id)
         business_ref = order_document_id(str(doc["id"]))
         existing = await store.read("orders", business_ref)
+        if fence.is_fence(existing):
+            # No order is on file: the key holds a fence, and no order can be written under it,
+            # by this recovery or anyone. Nothing is claimed or written; the payment stays as its
+            # own record says.
+            return {"recovered": False, "state": "refused", "reason": "order_fenced"}
         if existing:
             # Already written — by the original call, or an earlier recovery. Repaired, not
             # rewritten. Its payment is described as the payment's own record says it stands
@@ -987,6 +1014,8 @@ async def recover_order(cart_id: str | None = None) -> dict[str, Any]:
         if inserted == "refused":
             return {"recovered": False, "state": "refused", "reason": claim.get("reason") or "finalization_refused",
                     "ledgerState": claim.get("ledgerState")}
+        if inserted == "fenced":
+            return {"recovered": False, "state": "refused", "reason": "order_fenced"}
         if inserted in ("unrecorded", "absent"):
             return {"recovered": False, "state": "unknown", "reason": "order_store_unavailable"}
         if inserted == "conflict":
@@ -1432,6 +1461,22 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
     # approval is about to pay. The payment's own record exists only once the payment starts;
     # if it later cannot be read, this is what still says the spent approval may have paid.
     if payments.keeps_records(str(getattr(rail, "name", ""))):
+        # Before anything is spent or sent: an order key that holds a fence can take no order,
+        # so a payment for this cart would only be held with nothing to show for it. Refused while
+        # the approval still stands. A key that cannot be read is left to the insert, which
+        # refuses a fence too.
+        if await _order_key_fenced(purchase.business_ref):
+            telemetry.guardrail_event(
+                "order_place_fenced", action="blocked", detail="before_payment",
+                cart_id=doc.get("id"), provider=rail.name,
+            )
+            raise ToolError(
+                "order_place_fenced",
+                "This cart's order can no longer be written: an earlier payment for it was released and "
+                "its order's place was closed for good. Your approval was not used and nothing was sent.",
+                "Tell the shopper nothing was charged and their approval was not used, and that this cart "
+                "cannot be ordered; they can start a new cart for the same items.",
+            )
         doc = await _note_payment_attempt(doc, token, purchase.business_ref, rail.name)
 
     # The atomic step. See the module docstring: delete first, write second. A crash
@@ -1545,6 +1590,32 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
             ),
             **_payment_detail(payment),
         )
+    if inserted == "fenced":
+        # The cart's order key holds a fence: this order was not written and cannot be while it
+        # stands. Never "already ordered", no receipt and no sale event: a fence is not an order.
+        telemetry.guardrail_event(
+            "order_fenced", action="blocked", detail="order_key_fenced",
+            cart_id=doc.get("id"), provider=payment.provider,
+        )
+        raise ToolError(
+            "order_fenced",
+            (
+                "The order was not written, and cannot be: this cart's order place was closed for good. "
+                "This sandbox takes no payment."
+                if payment.simulated else
+                "The payment was authorized, but its order was not written and cannot be: this cart's order "
+                "place was closed for good. Funds may be held until the payment is followed up. Nothing new "
+                "was sent."
+            ),
+            (
+                "Tell the shopper no order was placed and nothing was charged, and that this cart cannot be "
+                "ordered; they can start a new cart for the same items."
+                if payment.simulated else
+                "Tell the shopper no order was placed, that funds may be held until the payment is followed "
+                "up, and not to confirm again, approve again or start a new checkout."
+            ),
+            **_payment_detail(payment),
+        )
 
     order: dict[str, Any] = placed or {}
     if inserted == "conflict":
@@ -1606,9 +1677,20 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
         # for the same reason the reversal guards its own delete: the id is derived from
         # the cart, so a later order reuses it, and deleting that would reverse something
         # nobody asked to reverse.
+        #
+        # Never a row that holds its key for good — one that replaced a fence — and only the
+        # version read: a row that changed since, or became a fence, is not deleted on an older
+        # read. Either stays, and its payment is described as its own record says.
         row = await store.read("orders", order["id"])
-        if row is not None and str(row.get("orderReference") or "") == reference:
-            await store.delete("orders", order["id"])
+        if (
+            row is not None and str(row.get("orderReference") or "") == reference
+            and not fence.protects_key(row)
+        ):
+            try:
+                await store.delete("orders", order["id"], if_match=str(row.get("_etag") or ""))
+            except store.PreconditionFailed:
+                logger.warning("checkout: reversed order %s changed before it could be removed; left as it is",
+                               reference)
         await _release_reconciled_cart(doc["id"], reference)
         raise _reversed_order_error(doc["id"], reference)
 
@@ -1804,7 +1886,7 @@ async def get_order(order_reference: str | None = None) -> dict[str, Any]:
     # was the newest of whichever twenty-five rows a tie-break happened to return, and a
     # shopper with more orders than that could be told an order of their own did not
     # exist. See :data:`_ORDER_TIME`.
-    orders = await store.query("orders", limit=25, order_desc=_ORDER_TIME)
+    orders = fence.purchases(await store.query("orders", limit=25, order_desc=_ORDER_TIME))
     orders.sort(key=lambda o: str(o.get("placedAt", "")), reverse=True)
 
     if order_reference:
@@ -2167,7 +2249,7 @@ async def _derive_history(
     this call was handed; otherwise a reversal that completed in between is answered with
     a profile that predates it, and the line it removed comes back.
     """
-    rows = await store.query("orders", limit=_HISTORY_SOURCE, order_desc=_ORDER_TIME)
+    rows = fence.purchases(await store.query("orders", limit=_HISTORY_SOURCE, order_desc=_ORDER_TIME))
     entries: dict[tuple[str, str], dict[str, Any]] = {
         history_key(entry): entry for entry in (_history_entry(row) for row in rows)
     }

@@ -50,6 +50,7 @@ from . import outcome as outcomes
 from .config import settings
 # Imported for the document-id contract alone: a reversal has to address the exact
 # order ``confirm_checkout`` wrote, and that id is a function of the cart.
+from .payments import fence
 from .tools import checkout
 
 logger = logging.getLogger(__name__)
@@ -879,8 +880,18 @@ async def _void_order(cart_id: str, reference: str) -> str:
     # 1. The order document. Absent is not an error: a previous attempt may have
     #    deleted it. It is only evidence of success once the rest of the state agrees,
     #    which is what the two steps below establish.
+    #
+    #    A row that holds its key for good is never deleted, whichever rail paid: a fence is
+    #    no order, and stays; an order that replaced a fence stays too, because an empty key
+    #    would let the create the fence stopped land after all. And only the version read is
+    #    deleted, so a row that changed since — or became a fence — is never removed on an
+    #    older read.
     document_id = checkout.order_document_id(cart_id)
     row = await store.read("orders", document_id)
+    if fence.protects_key(row):
+        if not fence.is_fence(row):
+            return "the order holds a fenced key, so it is not deleted"
+        row = None
     if row is not None:
         stored = str(row.get("orderReference") or "")
         if reference and stored and stored != reference:
@@ -893,7 +904,10 @@ async def _void_order(cart_id: str, reference: str) -> str:
             # authorization standing with no order to show for it, and moving money back
             # is not something this guard does on its own: the order stays, flagged.
             return "the order was paid through a real payment provider; its authorization is not reversed automatically"
-        await store.delete("orders", document_id)
+        try:
+            await store.delete("orders", document_id, if_match=str(row.get("_etag") or ""))
+        except store.PreconditionFailed:
+            return "the order changed while it was being reversed, so nothing was deleted"
 
     # 2. The durable note that this order was reversed, kept on the basket.
     #

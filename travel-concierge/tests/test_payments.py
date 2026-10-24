@@ -38,6 +38,7 @@ from travel_concierge import identity, store, telemetry
 from travel_concierge.payments import (
     assurance,
     contract,
+    fence,
     jose,
     jwks,
     ledger,
@@ -3413,31 +3414,234 @@ async def test_a_claim_in_a_state_this_build_does_not_know_keeps_the_money_held(
     assert rail.sent() == sent and credentials == []
 
 
-async def test_a_release_proof_is_kept_checked_again_and_never_lifts_the_legacy_refusal(rail, monkeypatch):
-    """The verifying half of a release, exercised with a kind registered for this test only —
-    it stands in for the producer this build does not have, and nothing here is released by
-    it. A release keeps its proof; the reversal checks it against the kinds this build
-    produces, not against the record's word; and a proven release does not lift the refusal for
-    a purchase from before writers claimed, whose writers no release of a claim can stop."""
-    monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({"stand-in"}))
-    await _authorized(rail)
-    credentials = _count_credentials(rail, monkeypatch)
-    claim = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="checkout")
-    proof = {"kind": "stand-in", "id": BUSINESS_REF}
+async def _plant_fence(*, attempt: int = 1, token: str, owner: str = USER, ttl: int = fence.NEVER_EXPIRES,
+                       **changes) -> dict:
+    """A fence at the purchase's key, created insert-if-absent the way the producer would. Nothing
+    in this build creates one; ``changes`` alter its provenance for the cases that must fail."""
+    container = provider.BUSINESS_RECORDS[DOMAIN]
+    doc = fence.fence_document(container=container, purchase=BUSINESS_REF, owner=owner, attempt=attempt,
+                               token=token, created_at=time.time())
+    doc["ttl"] = ttl
+    doc[fence.FENCE].update(changes)
+    assert await store.create(container, doc)
+    return await store.read(container, BUSINESS_REF, owner)
+
+
+async def _fenced_release(rail, monkeypatch) -> dict:
+    """This attempt's claim, given back on a fence created under its token, with the release gate
+    opened for this test only. Returns the proof kept with the release."""
+    monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({fence.PROOF_KIND}))
+    claim = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
+    proof = fence.release_proof(await _plant_fence(token=claim["token"]))
     ended = await rail.provider.finish_finalization(BUSINESS_REF, claim["token"], outcome="absent", proof=proof)
     assert ended == {"state": "released"}
+    return proof
+
+
+async def test_a_release_proof_is_kept_checked_again_and_never_lifts_the_legacy_refusal(rail, monkeypatch):
+    """The verifying half of a release, exercised on a fence created the way the producer would,
+    with the gate opened for this test only: nothing in this build creates a fence or opens it,
+    and nothing here is released. A release keeps its proof; the reversal checks it again —
+    against the fence read back now, not the record's word — and a release proven that way does
+    not lift the refusal for a purchase from before writers claimed.
+
+    It used to use a kind registered for the test. Since the 06:08Z review a kind is never enough
+    on its own, so the proof here is a real fence's (``fence.release_proof``)."""
+    await _authorized(rail)
+    proof = await _fenced_release(rail, monkeypatch)
     held = (await ledger.read(BUSINESS_REF, USER))["finalization"]
     assert (held["state"], held["releaseProof"]) == ("released", proof)
+    credentials = _count_credentials(rail, monkeypatch)
     sent = rail.sent()
     monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset())
     assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "release_unproven"}
-    monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({"stand-in"}))
+    monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({fence.PROOF_KIND}))
     record = await ledger.read(BUSINESS_REF, USER)
     await store.upsert("payments", {k: v for k, v in record.items()
                                     if not k.startswith("_") and k != ledger.WRITER_FENCE})
+    # Past the proof — the fence is there as it says — and refused by the legacy guard.
     assert await rail.provider.reverse(BUSINESS_REF) == {
         "reversed": False, "reason": "legacy_writer_unfenced", "unfenced": "current_attempt"}
     assert rail.sent() == sent and credentials == []
+
+
+@pytest.mark.parametrize("case", [
+    "kind alone", "no fence", "another token", "another attempt", "another owner", "another container",
+    "another version", "a fence that may expire", "a fence that cannot be read", "a malformed fence",
+])
+async def test_a_release_proof_whose_fence_is_not_there_as_it_says_gives_nothing_back(rail, monkeypatch, case):
+    """The 06:08Z review: a proof accepted by its kind alone is an assertion, not a proof. With the
+    gate opened for this test only, a claim is given back only on the very fence its proof names —
+    this container, key and owner, this attempt and this claim's token, at that version, never
+    expiring, and readable now. Each case here falls short, and nothing is given back."""
+    await _authorized(rail)
+    monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({fence.PROOF_KIND, "stand-in"}))
+    claim = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
+    token = claim["token"]
+    container = provider.BUSINESS_RECORDS[DOMAIN]
+    proof: dict | None = None
+    if case == "kind alone":
+        proof = {**fence.release_proof(await _plant_fence(token=token)), "kind": "stand-in"}
+    elif case == "no fence":
+        proof = {"kind": fence.PROOF_KIND, "container": container, "id": BUSINESS_REF, "owner": USER,
+                 "attempt": 1, "token": token, "etag": '"000000000001"'}
+    elif case == "another token":
+        proof = fence.release_proof(await _plant_fence(token="another-claim"))
+    elif case == "another attempt":
+        proof = fence.release_proof(await _plant_fence(token=token, attempt=2))
+    elif case == "another owner":
+        proof = fence.release_proof(await _plant_fence(token=token, owner="user-2"))
+    elif case == "another container":
+        proof = {**fence.release_proof(await _plant_fence(token=token)),
+                 "container": "bookings" if container == "orders" else "orders"}
+    elif case == "another version":
+        proof = {**fence.release_proof(await _plant_fence(token=token)), "etag": '"ffffffffffff"'}
+    elif case == "a fence that may expire":
+        proof = fence.release_proof(await _plant_fence(token=token, ttl=3600))
+    elif case == "a fence that cannot be read":
+        proof = fence.release_proof(await _plant_fence(token=token))
+        real_read = store.read
+
+        async def unreadable(name, item_id, user_id=None):
+            if name == container:
+                raise RuntimeError("offline injected store outage")
+            return await real_read(name, item_id, user_id)
+
+        monkeypatch.setattr(store, "read", unreadable)
+    else:
+        row = await _plant_fence(token=token)
+        await store.upsert(container, {**{k: v for k, v in row.items() if not k.startswith("_")},
+                                       fence.FENCE: {"container": container, "purchase": BUSINESS_REF}})
+        malformed = await store.read(container, BUSINESS_REF, USER)
+        proof = {"kind": fence.PROOF_KIND, "container": container, "id": BUSINESS_REF, "owner": USER,
+                 "attempt": 1, "token": token, "etag": malformed["_etag"]}
+    credentials = _count_credentials(rail, monkeypatch)
+    sent = rail.sent()
+    ended = await rail.provider.finish_finalization(BUSINESS_REF, token, outcome="absent", proof=proof)
+    assert ended == {"state": "uncertain", "reason": "release_unproven"}
+    held = (await ledger.read(BUSINESS_REF, USER))["finalization"]
+    assert (held["state"], held["absentKept"], "releaseProof" in held) == ("uncertain", "release_unproven", False)
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "order_being_recorded"}
+    assert rail.sent() == sent and credentials == []
+    assert (await ledger.read(BUSINESS_REF, USER))["state"] == "authorized"
+
+
+@pytest.mark.parametrize("change", ["deleted", "rewritten", "replaced by another claim's fence", "unreadable"])
+async def test_a_release_is_relied_on_only_while_its_fence_stands_as_it_was(rail, monkeypatch, change):
+    """A proof is checked again by the reversal, against the fence read back then: one that has
+    gone, changed version, been replaced or cannot be read no longer shows the key is closed, and
+    the money stays held with nothing read or sent."""
+    await _authorized(rail)
+    await _fenced_release(rail, monkeypatch)
+    container = provider.BUSINESS_RECORDS[DOMAIN]
+    row = await store.read(container, BUSINESS_REF, USER)
+    if change == "deleted":
+        assert await store.delete(container, BUSINESS_REF, USER)
+    elif change == "rewritten":
+        await store.upsert(container, {k: v for k, v in row.items() if not k.startswith("_")})
+    elif change == "replaced by another claim's fence":
+        await store.delete(container, BUSINESS_REF, USER)
+        await _plant_fence(token="another-claim")
+    else:
+        real_read = store.read
+
+        async def unreadable(name, item_id, user_id=None):
+            if name == container:
+                raise RuntimeError("offline injected store outage")
+            return await real_read(name, item_id, user_id)
+
+        monkeypatch.setattr(store, "read", unreadable)
+    before = await ledger.read(BUSINESS_REF, USER)
+    credentials = _count_credentials(rail, monkeypatch)
+    sent = rail.sent()
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "release_unproven"}
+    assert rail.sent() == sent and credentials == []
+    assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == before["_etag"]
+
+
+async def test_a_fence_gone_between_the_proofs_read_and_the_reversals_own_read_keeps_the_money_held(
+    rail, monkeypatch,
+):
+    """The reversal reads the key twice: to verify the release's proof, then as the business record.
+    A fence deleted in between — by nothing in this build, but a store deletes what it is told to —
+    leaves the key empty, which is not the closed key the release relied on. The gate is opened for
+    this test only, and the record is stamped, so without that second check the money would be
+    released here; it stays held, with nothing read or sent."""
+    await _authorized(rail)
+    await _fenced_release(rail, monkeypatch)
+    container = provider.BUSINESS_RECORDS[DOMAIN]
+    real_read = store.read
+    reads: list[int] = []
+
+    async def deleted_after_the_first_read(name, item_id, user_id=None):
+        row = await real_read(name, item_id, user_id)
+        if name == container and item_id == BUSINESS_REF:
+            reads.append(1)
+            if len(reads) == 1:
+                await store.delete(container, BUSINESS_REF, USER)
+        return row
+
+    monkeypatch.setattr(store, "read", deleted_after_the_first_read)
+    credentials = _count_credentials(rail, monkeypatch)
+    sent = rail.sent()
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "release_unproven"}
+    assert len(reads) == 2 and rail.sent() == sent and credentials == []
+    assert (await ledger.read(BUSINESS_REF, USER))["state"] == "authorized"
+
+
+async def test_a_fence_the_purchase_did_not_release_on_keeps_the_money_held(rail, monkeypatch):
+    """A fence at the key is no order on file — the reversal does not answer ``order_recorded`` —
+    but it is relied on only by the release whose verified proof names it. Here no claim for this
+    attempt was released on it (it fences another claim), so the money stays held, before
+    credentials are read or anything is sent. A record that replaced a fence is an order on file."""
+    await _authorized(rail)
+    await _plant_fence(token="an-earlier-release")
+    credentials = _count_credentials(rail, monkeypatch)
+    before = await ledger.read(BUSINESS_REF, USER)
+    sent = rail.sent()
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "business_record_fenced"}
+    assert rail.sent() == sent and credentials == []
+    assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == before["_etag"]
+    container = provider.BUSINESS_RECORDS[DOMAIN]
+    await store.delete(container, BUSINESS_REF, USER)
+    await store.create(container, {"id": BUSINESS_REF, "userId": USER, "confirmationId": "cnf-1",
+                                   fence.LINEAGE: [{"attempt": 1, "token": "an-earlier-release"}]})
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": "order_recorded"}
+    assert rail.sent() == sent and credentials == []
+
+
+def test_a_fence_is_typed_names_what_it_fences_and_never_expires():
+    """The typed discriminator and its provenance. A fence carries nothing an order or booking
+    reader keys on — no reference, confirmation or top-level timestamp — and ``ttl`` -1, which
+    Cosmos DB never expires whatever the container's default. Anything that says it is a fence,
+    complete or not, is never a purchase and holds its key; a record carrying fence lineage is a
+    purchase, and holds its key too. A fence that was never stored gives no proof."""
+    doc = fence.fence_document(container="orders", purchase=BUSINESS_REF, owner=USER, attempt=2, token="tok",
+                               created_at=1.0)
+    assert doc[fence.RECORD_TYPE] == fence.FENCE_TYPE and doc["ttl"] == fence.NEVER_EXPIRES == -1
+    assert {"id", "userId"} <= set(doc) and not set(doc) & {
+        "orderReference", "bookingReference", "confirmationId", "placedAt", "createdAt", "status", "payment"}
+    assert fence.provenance(doc) == {"container": "orders", "purchase": BUSINESS_REF, "owner": USER,
+                                     "attempt": 2, "token": "tok"}
+    assert fence.is_fence(doc) and fence.protects_key(doc) and fence.purchases([doc]) == []
+    assert fence.release_proof(doc) is None, "no version: a fence that was never stored proves nothing"
+    stored = {**doc, "_etag": '"000000000007"'}
+    assert fence.release_proof(stored) == {"kind": fence.PROOF_KIND, "container": "orders", "id": BUSINESS_REF,
+                                           "owner": USER, "attempt": 2, "token": "tok", "etag": '"000000000007"'}
+    malformed = [
+        {**doc, fence.FENCE: {**doc[fence.FENCE], "token": ""}},
+        {**doc, fence.FENCE: {**doc[fence.FENCE], "attempt": 0}},
+        {**doc, fence.FENCE: {**doc[fence.FENCE], "owner": "user-2"}},
+        {**doc, fence.RECORD_TYPE: "purchase-fence/2"},
+        {"id": BUSINESS_REF, "userId": USER, fence.FENCE: "?"},
+    ]
+    for row in malformed:
+        assert fence.is_fence(row) and fence.protects_key(row) and fence.purchases([row]) == []
+        assert fence.provenance(row) is None and fence.release_proof({**row, "_etag": '"1"'}) is None
+    order = {"id": BUSINESS_REF, "userId": USER, "orderReference": "ORD-1", fence.LINEAGE: [{"attempt": 1}]}
+    plain = {"id": BUSINESS_REF, "userId": USER, "orderReference": "ORD-2"}
+    assert fence.purchases([order, doc, plain, None]) == [order, plain]
+    assert fence.protects_key(order) and not fence.is_fence(order) and not fence.protects_key(plain)
 
 
 @pytest.mark.parametrize("step_state", ["dispatching", "unknown", "declined", "reversed"])
@@ -3581,15 +3785,16 @@ async def test_each_attempt_is_stamped_by_the_write_that_creates_it_and_by_nothi
     assert ledger.unfenced_writers(second) == ""
 
 
-@pytest.mark.parametrize("since", ["nothing", "a month", "a restart", "a claim given back"])
+@pytest.mark.parametrize("since", ["nothing", "a month", "a restart"])
 async def test_a_legacy_writer_landing_after_an_absent_read_finds_the_money_still_held(rail, monkeypatch, since):
     """The 05:07Z review: a purchase from before writers took claims — no stamp, no claim — was
     released once a read found its order or booking absent. That build's writer never claims, so
     the ledger's conditional step cannot exclude it, and its insert can land after the read. Here
     it does: the reversal is refused before the processor's credentials are read or anything is
     written or sent, and the record is exactly as it was. Not after a month either, nor after a
-    restart, nor once a new claim was taken on the old attempt and given back — none of which
-    can show the old writer is gone, and none of which writes the stamp."""
+    restart — neither of which can show the old writer is gone, nor writes the stamp. A claim
+    taken on the old attempt and given back is the test after this one: since the 06:08Z review it
+    is given back only on a fence, which also stops the old writer outright."""
     await _authorized(rail)
     record = await ledger.read(BUSINESS_REF, USER)
     await store.upsert("payments", _without_stamp(record))
@@ -3599,12 +3804,6 @@ async def test_a_legacy_writer_landing_after_an_absent_read_finds_the_money_stil
     elif since == "a restart":
         rails.append(Rail(rail.keys))
         rail.bind()
-    elif since == "a claim given back":
-        claim = await rail.provider.claim_finalization(BUSINESS_REF, attempt=1, by="recovery")
-        monkeypatch.setattr(provider, "RELEASE_PROOFS", frozenset({"stand-in"}))
-        given_back = await rail.provider.finish_finalization(BUSINESS_REF, claim["token"], outcome="absent",
-                                                             proof={"kind": "stand-in"})
-        assert given_back == {"state": "released"}
     reversing = rails[-1].provider
     before = await ledger.read(BUSINESS_REF, USER)
     assert ledger.WRITER_FENCE not in before
@@ -3641,6 +3840,28 @@ async def test_a_legacy_writer_landing_after_an_absent_read_finds_the_money_stil
     # The order the held payment paid for is on file now, and the money is still held for it.
     assert await reversing.reverse(BUSINESS_REF) == {"reversed": False, "reason": "order_recorded"}
     assert [r.sent() for r in rails] == sent and credentials == []
+
+
+async def test_a_claim_given_back_on_a_fence_meets_the_legacy_refusal_and_the_old_writer_cannot_land(
+    rail, monkeypatch,
+):
+    """The case the test above used to carry with a kind registered for it: a claim taken on a
+    legacy attempt and given back — now on a real fence, the gate opened for this test only. The
+    fence stops the old writer's insert outright; the legacy refusal still stands, with nothing
+    read or sent and the record as it was."""
+    await _authorized(rail)
+    await store.upsert("payments", _without_stamp(await ledger.read(BUSINESS_REF, USER)))
+    await _fenced_release(rail, monkeypatch)
+    before = await ledger.read(BUSINESS_REF, USER)
+    credentials = _count_credentials(rail, monkeypatch)
+    sent = rail.sent()
+    container = provider.BUSINESS_RECORDS[DOMAIN]
+    assert await store.create(container, {"id": BUSINESS_REF, "userId": USER, "confirmationId": "cnf-1"}) is False
+    assert await rail.provider.reverse(BUSINESS_REF) == {
+        "reversed": False, "reason": "legacy_writer_unfenced", "unfenced": "current_attempt"}
+    assert rail.sent() == sent and credentials == []
+    assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == before["_etag"]
+    assert fence.is_fence(await store.read(container, BUSINESS_REF, USER))
 
 
 @pytest.mark.parametrize(("change", "unfenced"), [

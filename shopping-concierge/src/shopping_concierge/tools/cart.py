@@ -276,10 +276,12 @@ async def _refuse_if_ordered(doc: dict[str, Any]) -> dict[str, Any]:
         # so the dependency has to run in one direction at import time and the other at
         # call time. The ledger knowledge stays in the ledger's own module; only the
         # chokepoint is here.
+        from ..payments import fence
         from .checkout import _reconcile_cart, order_document_id
 
         ledger = await store.read("orders", order_document_id(str(doc.get("id") or "")))
-        if not ledger:
+        # A fence at the key is not an order: the cart is still a draft.
+        if not ledger or fence.is_fence(ledger):
             return doc
         doc = await _reconcile_cart(doc, ledger)
 

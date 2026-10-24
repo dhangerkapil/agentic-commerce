@@ -943,9 +943,10 @@ class _RacingStore(store.MemoryBackend):
             return False
         return True
 
-    async def delete(self, container, item_id, user_id):
+    async def delete(self, container, item_id, user_id, **kw):
+        # ``if_match`` is forwarded, for the reason given for ``upsert`` below.
         await self._sync("redeem", container)
-        return await super().delete(container, item_id, user_id)
+        return await super().delete(container, item_id, user_id, **kw)
 
     async def create(self, container, doc):
         # Gated as "write" rather than "create" so that a regression swapping this back
@@ -2654,11 +2655,11 @@ def test_a_retry_is_refused_before_it_repairs_anything(crashing, client, monkeyp
     real_delete = store.delete
     lost: dict = {"done": False}
 
-    async def lose_the_order_delete(container, item_id, user_id=None):
+    async def lose_the_order_delete(container, item_id, user_id=None, **kw):
         if container == "orders" and not lost["done"]:
             lost["done"] = True
             return True
-        return await real_delete(container, item_id, user_id)
+        return await real_delete(container, item_id, user_id, **kw)
 
     monkeypatch.setattr(store, "delete", lose_the_order_delete)
     _as_turn("consent-user", "basket-a", "turn-void", "I never agreed to that")
@@ -4253,8 +4254,8 @@ def test_a_lost_response_after_a_write_is_reconciled_by_the_replay(
             return True
         return False
 
-    async def losing_delete(container, item_id, user_id=None):
-        out = await real_delete(container, item_id, user_id)
+    async def losing_delete(container, item_id, user_id=None, **kw):
+        out = await real_delete(container, item_id, user_id, **kw)
         if container == "orders" and _lose("order"):
             raise RuntimeError("response lost after the delete landed")
         return out
