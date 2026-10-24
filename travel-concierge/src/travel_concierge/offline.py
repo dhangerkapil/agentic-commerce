@@ -1413,15 +1413,16 @@ class OfflinePlanner:
         return [hold] if hold else []
 
     async def _open_holds(self) -> list[dict[str, Any]]:
-        """Every open confirmation on this trip, replaced ones included. Never raises."""
+        """Every open confirmation on this trip, replaced ones included.
+
+        Raises when the store cannot be read: a read that failed is not "nothing open",
+        and the decline that asks must not take it as one.
+        """
         trip = await self._current()
         if not trip:
             return []
-        try:
-            return [c for c in await store.query("confirmations", limit=20)
-                    if c.get("itineraryId") == trip["id"] and c.get("status") == "pending"]
-        except Exception:                                 # noqa: BLE001 — deliberate
-            return []
+        return [c for c in await store.query("confirmations", limit=20)
+                if c.get("itineraryId") == trip["id"] and c.get("status") == "pending"]
 
     async def _do_decline(self, text: str, slots: Slots) -> str:
         """"No" at the gate. The trip survives; only the consent is dropped.
@@ -1437,8 +1438,9 @@ class OfflinePlanner:
         every open hold is marked declined, best-effort; the newest one's own mark closes
         the trip's approval just as well, so the decline counts as recorded once either
         write is confirmed. If neither is, nothing says the approval is closed — and the
-        answer says so rather than "nothing booked". Said about a trip already booked, it
-        is not "nothing booked" either.
+        answer says so rather than "nothing booked" — as it does when the trip's holds
+        cannot even be read. Said about a trip already booked, it is not "nothing booked"
+        either.
         """
         from .payments import current_hold
 
@@ -1448,7 +1450,17 @@ class OfflinePlanner:
                 f"This trip is already booked as **{trip.get('bookingReference')}**, so there was no "
                 "approval left to decline. Ask me for the booking any time."
             )
-        holds = await self._open_holds()
+        unrecorded = (
+            "I couldn't confirm that your *no* was recorded, so this booking may still be waiting "
+            "for an answer. Nothing has been booked. Say *no* again in a moment, and don't say yes "
+            "unless you want this trip booked."
+        )
+        try:
+            holds = await self._open_holds()
+        except Exception:                                 # noqa: BLE001 — reported, not raised
+            logger.warning("offline: could not read the holds to decline for itinerary %s",
+                           trip.get("id") if trip else None, exc_info=True)
+            return unrecorded
         newest = current_hold(holds, str(trip["id"])) if trip and holds else None
         recorded = not holds
         if trip and newest is not None:
@@ -1470,11 +1482,7 @@ class OfflinePlanner:
                 # keeps every earlier hold closed.
                 pass
         if not recorded:
-            return (
-                "I couldn't confirm that your *no* was recorded, so this booking may still be waiting "
-                "for an answer. Nothing has been booked. Say *no* again in a moment, and don't say yes "
-                "unless you want this trip booked."
-            )
+            return unrecorded
         telemetry.guardrail_event(
             "confirmation_declined", action="honoured", detail="traveller said no",
         )
