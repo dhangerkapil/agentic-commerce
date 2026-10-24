@@ -793,6 +793,28 @@ class Concierge:
                 result.booking["payment"] = await outcomes.current_payment(
                     str(booked_from), outcomes.public_booking(stored)["payment"])
 
+        await self._name_the_hold(result, doc)
+
+    @staticmethod
+    async def _name_the_hold(result: TurnResult, itinerary: dict[str, Any] | None) -> None:
+        """Name the hold this turn prepared for the page, by its reference.
+
+        Read from the caller's own stored hold — never from telemetry or the model — and only
+        when it is the very hold this turn's event describes: the newest unexpired one this
+        conversation holds on this itinerary, issued and expiring when the event says. A hold
+        that was replaced, or that cannot be read, leaves the card unnamed rather than misnamed.
+        """
+        if result.pending_confirmation is None or not itinerary:
+            return
+        try:
+            held = await outcomes.pending_confirmation(result.session_id, store.current_user(), str(itinerary["id"]))
+        except Exception:  # noqa: BLE001 - the card still shows; only its name is missing
+            logger.warning("planner: the hold this turn prepared could not be read back", exc_info=True)
+            return
+        shown = result.pending_confirmation
+        if held and (held.get("issued_at"), held.get("expires_at")) == (shown.get("issued_at"), shown.get("expires_at")):
+            shown["hold_reference"] = held.get("hold_reference")
+
     def _attach_metrics(self, result: TurnResult) -> None:
         for record in telemetry.turn_events(result.turn_id, kinds=("model",)):
             result.prompt_tokens += int(record.get("prompt_tokens", 0) or 0)

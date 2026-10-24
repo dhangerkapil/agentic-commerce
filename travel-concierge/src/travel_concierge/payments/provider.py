@@ -77,6 +77,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import json
 import logging
 import time
@@ -193,6 +194,58 @@ _REMEDY_NOT_ENABLED = (
 
 def instruction_doc_id(hold_id: str) -> str:
     return f"instr-{hold_id}"
+
+
+#: What a page is given to name one of its own approvals: a one-way digest of the hold's id,
+#: never the id itself. The id is the bearer token a confirmation is redeemed with, and it
+#: never leaves the server. This only names the hold to the assurance intake, which looks
+#: for it among the caller's own holds in the caller's own conversation and then checks it
+#: exactly as it checks an id; on its own it authorizes nothing.
+HOLD_REFERENCE_PREFIX = "hold-"
+#: How many of the caller's newest holds a reference is looked for among: the same window
+#: the approval card's own reader takes its newest pending hold from.
+HOLD_REFERENCE_WINDOW = 20
+#: The fields a hold names what it would pay for by: a cart, or an itinerary.
+_HOLD_PURCHASE_KEYS = ("cartId", "itineraryId")
+
+
+def hold_reference(hold_id: str) -> str:
+    """The reference a page may hold for the approval ``hold_id``. Not reversible to the id."""
+    digest = hashlib.sha256(f"hold-reference:{hold_id}".encode("utf-8")).hexdigest()
+    return HOLD_REFERENCE_PREFIX + digest[:32]
+
+
+def _hold_purchase(hold: dict[str, Any]) -> str:
+    return next((str(hold[key]) for key in _HOLD_PURCHASE_KEYS if hold.get(key)), "")
+
+
+def _hold_issued(hold: dict[str, Any]) -> float:
+    try:
+        return float(hold.get("createdAt") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+async def _owned_hold(handle: str, principal: PaymentPrincipal) -> dict[str, Any] | None:
+    """The caller's own hold that ``handle`` names: its id, as the server names it, or the
+    reference a page was given (:func:`hold_reference`).
+
+    A reference is looked for only among the caller's own newest holds from this
+    conversation, and names only the hold an approval card would show for its purchase:
+    one a later quote on the same cart or itinerary replaced is not it, even where the sweep
+    that retires replaced holds could not. Whatever is found is then checked as an id is.
+    """
+    if not handle.startswith(HOLD_REFERENCE_PREFIX):
+        return await store.read("confirmations", handle, principal.user_id)
+    rows = [row for row in await store.query("confirmations", principal.user_id, limit=HOLD_REFERENCE_WINDOW)
+            if row.get("userId") == principal.user_id and row.get("sessionId") == principal.session_id]
+    named = next((row for row in rows if hold_reference(str(row.get("id") or "")) == handle), None)
+    if named is None:
+        return None
+    purchase, issued = _hold_purchase(named), _hold_issued(named)
+    if any(row is not named and _hold_purchase(row) == purchase and _hold_issued(row) > issued for row in rows):
+        return None
+    return named
 
 
 def enrollment_doc_id(consumer: str) -> str:
@@ -1805,7 +1858,8 @@ def undeliverable(holder: dict[str, Any]) -> str:
 #: (see :data:`ledger.REPORT_ACQUIRABLE`) — so this only keeps a page from inviting a second
 #: delivery of a report whose first may still be under way.
 REPORT_IN_PROGRESS_S = 120.0
-#: At most this many attempts' reports are listed; the count of owed reports covers them all.
+#: At most this many attempts' reports are listed. The current attempt is always listed, then
+#: unresolved ones before settled ones; the counts cover every attempt, listed or not.
 REPORT_LIST_LIMIT = 10
 #: Public report statuses, most actionable first: one summary word for a purchase.
 #:
@@ -1815,6 +1869,9 @@ REPORT_LIST_LIMIT = 10
 #: ``blocked``      owed and never sent, but not deliverable by hand now (``reason`` says why);
 #: ``reported``     delivered; ``none``  nothing owed.
 REPORT_STATUSES = ("pending", "in_progress", "uncertain", "blocked", "reported", "none")
+#: Which attempts a bounded list keeps first: those that may have reached Visa, or are being or
+#: cannot be delivered, then those owed, then settled ones.
+_LISTING_PRIORITY = ("uncertain", "in_progress", "blocked", "pending", "reported", "none")
 
 
 def _report_entry(holder: dict[str, Any], *, attempt_in_flight: bool, now: float) -> tuple[str, str]:
@@ -1850,8 +1907,14 @@ def report_status(doc: dict[str, Any] | None, *, now: float | None = None) -> di
     Independent of the money's state and of whether the order or booking exists: one entry
     per attempt that has a report — earlier attempts' carried reports first, then the current
     attempt's (``current``) — with its public status (:data:`REPORT_STATUSES`) and, where one
-    applies, why it is not deliverable by hand now. ``report`` is the most actionable status
-    of them all, and ``reports_owed`` counts the deliverable ones. Eligibility is the same
+    applies, why it is not deliverable by hand now. The list is bounded
+    (:data:`REPORT_LIST_LIMIT`): the current attempt is always in it, and unresolved attempts
+    are kept before settled ones. The counts are not bounded — ``reports_total``, how many are
+    ``reports_owed`` (deliverable), ``reports_in_progress``, ``reports_uncertain`` and
+    ``reports_blocked`` cover every attempt, and ``reports_omitted`` says how many are not
+    listed — so an attempt left out of the list is never shown as settled, and a report that
+    may have reached Visa stays visible beside a different one that can be sent. ``report``
+    is the most actionable status of them all. Eligibility is the same
     decision :meth:`VisaSandboxProvider.deliver_owed_report` makes (:func:`undeliverable`),
     and that delivery makes it again on the exact version it writes: this projection
     invites, it never permits. A reversal's report to Visa is a different operation that
@@ -1886,10 +1949,16 @@ def _report_projection(doc: dict[str, Any], clock: float) -> dict[str, Any]:
             entry["reason"] = reason
         entries.append(entry)
     seen = {e["status"] for e in entries}
+    listed = _bounded_reports(entries)
     projection: dict[str, Any] = {
         "report": next((s for s in REPORT_STATUSES if s in seen), "none"),
-        "reports": entries if len(entries) <= REPORT_LIST_LIMIT else [*entries[:REPORT_LIST_LIMIT - 1], entries[-1]],
+        "reports": listed,
         "reports_owed": sum(1 for e in entries if e["status"] == "pending"),
+        "reports_in_progress": sum(1 for e in entries if e["status"] == "in_progress"),
+        "reports_uncertain": sum(1 for e in entries if e["status"] == "uncertain"),
+        "reports_blocked": sum(1 for e in entries if e["status"] == "blocked"),
+        "reports_total": len(entries),
+        "reports_omitted": len(entries) - len(listed),
     }
     if projection["report"] == "blocked":
         projection["report_reason"] = next(e["reason"] for e in entries if e["status"] == "blocked")
@@ -1897,6 +1966,22 @@ def _report_projection(doc: dict[str, Any], clock: float) -> dict[str, Any]:
            for e in [*(doc.get("history") or []), doc]):
         projection["reversal_report"] = "not_implemented"
     return projection
+
+
+def _bounded_reports(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """At most :data:`REPORT_LIST_LIMIT` of ``entries``, in their own order: the current
+    attempt, then unresolved attempts by :data:`_LISTING_PRIORITY` (oldest first), then
+    settled ones (newest first). What is left out is still counted by the caller."""
+    if len(entries) <= REPORT_LIST_LIMIT:
+        return entries
+    order = {status: rank for rank, status in enumerate(_LISTING_PRIORITY)}
+    settled = ("reported", "none")
+    others = sorted(
+        (i for i, e in enumerate(entries) if not e["current"]),
+        key=lambda i: (order[entries[i]["status"]], -i if entries[i]["status"] in settled else i),
+    )
+    keep = {i for i, e in enumerate(entries) if e["current"]} | set(others[:REPORT_LIST_LIMIT - 1])
+    return [e for i, e in enumerate(entries) if i in keep]
 
 
 _T = TypeVar("_T")
@@ -1966,7 +2051,8 @@ async def intake_assurance(*, hold_id: str, intent: str, result: dict[str, Any])
 
     The one way assurance enters the application: the authenticated
     ``POST /api/payments/assurance``, never a tool or the model. The request names only
-    the hold and the intent; the hold's owner, conversation, amount and expiry are the
+    the hold — by its id, or by the reference a page is given (:func:`hold_reference`) —
+    and the intent; the hold's owner, conversation, amount and expiry are the
     server's own record, read for the caller the request authenticated. Refused, by name
     and with nothing stored, unless the Visa rail is selected, the caller is a verified
     customer bound to the hold's conversation, the hold is live, and Visa's ceremony can be
@@ -1990,9 +2076,10 @@ async def intake_assurance(*, hold_id: str, intent: str, result: dict[str, Any])
         size = INTAKE_MAX_BYTES + 1
     if size > INTAKE_MAX_BYTES:
         return refused("assurance_result_too_large", "The ceremony result is larger than any Visa returns.")
-    hold = await store.read("confirmations", hold_id, principal.user_id)
+    hold = await _owned_hold(hold_id, principal)
     if not hold or hold.get("userId") != principal.user_id or hold.get("sessionId") != principal.session_id:
         return refused("hold_not_found", "There is no approval waiting in this conversation with that id.")
+    hold_id = str(hold["id"])
     if float(hold.get("expiresAt") or 0) <= rail._clock():
         return refused("hold_expired", "That approval has expired.")
     instruction = None

@@ -25,7 +25,7 @@ import {
   PAUSE, PAUSE_RESET, WORDS, followUpFor, mergePayment, nextSeq, pauses, purchaseOf, reportOf, settlesFollowUp,
   showsReport, type FollowUp,
 } from './followup'
-import type { RestoredPayment } from './types'
+import type { PendingConfirmation, RestoredPayment } from './types'
 import { RunDetails } from './components/RunDetails'
 import { KpiDrawer } from './components/KpiDrawer'
 import { AgentConsole } from './components/AgentConsole'
@@ -221,7 +221,8 @@ export default function App() {
   const followUp = config
     ? followUpFor({
         rail: config.payments, calls: last?.tool_calls, callsAt: last?.seq ?? 0,
-        purchase: last?.cart?.cart_id ?? '', order: last?.order, payment: restoredPayment,
+        purchase: last?.cart?.cart_id ?? '', order: last?.order,
+        receiptAt: last?.order?.payment?.seenAt ?? last?.seq ?? 0, payment: restoredPayment,
       }) ?? stillOpen(turnFollowUp, last)
     : null
   const paymentPause = pauses(followUp) ? PAUSE[followUp!.kind as keyof typeof PAUSE] : ''
@@ -337,6 +338,24 @@ export default function App() {
    * from a turn ends only on a record of its own purchase that holds nothing, or a receipt
    * for that purchase: a read about another cart, or with no record at all, ends nothing.
    */
+  /**
+   * When this page asked for the newest session read that carried evidence of each purchase's
+   * payment — a payment record, or a receipt — by purchase. A read asked for before that is
+   * older evidence of the same money, whenever it arrives and whatever it says: none of its
+   * payment, receipt or cart is taken, including when the newer read carried a payment record
+   * and no receipt. A read with neither says nothing of the money and orders nothing. Written
+   * by the answer handlers themselves, never inside a state updater, because two answers can
+   * land in one tick; cleared when the conversation changes.
+   */
+  const evidenceAt = useRef(new Map<string, number>())
+  const takeEvidence = useCallback((s: api.SessionState, issued: number): boolean => {
+    if (!s.payment && !s.order?.confirmed) return true
+    const purchase = s.payment?.reference || purchaseOf(s)
+    if (issued < (evidenceAt.current.get(purchase) ?? 0)) return false
+    evidenceAt.current.set(purchase, issued)
+    return true
+  }, [])
+
   const adoptPayment = useCallback((s: api.SessionState, issued: number) => {
     setRestoredPayment((known) => mergePayment(known, s, issued))
     setTurnFollowUp((t) => {
@@ -349,10 +368,38 @@ export default function App() {
     })
   }, [])
 
+  /**
+   * Set the page up from one session read, as a reload does, while nothing is on screen yet:
+   * its cart, products, approval and receipt, and a welcome naming what came back. Called only
+   * with the newest evidence (`takeEvidence`), by whichever read answers first — the restore
+   * read, or a status check that outran it — so an older read never sets up what a newer one
+   * already said. `pending` overrides the read's own approval.
+   */
+  const setUpFrom = useCallback((s: api.SessionState, order: Order | null, pending?: PendingConfirmation | null) => {
+    if (!config) return
+    const asked = pending !== undefined ? pending
+      : s.pending_confirmation?.awaiting_user_confirmation ? s.pending_confirmation : null
+    if (!s.cart && !s.products?.length && !asked && !order) return
+    // `metrics: null` and `restored`, rather than a block of zeros. Nothing here
+    // was measured — there was no turn — and a zero duration beside a zero token
+    // count is indistinguishable on screen from a turn that really did run fast and
+    // free. The panel that reads this says "restored" because this says so.
+    setLast((prev) => prev ?? ({
+      reply: '', session_id: s.session_id, turn_id: '', trace_id: '', span_id: '',
+      mode: config.mode, simulated: true, error: '',
+      cart: s.cart, products: s.products ?? [], comparison: null,
+      tool_calls: [], guardrails: [],
+      metrics: null, restored: true, received_at: Date.now(),
+      order, pending_confirmation: asked,
+    } as TurnResult))
+    setMessages((m) => m.length ? m : [{ id: 'resume', role: 'concierge', text: resumeText(s) }])
+  }, [config])
+
   useEffect(() => {
     if (!config) return
     setRestoredPayment(null)
     setTurnFollowUp(null)
+    evidenceAt.current.clear()
     if (fresh.current.has(session)) {
       setSettled(session)
       setRestoredFor(session)
@@ -369,23 +416,11 @@ export default function App() {
         setActivity(s.activity ?? [])
         setHistory(s.activity ?? [])
         setActivityNotice(s.activity_notice ?? '')
+        // Older than evidence a status check already took, when that check outran this read:
+        // it sets up nothing, and what the check put on screen stands.
+        if (!takeEvidence(s, issued)) return
         adoptPayment(s, issued)
-        const pending = s.pending_confirmation?.awaiting_user_confirmation ? s.pending_confirmation : null
-        const order = s.order?.confirmed ? stampOrder(s.order, issued) : null
-        if (!s.cart && !s.products?.length && !pending && !order) return
-        // `metrics: null` and `restored`, rather than a block of zeros. Nothing here
-        // was measured — there was no turn — and a zero duration beside a zero token
-        // count is indistinguishable on screen from a turn that really did run fast and
-        // free. The panel that reads this says "restored" because this says so.
-        setLast((prev) => prev ?? ({
-          reply: '', session_id: session, turn_id: '', trace_id: '', span_id: '',
-          mode: config.mode, simulated: true, error: '',
-          cart: s.cart, products: s.products ?? [], comparison: null,
-          tool_calls: [], guardrails: [],
-          metrics: null, restored: true, received_at: Date.now(),
-          order, pending_confirmation: pending,
-        } as TurnResult))
-        setMessages((m) => m.length ? m : [{ id: 'resume', role: 'concierge', text: resumeText(s) }])
+        setUpFrom(s, s.order?.confirmed ? stampOrder(s.order, issued) : null)
       })
       .catch((err) => {
         // No prior session is the normal case, not an error — a 404 means there is
@@ -404,15 +439,16 @@ export default function App() {
         }
       })
     return () => { live = false; window.clearTimeout(giveUp) }
-  }, [config, session, recover, adoptPayment])
+  }, [config, session, recover, adoptPayment, takeEvidence, setUpFrom])
 
   /**
    * Read this conversation's payment record again from the server, after a turn that reached
    * the confirm step on a real rail, or after a follow-up action answered, or when asked.
    * Read-only. What it brings is merged by `adoptPayment`: an order now on file for the same
    * purchase is shown and settles the follow-up; a record that holds nothing settles it too;
-   * an unread or absent record settles nothing; and an answer for a conversation this page
-   * has left is dropped.
+   * an unread or absent record settles nothing; an answer for a conversation this page has
+   * left is dropped; and so is one asked for before a read that already answered with
+   * evidence of the same purchase's payment (`takeEvidence`).
    */
   const sessionNow = useRef(session)
   useEffect(() => { sessionNow.current = session }, [session])
@@ -421,15 +457,17 @@ export default function App() {
     try {
       const s = await api.getSession(id)
       if (s.session_id !== id || sessionNow.current !== id) return
+      if (!takeEvidence(s, issued)) return
       adoptPayment(s, issued)
-      if (s.order?.confirmed) {
-        const order = stampOrder(s.order, issued)
+      const order = s.order?.confirmed ? stampOrder(s.order, issued) : null
+      setUpFrom(s, order)
+      if (order) {
         setLast((p) => (p && !olderThan(p, issued) ? { ...p, cart: s.cart ?? p.cart, order } : p))
       }
     } catch {
       // Not read: nothing is settled by it, and what the page already shows stands.
     }
-  }, [adoptPayment])
+  }, [adoptPayment, takeEvidence, setUpFrom])
 
   // A turn that reached the confirm step on a real rail is followed by one read of the
   // payment's record — what it holds, and the reports it owes Visa, which a decline can owe
@@ -562,15 +600,22 @@ export default function App() {
       const s = await api.getSession(id)
       const mine = s.session_id === id
       const ordered = mine && recovery.conclude(sent, s) === 'ordered'
-      const record = ordered && s.order?.confirmed ? stampOrder(s.order, issued) : null
-      if (mine) adoptPayment(s, issued)
+      // Whether an order exists is concluded from any read of it, an older one included; what
+      // the money is doing, the receipt and the cart are taken only from the newest evidence.
+      const newest = mine && takeEvidence(s, issued)
+      const record = newest && ordered && s.order?.confirmed ? stampOrder(s.order, issued) : null
+      if (newest) {
+        adoptPayment(s, issued)
+        // With nothing on screen yet — this check outran the restore read — it sets the page up.
+        setUpFrom(s, record, ordered ? null : undefined)
+      }
       setLast((p) => (p ? {
         ...p,
         // Same predicate, both uses. It used to govern only `ordered`, and the asymmetry
         // was the defect: the panel renders from here, so a record that was not good
         // enough to conclude from was still good enough to show. A read asked for before
         // what is already shown is never merged over it.
-        cart: mine && !olderThan(p, issued) ? (s.cart ?? p.cart) : p.cart,
+        cart: newest && !olderThan(p, issued) ? (s.cart ?? p.cart) : p.cart,
         pending_confirmation: ordered ? null : p.pending_confirmation,
         order: record && !olderThan(p, issued) ? record : p.order,
       } : p))
@@ -583,7 +628,7 @@ export default function App() {
       setOutcome('unreadable', id)
       setOutcomeDetail(f.message)
     }
-  }, [recover, setOutcome, adoptPayment])
+  }, [recover, setOutcome, adoptPayment, takeEvidence, setUpFrom])
 
   /**
    * One turn, sent to `target`. What may be sent at all is decided by its two callers,
@@ -1118,9 +1163,11 @@ export default function App() {
   const receiptPayment = last?.order?.confirmed && last.order.payment?.simulated === false ? last.order.payment : null
   const receiptRef = receiptPayment ? receiptPayment.reference || last?.cart?.cart_id || '' : ''
   const subject = followUp?.purchase || receiptRef || restoredPayment?.reference || last?.cart?.cart_id || ''
-  const report = reportOf(receiptPayment && receiptRef === subject
-    ? receiptPayment
-    : restoredPayment && (!restoredPayment.reference || restoredPayment.reference === subject) ? restoredPayment : null)
+  const receiptOf = receiptPayment && receiptRef === subject ? receiptPayment : null
+  const recordOf = restoredPayment && (!restoredPayment.reference || restoredPayment.reference === subject) ? restoredPayment : null
+  // The newer of the two speaks for the purchase's reports, as it does for its money.
+  const newerRecord = recordOf && receiptOf && (recordOf.seenAt ?? 0) > (receiptOf.seenAt ?? 0) ? recordOf : null
+  const report = reportOf(receiptOf && !newerRecord ? receiptOf : recordOf)
   const askedKey = `${session}:${subject}`
   const reportAskedAt = reportAsked[askedKey] ?? 0
 
@@ -1180,6 +1227,12 @@ export default function App() {
           line_count: cart.line_count,
         }
       : null
+  // As shown: the money as the newest evidence of it says. A record of this purchase read after
+  // the receipt speaks for its payment, though that read did not carry the order; what the
+  // receipt itself recorded is kept beside it, and the evidence file keeps the receipt as received.
+  const receiptShown: Order | null = placed?.payment && newerRecord
+    ? { ...placed, payment: { ...placed.payment, status: newerRecord.state, exposure: newerRecord.exposure, recorded_status: placed.payment.status } }
+    : placed
   const lead = awaiting ? 'mandate' : unsettled ? 'paused' : placed ? 'receipt' : null
   const products = (
     <ProductStrip
@@ -1311,7 +1364,7 @@ export default function App() {
               />
             )}
 
-            {last?.order?.confirmed && <OrderBanner order={last.order} />}
+            {last?.order?.confirmed && <OrderBanner order={receiptShown ?? last.order} />}
 
             {/* `locked` is the same rule the hidden Confirm button obeys. Suppressing that
                 button closed the one-click route to a second confirmation and left the
@@ -1364,12 +1417,12 @@ export default function App() {
               />
             )}
             {lead === 'mandate' && visaRail && (
-              <InstructionCancel sessionId={session} holdId={last?.pending_confirmation?.confirmation_id} />
+              <InstructionCancel sessionId={session} holdId={last?.pending_confirmation?.hold_reference} />
             )}
             {lead === 'paused' && outcome && outcome !== 'ordered' && (
               <OutcomeCard state={outcome} onCheck={() => { void checkOutcome(session) }} />
             )}
-            {lead === 'receipt' && <OrderPlaced order={placed!} rail={config.payments} onEvidence={() => downloadEvidence(placed!)} />}
+            {lead === 'receipt' && <OrderPlaced order={receiptShown!} rail={config.payments} onEvidence={() => downloadEvidence(placed!)} />}
 
             {!lead && products}
             <CartPanel

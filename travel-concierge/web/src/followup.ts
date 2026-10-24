@@ -1,4 +1,4 @@
-import type { Booking, PaymentRail, PurchasePayment, RestoredPayment, ToolCall } from './types'
+import type { Booking, PaymentRail, PurchasePayment, ReportEntry, RestoredPayment, ToolCall } from './types'
 
 /*
  * Manual follow-up for a payment that needs it, on a rail that keeps payment records.
@@ -134,11 +134,15 @@ export function mergePayment(
  * Whether this conversation's purchase needs payment follow-up, and of what kind.
  *
  * Read from, in order: a payment still held or possibly held for another purchase, which
- * nothing about this one displaces; a receipt whose payment's own record says it is not the
- * authorized hold it recorded; the turn's own refusal, on a rail that is not simulated —
- * unless a record of the same purchase was read after that turn (`callsAt`), which is newer
- * evidence and decides instead, settling it when it holds nothing; and otherwise a payment
- * the server holds a record of with no purchase written for it. `null` when none applies.
+ * nothing about this one displaces; a record of this purchase held or possibly held, read
+ * after its receipt was learned (`receiptAt`) — newer evidence of the same money, which a
+ * receipt learned earlier never outranks, because a read that found the payment record and
+ * not the purchase written for it has not reconciled anything; a receipt whose payment's own
+ * record says it is not the authorized hold it recorded; the turn's own refusal, on a rail
+ * that is not simulated — unless a record of the same purchase was read after that turn
+ * (`callsAt`), which is newer evidence and decides instead, settling it when it holds
+ * nothing; and otherwise a payment the server holds a record of with no purchase written
+ * for it. `null` when none applies.
  */
 export function followUpFor(input: {
   rail?: PaymentRail | null
@@ -148,6 +152,8 @@ export function followUpFor(input: {
   /** The purchase the turn and its receipt are about: this conversation's itinerary. */
   purchase?: string
   booking?: Booking | null
+  /** When the page learned the receipt in `booking` (`nextSeq`); 0 when not known. */
+  receiptAt?: number
   payment?: RestoredPayment | null
 }): FollowUp | null {
   const known = input.payment ?? null
@@ -157,6 +163,7 @@ export function followUpFor(input: {
     ? { kind: open, source: `payment:${known.state}`, purchase: known.reference || input.purchase || undefined }
     : null)
   if (open && !samePurchase) return recorded()
+  if (open && input.booking?.confirmed && (known?.seenAt ?? 0) > (input.receiptAt ?? 0)) return recorded()
   const paid = input.booking?.confirmed ? input.booking.payment : undefined
   if (paid && paid.simulated === false && paid.status !== 'authorized') {
     return {
@@ -189,8 +196,12 @@ export interface ReportView {
   status: string
   /** Owed, provably never sent, and deliverable by hand now. */
   owed: number
-  /** Reports that may already have reached Visa, whatever the summary leads with. */
+  /** Reports that may already have reached Visa, whatever the summary leads with: never sent again. */
   uncertain: number
+  /** Reports a delivery has taken and not recorded an answer for yet. */
+  inProgress: number
+  /** Reports owed and never sent that cannot be sent by hand now. */
+  blocked: number
   /** Why an owed report cannot be sent by hand now, when one cannot. */
   reason: string
   /** A reversal's report is owed, which this build cannot make. */
@@ -199,14 +210,30 @@ export interface ReportView {
   seenAt: number
 }
 
-/** The report status a payment record carries, or `null` with no record to read it from. */
+/**
+ * How many of a purchase's reports stand at `status`: the server's count over every attempt
+ * when it gives one, never fewer than its bounded list shows; the list's own count otherwise.
+ */
+function counted(stated: unknown, entries: ReportEntry[], status: string): number {
+  const listed = entries.filter((e) => e.status === status).length
+  return typeof stated === 'number' && Number.isFinite(stated) && stated >= 0 ? Math.max(stated, listed) : listed
+}
+
+/**
+ * The report status a payment record carries, or `null` with no record to read it from. The
+ * counts cover every attempt, including those a bounded list leaves out, so a report that may
+ * have reached Visa is shown beside a different one that can be sent, and nothing the list
+ * omits is taken to be settled.
+ */
 export function reportOf(payment?: (PurchasePayment | RestoredPayment) | null): ReportView | null {
   if (!payment) return null
   const entries = Array.isArray(payment.reports) ? payment.reports : []
   return {
     status: typeof payment.report === 'string' ? payment.report : '',
-    owed: Number(payment.reports_owed ?? entries.filter((e) => e.status === 'pending').length) || 0,
-    uncertain: entries.filter((e) => e.status === 'uncertain').length,
+    owed: counted(payment.reports_owed, entries, 'pending'),
+    uncertain: counted(payment.reports_uncertain, entries, 'uncertain'),
+    inProgress: counted(payment.reports_in_progress, entries, 'in_progress'),
+    blocked: counted(payment.reports_blocked, entries, 'blocked'),
     reason: typeof payment.report_reason === 'string' ? payment.report_reason : '',
     reversal: payment.reversal_report === 'not_implemented',
     seenAt: payment.seenAt ?? 0,
@@ -232,7 +259,7 @@ export function offersReport(followUp: FollowUp | null, report: ReportView | nul
 /** Whether a purchase's report status is worth a follow-up of its own, with nothing else to follow up. */
 export function showsReport(report: ReportView | null, askedAt: number): boolean {
   if (report && (['pending', 'in_progress', 'uncertain', 'blocked'].includes(report.status)
-    || report.uncertain > 0 || report.reversal)) return true
+    || report.uncertain > 0 || report.inProgress > 0 || report.blocked > 0 || report.reversal)) return true
   return askedAt > 0 && !(report && ['reported', 'none'].includes(report.status))
 }
 

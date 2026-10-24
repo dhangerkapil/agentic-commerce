@@ -2077,6 +2077,51 @@ async def test_the_assurance_intake_refuses_by_name_and_stores_nothing(rail):
     assert rail.sent() == (0, 0)
 
 
+async def test_the_intake_finds_a_hold_by_its_page_reference_only_among_the_callers_own(rail):
+    """The 00:29Z review's hold reference. A page names its own approval by a one-way digest of
+    the hold's id, never the id, which is the bearer token the approval is redeemed with. The
+    intake looks for it only among this caller's holds in this conversation, then checks it
+    exactly as it checks an id: the reference grants nothing on its own."""
+    provider.set_provider(rail.provider)
+    rail.bind()
+    await store.upsert("confirmations", _hold())
+    await store.upsert("confirmations", dict(_hold("cnf-2"), sessionId="conv-9"))
+    await store.upsert("confirmations", dict(_hold("cnf-3"), expiresAt=time.time() - 1))
+    await store.upsert("confirmations", dict(_hold("cnf-4"), userId="someone-else"))
+    reference = provider.hold_reference("cnf-1")
+    assert reference.startswith(provider.HOLD_REFERENCE_PREFIX) and "cnf-1" not in reference
+    assert reference == provider.hold_reference("cnf-1") != provider.hold_reference("cnf-2")
+    sample = {"assuranceData": [{"verificationType": "DEVICE", "verificationEntity": "10"}]}
+
+    async def intake(hold_id: str, intent: str = "create") -> str:
+        answer = await provider.intake_assurance(hold_id=hold_id, intent=intent, result=sample)
+        assert answer["accepted"] is False
+        return answer["code"]
+
+    # Found, and then refused exactly as the id is: only Visa's ceremony cannot be verified.
+    assert await intake(reference) == "assurance_ceremony_not_configured"
+    assert await intake(reference, intent="cancel") == "assurance_wrong_instruction"
+    # Another conversation's, an expired one, another person's, and one that names nothing.
+    assert await intake(provider.hold_reference("cnf-2")) == "hold_not_found"
+    assert await intake(provider.hold_reference("cnf-3")) == "hold_expired"
+    assert await intake(provider.hold_reference("cnf-4")) == "hold_not_found"
+    assert await intake(provider.HOLD_REFERENCE_PREFIX + "0" * 32) == "hold_not_found"
+    # Only the hold the card shows for its purchase: a later quote on the same cart replaces
+    # it even where the sweep that retires it failed; a hold on another cart does not.
+    now = time.time()
+    await store.upsert("confirmations", dict(_hold("cnf-5"), cartId="cart-a", createdAt=now - 30))
+    await store.upsert("confirmations", dict(_hold("cnf-6"), cartId="cart-a", createdAt=now - 20))
+    await store.upsert("confirmations", dict(_hold("cnf-7"), cartId="cart-b", createdAt=now - 10))
+    assert await intake(provider.hold_reference("cnf-5")) == "hold_not_found"
+    assert await intake(provider.hold_reference("cnf-6")) == "assurance_ceremony_not_configured"
+    assert await intake(provider.hold_reference("cnf-7")) == "assurance_ceremony_not_configured"
+    # A malformed issue time on a row of the caller's own neither raises nor names it newer.
+    await store.upsert("confirmations", dict(_hold("cnf-8"), cartId="cart-c", createdAt="not-a-time"))
+    assert await intake(provider.hold_reference("cnf-8")) == "assurance_ceremony_not_configured"
+    assert [d for d in await _stored() if d.get("kind") in ("assurance", "spent", "instruction")] == []
+    assert rail.sent() == (0, 0)
+
+
 async def test_the_intake_hands_verified_evidence_to_the_instruction_it_was_given_for(keys, rail,
                                                                                     monkeypatch):
     """Stands in for the verifier that does not exist yet, to show what the boundary does
@@ -2789,7 +2834,8 @@ async def test_no_report_is_delivered_while_an_attempt_is_in_flight_on_the_recor
 # Report status: what a purchase's owner may see of the reports it owes Visa
 # --------------------------------------------------------------------------------
 
-_PROJECTION_KEYS = {"report", "reports", "reports_owed", "report_reason", "reversal_report"}
+_PROJECTION_KEYS = {"report", "reports", "reports_owed", "reports_in_progress", "reports_uncertain",
+                    "reports_blocked", "reports_total", "reports_omitted", "report_reason", "reversal_report"}
 _ENTRY_KEYS = {"attempt", "current", "status", "reason"}
 
 
@@ -2892,6 +2938,52 @@ async def test_a_reversal_report_is_named_apart_from_the_outcome_reports(payer):
 
 def test_report_status_is_empty_for_anything_that_is_not_a_purchase_record():
     assert provider.report_status(None) == {} and provider.report_status({"kind": "spent"}) == {}
+
+
+def _history(payer, statuses: dict[int, tuple[str, list]], *, current: int) -> dict:
+    """A purchase record whose earlier attempts' carried reports stand as ``statuses`` say
+    (attempt → (report word, report steps)); every other earlier attempt was reported."""
+    doc = _settled_record(payer, report="pending",
+                          reportInputs={k: "offline-" + k for k in provider.VisaSandboxProvider._REPORT_REQUIRED})
+    doc["attempt"] = current
+    doc["earlierReports"] = [
+        {**_settled_record(payer, report=statuses.get(a, ("reported", []))[0],
+                           steps=statuses.get(a, ("reported", []))[1]), "attempt": a}
+        for a in range(1, current)
+    ]
+    return doc
+
+
+def test_a_bounded_report_list_keeps_an_uncertain_earlier_attempt_in_view(payer):
+    """The 00:29Z review: with twelve attempts, the list kept the first nine and the current
+    one, so attempt 10 — which may have reached Visa — vanished beside a current report that
+    can be sent. Unresolved attempts are listed before settled ones, and every status is
+    counted over all attempts, with what the list leaves out said."""
+    shown = provider.report_status(_history(payer, {10: ("report_unknown", [{"op": "report", "state": "unknown"}])},
+                                            current=12))
+    assert (shown["report"], shown["reports_owed"], shown["reports_uncertain"]) == ("pending", 1, 1)
+    assert (shown["reports_total"], shown["reports_omitted"]) == (12, 2)
+    listed = [(e["attempt"], e["status"]) for e in shown["reports"]]
+    assert len(listed) == provider.REPORT_LIST_LIMIT and (10, "uncertain") in listed and listed[-1] == (12, "pending")
+    assert listed == sorted(listed), "listed in attempt order"
+    # Only settled attempts are left out, and they are counted, not described as settled.
+    left_out = set(range(1, 13)) - {a for a, _ in listed}
+    assert all(a not in (10, 12) for a in left_out) and len(left_out) == shown["reports_omitted"]
+
+
+def test_report_status_counts_every_unresolved_attempt_the_list_cannot_hold(payer):
+    unknown = ("report_unknown", [{"op": "report", "state": "unknown"}])
+    shown = provider.report_status(_history(payer, {a: unknown for a in range(1, 16)}, current=16))
+    assert (shown["report"], shown["reports_owed"], shown["reports_uncertain"]) == ("pending", 1, 15)
+    assert (shown["reports_total"], shown["reports_omitted"]) == (16, 6)
+    listed = [(e["attempt"], e["status"]) for e in shown["reports"]]
+    assert listed == [(a, "uncertain") for a in range(1, 10)] + [(16, "pending")]
+
+
+def test_report_status_lists_everything_when_the_history_fits(payer):
+    shown = provider.report_status(_history(payer, {2: ("pending", [])}, current=3))
+    assert [(e["attempt"], e["status"]) for e in shown["reports"]] == [(1, "reported"), (2, "blocked"), (3, "pending")]
+    assert (shown["reports_total"], shown["reports_omitted"], shown["reports_blocked"]) == (3, 0, 1)
 
 
 @pytest.mark.parametrize("fields", [

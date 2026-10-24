@@ -620,6 +620,14 @@ const noop = () => undefined
       payment: { state: 'declined', reference: 'cart-b', seenAt: 4 } })?.kind === 'held')
   expect('precedence: a payment still open for another cart is never displaced by this one\'s receipt',
     followUpFor({ rail: visa, purchase: 'cart-b', order: receipt('authorized'), payment: held(1) })?.purchase === 'cart-a')
+  // The 00:29Z review: precedence spans receipts too. A record of this purchase read after its
+  // receipt was learned, with no receipt of its own, is newer evidence of the same money.
+  expect('precedence: a record of the same purchase read after its receipt outranks it, held or unresolved',
+    followUpFor({ rail: visa, purchase: 'cart-a', order: receipt('authorized'), receiptAt: 2, payment: held(3) })?.kind === 'held'
+    && followUpFor({ rail: visa, purchase: 'cart-a', order: receipt('authorized'), receiptAt: 2,
+      payment: { state: 'unknown', exposure: 'POSSIBLE', reference: 'cart-a', seenAt: 3 } })?.kind === 'unresolved')
+  expect('precedence: a record read before the receipt does not',
+    followUpFor({ rail: visa, purchase: 'cart-a', order: receipt('authorized'), receiptAt: 3, payment: held(2) }) === null)
   expect('pause: a held or unresolved payment pauses the conversation; a receipt not held does not',
     pauses({ kind: 'held', source: 'x' }) && pauses({ kind: 'unresolved', source: 'x' })
     && !pauses({ kind: 'not_held', source: 'x' }) && !pauses(null))
@@ -646,6 +654,23 @@ const noop = () => undefined
   expect('report: a reversal Visa has not been told about is named apart, never offered as an outcome report',
     reportOf({ state: 'reversed', report: 'reported', reversal_report: 'not_implemented' })?.reversal === true
     && !offersReport(null, reportOf({ state: 'reversed', report: 'reported', reversal_report: 'not_implemented' }), 0))
+  // The 00:29Z review's bounded history: twelve attempts, the list holding nine settled ones and
+  // the current one. The counts cover every attempt, so the uncertain one the list left out is
+  // still there beside the report that can be sent.
+  const bounded = reportOf({
+    provider: 'visa_sandbox', simulated: false, status: 'authorized', report: 'pending', seenAt: 1,
+    reports: [...Array.from({ length: 9 }, (_, i) => ({ attempt: i + 1, current: false, status: 'reported' })),
+      { attempt: 12, current: true, status: 'pending' }],
+    reports_owed: 1, reports_uncertain: 1, reports_in_progress: 0, reports_blocked: 0, reports_total: 12, reports_omitted: 2,
+  })
+  expect('report: an uncertain report the bounded list left out is counted beside the one owed, which is still offered',
+    bounded?.uncertain === 1 && bounded.owed === 1 && bounded.status === 'pending' && offersReport(null, bounded, 0))
+  expect('report: without counts the listed entries are counted, and a count is never below what is listed',
+    reportOf({ state: 'declined', report: 'pending', reports: [
+      { attempt: 1, current: false, status: 'uncertain' }, { attempt: 2, current: true, status: 'pending' }] })?.uncertain === 1
+    && reportOf({ state: 'declined', report: 'pending', reports_uncertain: 0,
+      reports: [{ attempt: 1, current: false, status: 'uncertain' }] })?.uncertain === 1
+    && reportOf({ state: 'declined', report: 'blocked', reports_blocked: 2, reports_in_progress: 1 })?.blocked === 2)
 
   const labels = Object.values(ACTION_LABEL).join(' ') + ' ' + CHECK_LABEL
   expect('follow-up: no control offers to confirm, approve or pay', !/\b(confirm|approve|pay|place)\b/i.test(labels))
