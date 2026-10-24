@@ -33,9 +33,9 @@ detail is in the [appendix](#appendix-engineering-detail).
 > S1–S4 and T1, T3–T4 were observed in a browser with the corrected payment-rail wording on
 > the first corrected build (`018fd8d`). The next build (`e04b251`) was checked only through
 > **Trust controls → Explain**, with no journey. The corrections committed after it
-> (`1a25adc`, `9dfa484`, `ed316ef`, `4f18f13` and `e289023`, which add manual payment follow-up
-> controls, the report status, the payment pause and the hold reference) are tested offline and not
-> deployed; `e04b251` remains the last verified publication.
+> (`1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023` and `d15125e`, which add manual payment
+> follow-up controls, the report status, the payment pause, the hold reference and keep a withdrawn
+> approval withdrawn) are tested offline and not deployed; `e04b251` remains the last verified publication.
 > The trust-test card shows only on an empty conversation (X1 starts with New
 > conversation). The hosted agents were exercised separately, without a UI.
 
@@ -366,16 +366,17 @@ verified.
 
 ### Deployed 2026-10-23 corrected build, current
 
-**Committed, not deployed: `1a25adc`, `9dfa484`, `ed316ef`, `4f18f13` and `e289023`.** The
-corrections for the 19:08Z, 20:56Z, 22:34Z and 00:29Z reviews (docs/13) — with the payment pause,
+**Committed, not deployed: `1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023` and `d15125e`.** The
+corrections for the 19:08Z, 20:56Z, 22:34Z, 00:29Z and 02:26Z reviews (docs/13) — with the payment pause,
 the report status and manual payment follow-up controls in both web UIs, evidence ordered across
-receipts and payment records, a bounded report history with counts over every attempt, and the
-approval card's hold reference — are committed and tested offline: full suites on `e289023`
-Shopping 1,650 passed, 5 failed, 3 skipped; Travel 1,563 passed, 5 failed, 2 skipped, the five
-failures in each being the known baseline below, so neither suite is green; web checks Shopping
-167 + 128, Travel 194 + 128, which are Node + happy-dom DOM tests against a scripted server, not a
-browser. Local builds of `e289023` produce the bundles `index-yRwxsLFQ.js` (Shopping, SHA-256
-`7ba1baa7…ce13`) and `index-De6v3dxm.js` (Travel, SHA-256 `153b3662…50c6`). They are not
+receipts and payment records, a bounded report history with counts over every attempt, the approval
+card's hold reference, and an approval that stays closed once withdrawn or used — are committed and
+tested offline: full suites on `d15125e` Shopping 1,664 passed, 5 failed, 3 skipped and Travel 1,576
+passed, 5 failed, 2 skipped, the five failures in each being the known baseline below, so neither
+suite is green; web checks Shopping 167 + 128, Travel 194 + 128, which are Node + happy-dom DOM
+tests against a scripted server, not a browser. The web code is unchanged since `e289023`: local builds of
+`d15125e` produce the same bundles, `index-yRwxsLFQ.js` (Shopping, SHA-256 `7ba1baa7…ce13`) and
+`index-De6v3dxm.js` (Travel, SHA-256 `153b3662…50c6`). They are not
 deployed, and deployment is not the only work left: docs/13 lists the open engineering item by
 item, and none of the new behaviour has been observed in a real browser. Two existing-target
 `azd deploy` requests, from `1a25adc`, were denied at 20:41:43.763Z and 20:43:12.720Z before
@@ -385,7 +386,7 @@ not an Azure error. They were not retried, and none was made since. The deployed
 
 What changes on the simulated rail, which the demo uses. Most of the new code is the Visa rail's,
 which is switched off: there, the follow-up controls, the payment pause, the report status and
-the cancellation control do not appear, and receipts read as before. Three things change on every
+the cancellation control do not appear, and receipts read as before. Four things change on every
 rail, the simulated one included:
 
 - **New conversation and the trust test wait for the saved state.** On load, and whenever the
@@ -396,14 +397,24 @@ rail, the simulated one included:
   cancellation control appears.
 - **An order or booking insert that keeps failing** is reported after one more read decides
   whether it was written.
+- **A declined or used approval stays closed.** In Shopping, after "no" at the approval (**Not now**),
+  a reload shows no approval and a bare "yes" orders nothing, even if an earlier quote for the same
+  cart was left in the store. Travel's live agent has no tool to decline, as before: after "no" its
+  approval stays open until it expires (offline, a decline is recorded). On both, after an order or
+  booking — or a payment that did not complete — no earlier quote comes back as the approval
+  waiting (docs/13's limits name the one exception, two lost store writes); only the newest quote
+  for a cart or trip can be confirmed (`confirmation_superseded` otherwise); an approval presented
+  for a trip already booked is refused as already booked, naming the booking, as Shopping already
+  did for an ordered cart; and asking again quotes afresh, as before.
 
 Before relying on a deployment of this build in a demo, check in a real browser, on each
 application: a reload of a conversation with a cart or trip shows *New conversation* and the
 trust test refused until the saved state is read, then available; X1 then runs from **New
-conversation**; and S1 (or T1) reaches the approval card and places the order (or booking) as
-before.
+conversation**; S1 (or T1) reaches the approval card and places the order (or booking) as
+before, and a reload then shows the receipt and no approval card; and, in Shopping, **Not now** at
+the approval, then a reload, shows no approval card.
 
-To deploy `e289023` on a genuine decision — existing targets only, as the Caldova admin
+To deploy `d15125e` on a genuine decision — existing targets only, as the Caldova admin
 through the isolated Azure CLI profile, nothing provisioned — run, in `shopping-concierge`,
 `azd deploy ac-shopping-api -e shopping-caldova --no-prompt` and
 `azd deploy shopping-agent -e shopping-caldova --no-prompt`; and, in `travel-concierge`,

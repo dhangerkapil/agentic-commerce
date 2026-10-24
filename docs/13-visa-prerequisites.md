@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-24 02:14 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-24 04:20 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -113,36 +113,40 @@ is unregistered.
 
 Generating our own signing key is not the obstacle: Visa requires us to generate and keep it, and registers
 only its public key. What must not be made up is the assigned MLE Key-ID that the token and the signing key
-carry, or a registration that has not been confirmed. No key was generated for this check, and none is needed
-yet: whether a signer is already registered for the project is confirmed first, and a key pair is generated
-only if registration turns out to be outstanding, for the real Key-ID.
+carry, or a registration that has not been confirmed. *Historical, as of this 02:21Z check:* no key had been
+generated, and the plan was to generate one only if registration turned out to be outstanding. That is
+superseded. Our signing key was prepared in Key Vault later the same day (`visa-caldova-mcp-signer`, 05:56–05:57Z;
+fingerprint under [Live checks](#live-checks-23-october-2026-utc)), and its public key is the one offered for
+registration for the real Key-ID. No replacement key is needed.
 
 ## What is needed from Visa
 
-Three account-specific outcomes remain to be established. This does not claim that any of them is missing at
-Visa:
+The final list for the 29 October meeting has four follow-ups. This does not claim that any of them is
+missing at Visa. One step comes first and is ours, not a request: recovering the assigned MLE Key-ID and the
+project references from the team's existing setup, where earlier REST API work was reported. The
+registration request must carry that real Key-ID and our public key; neither is invented here, and Visa is
+not asked to repeat its provisioning checklist or to send secrets by email.
 
-1. **The VIC-enabled sandbox project assigned to our onboarding, with usable configuration:** its reference,
-   MLE Key-ID, our client and application IDs, and the authorized, secure way to retrieve the VIC credentials
-   and MLE material. Existing provisioning is used if it exists; only a demonstrated missing entitlement is
-   requested.
-2. **A registered sandbox MCP signer:** confirmation of an existing registration for that project and Key-ID,
-   with its public-key fingerprint, or registration of the public key we provide for the real Key-ID. We keep
-   the private key.
-3. **A supported VIC-to-Smartpay sandbox path:** Visa's VIC engineering and acceptance sandbox teams resolve
-   the interoperability question their reply left open, including any network-token, cryptogram or ICC/VPP
-   enablement, under the existing processor support case. The completed Smartpay change is not repeated.
+1. **Sandbox signer registration:** once we supply our prepared public key (fingerprint below) and the
+   matching Key-ID, Visa completes the sandbox registration and confirms when it is effective. We keep the
+   private key.
+2. **Appendices B and C:** the appendices Visa's reply refers to, and in particular the exact minimum
+   encrypted-token claims for discovery without VIC or VTS credentials; the public sample we inspected still
+   requires those fields.
+3. **The reported enrollment error:** an update on the correct sandbox test instrument or
+   application-registration configuration for the enrollment error a teammate reported on 7 October ("Card
+   can currently not be used with issuer for tokenization"), because the demo needs a genuine passkey or OTP
+   flow. It is a historical report, not a failure reproduced in these applications.
+4. **VIC-to-Smartpay compatibility:** Visa's VIC engineering and acceptance sandbox teams confirm the
+   supported mapping of VIC-issued network tokens and cryptograms into Cybersource, and any specific
+   remaining enablement for the existing Smartpay test account, under the existing processor support case.
+   The completed Smartpay configuration change is not repeated.
 
-There is also a narrow documentation gap: **Appendices B and C**, and the **minimal token claims for
-discovery** with only a registered signer, which resolve the discrepancy with the toolkit's mandatory VIC and
-VTS fields. If the purchase journey uses `enroll-card`, the supported sandbox enrollment reference, or the VTS
-route, is clarified then; it is not a discovery requirement.
-
-Outcomes 1 and 2, with an agreed token contract, unlock authenticated discovery. Outcome 3 is needed before an
-end-to-end processor result can be claimed. The single consolidated request covering these points, Appendices
-B and C and the minimal discovery claims included, is the reviewer's draft `VISA-REQUIREMENTS.md` (kept
-outside this repository). It has **not been sent**; the reviewer coordinates it through the existing channel,
-and no new support case is opened. The public key to register is the vault key below. That key is
+The recovered Key-ID with requests 1 and 2 unlocks authenticated discovery; 3 and 4 are needed before a
+genuine ceremony and an end-to-end processor result can be claimed. The list is `VISA-REQUIREMENTS.md`,
+finalized on 24 October for the 29 October meeting and kept outside this repository. **The user sends it,
+by email**; Codex prepared it, and nothing has been sent from this repository. No new support case is opened
+and no second request is drafted. The public key to register is the vault key below. That key is
 non-exportable, so its private half cannot leave the vault: signing happens inside Key Vault.
 
 ## Live checks, 23 October 2026 (UTC)
@@ -364,10 +368,30 @@ these paths has run against Visa.
   why. It names the approval by `hold_reference`, which the approval card now carries — on the turn that
   asked and on a reload — for the hold's owner in its own conversation only: a one-way SHA-256 reference to
   the hold, not its id. The intake looks for a reference only among the caller's own twenty newest holds in
-  that conversation, accepts it only for the newest hold on its cart or itinerary (a replaced hold's
-  reference names nothing, even where the sweep that retires replaced holds failed), and then checks the
+  that conversation and accepts it — or a raw id — only for the hold that can still be approved: the newest
+  record for its cart or itinerary decides, so a replaced quote, or one whose approval was withdrawn,
+  declined or already used, names nothing, even where the sweep that retires replaced holds failed. It then checks the
   hold exactly as it checks an id; a reference authorizes nothing alone. These controls are checked by Node + happy-dom DOM integration tests against a scripted server, not in
   a browser and not in a deployment.
+- **A closed approval stays closed, on every rail.** Whether an approval is waiting for a cart or an
+  itinerary is decided by the newest record for it, by every reader: the approval card on a reload, the
+  assurance intake, the live agent's routing and the transaction specialist's context, the offline planner's
+  answer to a bare "yes", and the confirm step itself, which refuses any other hold
+  (`confirmation_superseded`). A later quote replaces an earlier one; a withdrawal, a decline or a
+  redemption newer than a quote closes it. The decision is kept: withdrawing an approval in Shopping writes a
+  closing record before deleting the hold; redeeming one writes a closing record just after the redeem, in
+  both applications, whether the order or booking is then written or the payment does not complete; Travel's
+  offline decline keeps the declined hold; and the re-quote sweep deletes only open holds. So when the sweep
+  could not delete an earlier quote, removing the quote that replaced it — by withdrawing it or by using it —
+  no longer brings the earlier one back. If that closing record could not be written, an ordered cart or a
+  booked trip still offers no approval to the reload (which shows the receipt), routing, the specialist's
+  context, the offline planner or a withdrawal; the assurance intake would still resolve the earlier quote,
+  and the confirm step refuses it, as it refuses any other approval presented for a purchase already made: as
+  already ordered or already booked, naming it, before anything is spent. Travel now checks this before
+  reading the hold, as Shopping already did for an ordered cart. A withdrawal that finds the hold already gone says it may have just been used,
+  rather than "Nothing was ordered". Travel's live agent still has no tool to decline: after "no" there, the
+  hold stays open until it expires, as it did before. Checked offline, through the real routes, in both
+  applications.
 - **Engineering policy, not a Visa requirement:** we may also pin Visa's token-encryption certificate (its
   fingerprint or issuing CA, which the toolkit supports as an option) and alert when it rotates. That is our
   own hardening choice (`AC_VISA_JWKS_CERT_SHA256`, unset). Visa has not stated it as a prerequisite, and not
@@ -534,6 +558,37 @@ assertion they ruled diagnostic: an older read that finds the order on file stil
 approval record — the order exists, and the payment's pause stays, decided by the newer record. Their
 ordering fixture passes in full.
 
+**Correction (2026-10-24, 04:20 UTC).** The version reviewed at 02:26 UTC let a withdrawn re-quote bring
+back the quote it replaced. The reviewer reproduced it in Shopping, offline, through the real routes: a
+quote; a re-quote whose sweep of the first quote failed (stubbed to the sweep's own answer, nothing
+retired); the shopper's "no", which deleted the re-quote; a reload, which restored the first quote — USD
+303.75 — and its reference, although the cancellation's own answer had no approval waiting. It is a local
+quote-lifecycle defect, not an observed Cosmos DB event or a payment replay. The same surviving hold was also
+what the offline bare-"yes" gate and the live specialist's context would have offered next, and the confirm
+step would have accepted it. Every reader now decides by the newest record for the cart or itinerary, and
+the decision is kept, as described above. Travel's decline already kept the declined hold; its readers had
+the same gap when the decline's marking of the earlier hold failed. The reviewer's test passes in both
+applications as written, with only its path to this repository changed; with the withdrawal's closing record
+disabled, it fails as before.
+
+Our own review of that fix, before it was committed, found the same mechanism after a redemption.
+Redeeming deletes the hold it redeems, so with the sweep failed, ordering or booking on the re-quote — or a
+payment declined after the redeem — again left the first quote as the newest record. After an order or a
+booking, the readers that do not look at the cart's or trip's status offered it: live routing and the
+specialist's context; Shopping's withdrawal, which then said "Nothing was ordered"; and Travel's offline
+planner, whose bare "yes" spent it — only the booking's derived id stopped a second booking — and whose
+"no" said "Nothing booked". After a declined payment, a reload restored it as the approval waiting. A
+redemption now writes a closing record too, and an ordered cart or booked trip offers no approval to routing,
+the specialist's context, the offline planner or a withdrawal. Both were checked offline in both
+applications, each with the change disabled as a control.
+
+The 02:26 UTC review also corrected three statements: the handoff said the raw hold id never leaves the process,
+although the live model is given it and its reply is not redacted; this page's paragraph saying no signing
+key was needed yet read as current, although our signer is prepared; and this page said the reviewer
+coordinates the Visa list, which the user sends. The list itself was then revised by Codex against the full
+email chain, on 24 October at 03:02 UTC; [What is needed from Visa](#what-is-needed-from-visa) summarizes it
+as it now stands: four follow-ups, after a Key-ID recovery that is ours.
+
 ## Limits of what the tests show
 
 The lifecycle guarantees above are checked offline only, against fakes on the wire. These limits are part of
@@ -584,9 +639,22 @@ the statement:
   a payment whose outcome stays unknown stays paused in that tab — starting over there is refused by design,
   and only the payment's own record settles it; a new tab starts a new conversation.
 - **The hold reference.** It keeps the hold's id out of every structured payload the page receives — the turn
-  result, the session read, the activity feed and the trace — as the output-hygiene test pins. The live model
+  result, the session read, the activity feed and the trace — as the output-hygiene and gate tests check,
+  offline. The live model
   is still given the id, because it confirms with it, and its reply text is not redacted: a reply that
   restates the id would show it, as before this change. The id alone redeems nothing for anyone else: the
   hold is read in its owner's partition, and redemption checks the owner, the conversation and a later turn
   in the customer's own words. The reference is searched for among the caller's twenty newest holds, so a
   caller with more pending holds than that gets `hold_not_found` for an older one.
+- **Which approval is waiting.** Holds, closing records and declined holds are read from the caller's
+  twenty newest records, newest first. A record newer than a hold is in that window whenever the hold is, so
+  the newest-record rule is never cut short; a hold older than all twenty is not shown, resolved or redeemed.
+  A closing record is kept until the latest expiry of the holds it closes, and Cosmos DB's TTL deletes it
+  after that, when none of them can be approved. A redemption's closing record is written best-effort, after
+  the redeem, so that a store that cannot take it costs no order or booking. Without it, after an order or
+  booking, the purchase's own status keeps the earlier quote closed everywhere except the assurance intake,
+  and the confirm step refuses it as already ordered or booked; but after a payment that did not complete,
+  losing that write as well as the re-quote's sweep lets the earlier quote be offered again until it expires.
+  That two-failure case is not covered. Travel's decline marks each open hold best-effort: if the
+  mark on the newest one fails, the decline is not recorded and that hold stays open, as a reload then shows.
+  All of it was checked with the in-memory store, not against Cosmos DB.
