@@ -1182,6 +1182,11 @@ _GUARDRAIL_TEXT: dict[str, str] = {
     # Fires for two endings, released or unresolved, so it names both rather than guess
     # which one the shopper met; the reply itself says which.
     "order_not_finalized": "No order was placed after the payment was authorized: either the payment was released, or it needs follow-up and funds may be held until then.",
+    # The cart's order can no longer be written: its place was closed for good after an
+    # earlier payment was released. Before paying, nothing is used or sent; after, the reply
+    # says what the payment holds.
+    "order_place_fenced": "This cart's order can no longer be written, so your approval was not used and nothing was sent.",
+    "order_fenced": "No order was placed, and none can be for this cart: either nothing was charged, or the payment needs follow-up and funds may be held until then.",
     # The only entry here that describes a repair rather than a refusal, and the
     # sentence leads with the half the shopper actually needs: the order is fine. What
     # happened underneath — a cart left behind by an interrupted write and brought back

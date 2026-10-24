@@ -1,0 +1,468 @@
+"""Fence compatibility in the shop: a fence at a cart's order key is never an order.
+
+docs/13, "Releasing an authorization after an ambiguous write". This build creates no fence —
+the producer is not built and ``provider.RELEASE_PROOFS`` is empty — so every fence here is
+planted by the test, the way the producer would create it. What is under test is everything
+else meeting one: each projection that reads orders leaves it out; a writer that meets one, late
+or for a later attempt, reports that nothing was written and never a receipt or a sale; a later
+attempt is refused before it pays; nothing deletes the fence or an order that replaced one, and
+nothing lets it expire. Offline throughout: the in-memory store, and the Visa rail wired to fakes.
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import time
+from pathlib import Path
+
+import pytest
+
+from shopping_concierge import outcome, planner, store, telemetry
+from shopping_concierge.payments import fence, ledger, provider
+from shopping_concierge.tools import cart as cart_tools
+from shopping_concierge.tools import checkout
+from test_payment_checkout import (  # noqa: F401 - the shop's payment fixtures and helpers
+    SESSION, USER, _agree, _confirm, _orders, _quote, _refused, _unrecorded, _visa_ready, client,
+)
+from test_payments import Rail, keys, rail, tenant_env  # noqa: F401 - the Visa rail, wired to fakes
+
+SOURCE = Path(checkout.__file__).parents[1]
+
+
+def _key(cart_id: str) -> str:
+    return checkout.order_document_id(cart_id)
+
+
+def _fence_for(cart_id: str, *, attempt: int = 1, token: str = "tok-release", owner: str = USER) -> dict:
+    return fence.fence_document(container="orders", purchase=_key(cart_id), owner=owner, attempt=attempt,
+                                token=token, created_at=time.time())
+
+
+def _plant(cart_id: str, **kw) -> dict:
+    """A fence at the cart's order key, created insert-if-absent as the producer would. Returns it as stored."""
+    assert asyncio.run(store.create("orders", _fence_for(cart_id, **kw)))
+    return _row(cart_id)
+
+
+def _row(cart_id: str, owner: str = USER) -> dict | None:
+    return asyncio.run(store.read("orders", _key(cart_id), owner))
+
+
+def _sales() -> list[dict]:
+    return [e for e in telemetry._recent if e.get("kind") == "business" and e.get("name") == "order_placed"]
+
+
+def _look(turn: str = "turn-look") -> None:
+    store.set_current_user(USER)
+    telemetry.bind_session(SESSION, USER, turn)
+
+
+def _earlier_attempt_reversed(rail, cart_id: str) -> None:
+    """Attempt 1 of this cart's purchase, authorized and then reversed while its order was absent
+    and its attempt stamped — which this build allows — so that a later approval is attempt 2."""
+    payer = rail.bind(user=USER, session=SESSION)
+    asyncio.run(rail.instruct(payer, hold="cnf-earlier", amount="10.00"))
+    provider.set_provider(rail.provider)
+    business_ref = _key(cart_id)
+    purchase = provider.Purchase(
+        domain="order", business_ref=business_ref, hold_id="cnf-earlier", amount="10.00", currency="USD",
+        description="1 item(s)", recovery={"id": business_ref, "userId": USER, "cartId": cart_id,
+                                           "confirmationId": "cnf-earlier"})
+    assert asyncio.run(rail.provider.execute(purchase)).status == "authorized"
+    assert asyncio.run(rail.provider.reverse(business_ref))["reversed"] is True
+
+
+# --------------------------------------------------------------------------------
+# No projection shows, counts or resumes a fence as an order
+# --------------------------------------------------------------------------------
+
+def test_no_projection_shows_counts_or_resumes_a_fence_as_an_order(client):
+    """The order lookup the model uses, the shopper's history, the turn's outcome, a reloaded
+    page, the cart's edit guard and the resume path all read the cart's order key. A fence there
+    is no order in any of them, nothing is counted as a sale, and an order elsewhere is still
+    found and counted alone."""
+    cart_id, hold_id, _ = _quote(client)
+    planted = _plant(cart_id)
+    _look()
+    telemetry._recent.clear()
+    assert asyncio.run(checkout.get_order())["found"] is False
+    _refused(asyncio.run(checkout.get_order(order_reference="ORD-NONE")), "order_not_found")
+    assert asyncio.run(checkout._derive_history([], None, None)) == []
+    assert asyncio.run(outcome.durable_order(cart_id)) is None
+    state, row = asyncio.run(outcome.reconcile(session_id=SESSION, user_id=USER, turn_id="turn-look"))
+    assert row is None and state["state"] == "not_committed"
+    assert asyncio.run(outcome.session_commerce(SESSION, USER))["order"] is None
+    cart = asyncio.run(store.read("carts", cart_id, USER))
+    assert asyncio.run(cart_tools._refuse_if_ordered(cart)) == cart, "still a draft, editable"
+    assert asyncio.run(checkout._resume_committed_order(cart, hold_id)) is None
+    assert _sales() == [] and _row(cart_id) == planted
+
+    elsewhere = {"id": _key("cart-elsewhere"), "userId": USER, "cartId": "cart-elsewhere",
+                 "orderReference": "ORD-ELSE1", "placedAt": "2026-10-24T00:00:00+00:00", "orderTotalUsd": 12.0,
+                 "lines": [{"title": "a thing"}], "status": "confirmed"}
+    assert asyncio.run(store.create("orders", elsewhere))
+    found = asyncio.run(checkout.get_order())
+    assert (found["order_reference"], found["orders_placed"]) == ("ORD-ELSE1", 1)
+    assert [e["order_reference"] for e in asyncio.run(checkout._derive_history([], None, None))] == ["ORD-ELSE1"]
+
+
+def test_on_the_simulated_rail_a_fenced_key_takes_no_order_and_charges_nothing(client):
+    """The simulated rail keeps no payment record, so nothing is asked before the redeem; its
+    insert meets the fence and says so. Never "already ordered", never a receipt or a sale."""
+    cart_id, hold_id, _ = _quote(client)
+    planted = _plant(cart_id)
+    _agree()
+    telemetry._recent.clear()
+    result = _confirm(cart_id, hold_id)
+    _refused(result, "order_fenced")
+    assert "takes no payment" in result["message"] and "start a new cart" in result["remedy"]
+    assert _orders() == [planted] and _sales() == []
+    assert asyncio.run(store.read("carts", cart_id, USER)).get("status") != "ordered"
+
+
+# --------------------------------------------------------------------------------
+# A writer that meets a fence: never success, never a receipt
+# --------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("restart", [False, True], ids=["same-process", "after-a-restart"])
+def test_a_late_writer_of_the_fenced_attempt_never_reports_an_order(client, rail, keys, monkeypatch, restart):
+    """An authorized payment whose order insert kept failing, then fenced the way the producer
+    would: it takes the attempt's finalization claim over and creates the fence under it. After
+    that the old writer's delayed insert cannot land; the same insert again reports "fenced";
+    the spent approval is told the money is held and needs follow-up; the recovery claims and
+    writes nothing; and the reversal still refuses, with the money held and nothing sent. After a
+    restart too: what is recognised is the stored fence, not anything a process remembers."""
+    cart_id, hold_id, result = _unrecorded(client, rail, monkeypatch)
+    _refused(result, "order_record_unknown")
+    business_ref = _key(cart_id)
+    rail.bind(user=USER, session=SESSION)
+    taken = asyncio.run(rail.provider.claim_finalization(business_ref, attempt=1, by="release"))
+    assert taken["state"] == "claimed"
+    planted = _plant(cart_id, attempt=1, token=taken["token"])
+    rails = [rail]
+    if restart:
+        rails.append(Rail(keys))
+        provider.set_provider(rails[-1].provider)
+        rail.bind(user=USER, session=SESSION)
+    reversing = provider.get_provider()
+    before = asyncio.run(ledger.read(business_ref, USER))
+    sent = [r.sent() for r in rails]
+    telemetry._recent.clear()
+
+    late = {**before["recovery"], "payment": {"provider": "visa_sandbox", "simulated": False, "status": "authorized"}}
+    assert asyncio.run(store.create("orders", late)) is False, "the delayed insert cannot land"
+    assert asyncio.run(checkout._insert_order(late)) == ("fenced", None)
+
+    _agree("turn-again")
+    again = _confirm(cart_id, hold_id)
+    _refused(again, "payment_previous_attempt_authorized")
+    assert again["payment_recoverable"] is False and "closed for good" in again["message"]
+    assert asyncio.run(checkout.recover_order(cart_id)) == {
+        "recovered": False, "state": "refused", "reason": "order_fenced"}
+    assert asyncio.run(reversing.reverse(business_ref)) == {"reversed": False, "reason": "order_being_recorded"}
+
+    after = asyncio.run(ledger.read(business_ref, USER))
+    assert after["_etag"] == before["_etag"] and (after["state"], after["exposure"]) == ("authorized", "HELD")
+    assert [r.sent() for r in rails] == sent and _sales() == []
+    assert _row(cart_id) == planted and asyncio.run(checkout.get_order())["found"] is False
+
+
+def test_a_checkout_whose_insert_meets_a_fence_reports_nothing_placed(client, rail, monkeypatch):
+    """The fence lands between the checkout's first insert, which raised, and its retry: the retry
+    is refused by the store and finds the fence. The turn says no order was placed and funds may
+    be held; no receipt, no sale, the cart is not ordered, the claim stays uncertain and the money
+    stays held."""
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    real_create = store.create
+    planted: dict = {}
+
+    async def fenced_between_tries(container, doc):
+        if container == "orders" and not planted:
+            planted["created"] = await real_create("orders", _fence_for(cart_id))
+            raise RuntimeError("offline injected order store outage")
+        return await real_create(container, doc)
+
+    monkeypatch.setattr(store, "create", fenced_between_tries)
+    _agree()
+    telemetry._recent.clear()
+    result = _confirm(cart_id, hold_id)
+    _refused(result, "order_fenced")
+    assert planted == {"created": True}
+    assert (result["payment_status"], result["payment_exposure"]) == ("authorized", "HELD")
+    assert "not to confirm again" in result["remedy"]
+    assert [fence.is_fence(r) for r in _orders()] == [True] and _sales() == []
+    assert asyncio.run(store.read("carts", cart_id, USER)).get("status") != "ordered"
+    business_ref = _key(cart_id)
+    record = asyncio.run(ledger.read(business_ref, USER))
+    assert (record["state"], record["exposure"], record["finalization"]["state"]) == ("authorized", "HELD", "uncertain")
+    sent = rail.sent()
+    assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "order_being_recorded"}
+    assert asyncio.run(checkout.recover_order(cart_id))["reason"] == "order_fenced"
+    assert rail.sent() == sent
+
+
+# --------------------------------------------------------------------------------
+# A later attempt: refused before it pays, and never replaces the fence
+# --------------------------------------------------------------------------------
+
+def test_a_later_attempt_is_refused_before_it_pays_when_its_key_holds_a_fence(client, rail):
+    """Attempt 1 was reversed and its key fenced. A new approval for the same cart reuses the same
+    order key, so its order could never be written there: it is refused before the redeem, with
+    the approval kept, nothing recorded on the cart, no payment attempt and nothing sent."""
+    cart_id, hold_id, total = _quote(client)
+    _earlier_attempt_reversed(rail, cart_id)
+    planted = _plant(cart_id, attempt=1, token="tok-earlier-release")
+    _visa_ready(rail, hold_id, total)
+    before = asyncio.run(ledger.read(_key(cart_id), USER))
+    _agree()
+    sent = rail.sent()
+    result = _confirm(cart_id, hold_id)
+    _refused(result, "order_place_fenced")
+    assert rail.sent() == sent
+    assert asyncio.run(store.read("confirmations", hold_id, USER)) is not None, "the approval was not used"
+    assert checkout._real_rail_attempts(asyncio.run(store.read("carts", cart_id, USER))) == []
+    assert asyncio.run(ledger.read(_key(cart_id), USER))["_etag"] == before["_etag"]
+    assert outcome.commitment_steps("turn-yes", USER) == (True, True), "refused before the redeem: settled"
+    assert _row(cart_id) == planted
+
+
+def test_a_later_attempt_that_meets_a_fence_after_paying_keeps_its_money_held_and_writes_nothing(
+    client, rail, monkeypatch,
+):
+    """The fence appears after the check before paying — the backstop. Attempt 2 is authorized,
+    its insert meets attempt 1's fence, and replacing a fence is not built: nothing is written,
+    attempt 2's claim stays uncertain and its money held, the recovery refuses and the reversal
+    refuses. The fence is exactly as it was."""
+    cart_id, hold_id, total = _quote(client)
+    _earlier_attempt_reversed(rail, cart_id)
+    _visa_ready(rail, hold_id, total)
+    real_execute = rail.provider.execute
+    planted: dict = {}
+
+    async def fenced_while_paying(purchase):
+        paid = await real_execute(purchase)
+        assert await store.create("orders", _fence_for(cart_id, attempt=1, token="tok-earlier-release"))
+        planted["row"] = await store.read("orders", _key(cart_id), USER)
+        return paid
+
+    monkeypatch.setattr(rail.provider, "execute", fenced_while_paying)
+    _agree()
+    telemetry._recent.clear()
+    result = _confirm(cart_id, hold_id)
+    _refused(result, "order_fenced")
+    business_ref = _key(cart_id)
+    record = asyncio.run(ledger.read(business_ref, USER))
+    assert (record["attempt"], record["state"], record["exposure"]) == (2, "authorized", "HELD")
+    assert (record["finalization"]["attempt"], record["finalization"]["state"]) == (2, "uncertain")
+    sent = rail.sent()
+    assert asyncio.run(checkout.recover_order(cart_id))["reason"] == "order_fenced"
+    assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "order_being_recorded"}
+    assert rail.sent() == sent and _sales() == []
+    assert _row(cart_id) == planted["row"] and fence.provenance(_row(cart_id))["attempt"] == 1
+
+
+# --------------------------------------------------------------------------------
+# Nothing deletes a fenced key, and nothing lets it expire
+# --------------------------------------------------------------------------------
+
+def test_no_void_deletes_a_fence_or_an_order_that_replaced_one_whichever_rail_paid(clean_store):
+    """The consent guardrail's void reads the order at the cart's key and, on the simulated rail,
+    deleted what it found unless it named another order — a fence names none. Now a fence is no
+    order to delete and stays; an order carrying fence lineage holds its key for good and stays,
+    simulated, paid or neither; and an ordinary simulated order is deleted as before."""
+    store.set_current_user(USER)
+    planted = _plant("cart-fenced")
+    asyncio.run(planner._void_order("cart-fenced", "ORD-ANY"))
+    assert _row("cart-fenced") == planted
+    for paid in ({"provider": "simulated", "simulated": True, "status": "authorized"},
+                 {"provider": "visa_sandbox", "simulated": False, "status": "authorized"}, None):
+        asyncio.run(store.delete("orders", _key("cart-heir"), USER))
+        heir = {"id": _key("cart-heir"), "userId": USER, "cartId": "cart-heir", "orderReference": "ORD-HEIR",
+                fence.LINEAGE: [fence.provenance(planted)]}
+        if paid:
+            heir["payment"] = paid
+        assert asyncio.run(store.create("orders", heir))
+        assert asyncio.run(planner._void_order("cart-heir", "ORD-HEIR")) == "the order holds a fenced key, so it is not deleted"
+        assert _row("cart-heir")["orderReference"] == "ORD-HEIR"
+    assert asyncio.run(store.create("orders", {"id": _key("cart-plain"), "userId": USER, "cartId": "cart-plain",
+                                               "orderReference": "ORD-PLAIN", "payment": {"simulated": True}}))
+    asyncio.run(planner._void_order("cart-plain", "ORD-PLAIN"))
+    assert _row("cart-plain") is None
+
+
+def test_a_void_never_deletes_a_fence_that_took_the_orders_place_after_its_read(clean_store, monkeypatch):
+    """Between the void's read of an ordinary order and its delete, the order goes and the key is
+    fenced. The delete is conditional on the version read, so the fence is not removed on that
+    older read; the void says nothing was deleted."""
+    store.set_current_user(USER)
+    key = _key("cart-race")
+    assert asyncio.run(store.create("orders", {"id": key, "userId": USER, "cartId": "cart-race",
+                                               "orderReference": "ORD-RACE", "payment": {"simulated": True}}))
+    real_read = store.read
+    swapped: dict = {}
+
+    async def fenced_after_the_read(container, item_id, user_id=None):
+        row = await real_read(container, item_id, user_id)
+        if container == "orders" and item_id == key and not swapped:
+            await store.delete("orders", key, USER)
+            swapped["created"] = await store.create("orders", _fence_for("cart-race"))
+        return row
+
+    monkeypatch.setattr(store, "read", fenced_after_the_read)
+    problem = asyncio.run(planner._void_order("cart-race", "ORD-RACE"))
+    monkeypatch.setattr(store, "read", real_read)
+    assert swapped == {"created": True}
+    assert problem == "the order changed while it was being reversed, so nothing was deleted"
+    assert fence.is_fence(_row("cart-race"))
+
+
+@pytest.mark.parametrize("heir", [False, True], ids=["ordinary-order", "order-carrying-fence-lineage"])
+def test_the_checkout_cleanup_of_a_reversed_order_never_frees_a_fenced_key(client, monkeypatch, heir):
+    """A reversal that raced the checkout makes it remove the order row it just wrote, when the row
+    names this order. An ordinary row goes, as before; a row that holds its key for good — one
+    carrying fence lineage — stays, and the shopper is still told the order was reversed."""
+    cart_id, hold_id, _ = _quote(client)
+    real_reversed = checkout.order_was_reversed
+
+    async def reversed_after_the_write(cart, reference, placed_at=None):
+        row = await store.read("orders", _key(cart_id), USER)
+        if heir and row and str(row.get("orderReference") or "") == reference and fence.LINEAGE not in row:
+            await store.upsert("orders", {**{k: v for k, v in row.items() if not k.startswith("_")},
+                                          fence.LINEAGE: [{"attempt": 1, "token": "tok-earlier-release"}]})
+        return True
+
+    _agree()
+    monkeypatch.setattr(checkout, "order_was_reversed", reversed_after_the_write)
+    result = _confirm(cart_id, hold_id)
+    monkeypatch.setattr(checkout, "order_was_reversed", real_reversed)
+    _refused(result, "order_reversed")
+    row = _row(cart_id)
+    if heir:
+        assert row is not None and fence.LINEAGE in row
+    else:
+        assert row is None
+
+
+def test_a_fence_never_expires_so_its_key_never_reopens(clean_store, monkeypatch):
+    """A fence carries ``ttl`` -1, which never expires whatever the container's default. Ten
+    years on it is still there and the key still refuses a create. The contrast is why: a fence
+    that could expire would let the delayed create it stopped land after all."""
+    store.set_current_user(USER)
+    planted = _plant("cart-old")
+    mortal = {**_fence_for("cart-mortal"), "ttl": 1}
+    assert asyncio.run(store.create("orders", mortal))
+    later = time.time() + 10 * 365 * 86400
+    monkeypatch.setattr(time, "time", lambda: later)
+    assert _row("cart-old") == planted
+    assert asyncio.run(store.create("orders", {"id": _key("cart-old"), "userId": USER, "orderReference": "ORD-LATE"})) is False
+    assert _row("cart-mortal") is None
+    assert asyncio.run(store.create("orders", {"id": _key("cart-mortal"), "userId": USER, "orderReference": "ORD-LATE"}))
+
+
+# --------------------------------------------------------------------------------
+# A key that cannot be read is never taken as "no fence, no order"
+# --------------------------------------------------------------------------------
+
+def test_a_key_unreadable_before_paying_is_left_to_the_insert_which_refuses_the_fence(client, rail, monkeypatch):
+    """The check before paying is best effort: a key it cannot read is not called fenced, and the
+    payment goes ahead — the insert then meets the fence and refuses, as the backstop does."""
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    _plant(cart_id, token="tok-earlier-release")
+    real_read = store.read
+    failed: dict = {}
+
+    async def first_key_read_fails(container, item_id, user_id=None):
+        if container == "orders" and not failed:
+            failed["once"] = True
+            raise RuntimeError("offline injected store outage")
+        return await real_read(container, item_id, user_id)
+
+    monkeypatch.setattr(store, "read", first_key_read_fails)
+    _agree()
+    result = _confirm(cart_id, hold_id)
+    _refused(result, "order_fenced")
+    assert failed == {"once": True} and _sales() == []
+
+
+def test_an_insert_whose_key_cannot_be_read_is_unrecorded_not_fenced_absent_or_ordered(clean_store, monkeypatch):
+    """When the store refuses the create and every read of the key fails, what is there is not
+    known: ``unrecorded``, never ``fenced``, ``absent`` or ``exists``."""
+    store.set_current_user(USER)
+
+    async def refused(container, doc):
+        return False
+
+    async def unreadable(container, item_id, user_id=None):
+        raise RuntimeError("offline injected store outage")
+
+    monkeypatch.setattr(store, "create", refused)
+    monkeypatch.setattr(store, "read", unreadable)
+    order = {"id": _key("cart-dark"), "userId": USER, "confirmationId": "cnf-dark"}
+    assert asyncio.run(checkout._insert_order(order)) == ("unrecorded", None)
+
+
+# --------------------------------------------------------------------------------
+# The inventory: every reader and deleter of orders tells a fence from an order
+# --------------------------------------------------------------------------------
+
+#: Each function in this application that reads, writes or deletes the orders container by name.
+#: A new one fails the test below until it has been made to tell a fence from an order.
+_REVIEWED = {
+    "outcome.py": {"durable_order"},
+    "planner.py": {"_void_order"},
+    "tools/cart.py": {"_refuse_if_ordered"},
+    "tools/checkout.py": {"_insert_order", "_order_key_fenced", "_resume_committed_order", "recover_order",
+                          "confirm_checkout", "get_order", "_derive_history"},
+}
+
+
+def _order_store_calls() -> dict[str, dict[str, str]]:
+    """{module: {function: source}} for each innermost function calling ``store.<op>("orders", ...)``."""
+    found: dict[str, dict[str, str]] = {}
+    for path in sorted(SOURCE.rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        stack: list[ast.AST] = []
+
+        class Visit(ast.NodeVisitor):
+            def _function(self, node):
+                stack.append(node)
+                self.generic_visit(node)
+                stack.pop()
+
+            visit_FunctionDef = visit_AsyncFunctionDef = _function
+
+            def visit_Call(self, node):
+                target = node.func
+                if (isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name)
+                        and target.value.id == "store" and node.args and isinstance(node.args[0], ast.Constant)
+                        and node.args[0].value == "orders" and stack):
+                    fn = stack[-1]
+                    found.setdefault(path.relative_to(SOURCE).as_posix(), {})[fn.name] = ast.get_source_segment(text, fn)
+                self.generic_visit(node)
+
+        Visit().visit(ast.parse(text))
+    return found
+
+
+def test_every_function_that_reads_or_deletes_orders_tells_a_fence_from_an_order():
+    """The orders container is read, written or deleted by name in exactly the reviewed functions,
+    and each of them consults the fence module. (The payment provider reads it through
+    ``BUSINESS_RECORDS``; its fence handling is tested in test_payments.py.)"""
+    found = _order_store_calls()
+    assert {module: set(functions) for module, functions in found.items()} == _REVIEWED
+    unaware = [f"{module}:{name}" for module, functions in found.items() for name, source in functions.items()
+               if "fence." not in source]
+    assert unaware == []
+
+
+def test_nothing_in_this_build_creates_or_replaces_a_fence_or_opens_the_release_gate():
+    """The producer and replacement are not built: no module but the fence module itself builds a
+    fence document or writes fence lineage, and no release proof kind is accepted."""
+    assert provider.RELEASE_PROOFS == frozenset()
+    builders = [path.relative_to(SOURCE).as_posix() for path in SOURCE.rglob("*.py")
+                if path.name != "fence.py" and ("fence_document(" in path.read_text(encoding="utf-8")
+                                                or "fence.LINEAGE" in path.read_text(encoding="utf-8"))]
+    assert builders == []

@@ -1097,6 +1097,11 @@ _GUARDRAIL_TEXT: dict[str, str] = {
     # Fires for two endings, released or unresolved, so it names both rather than guess
     # which one the traveller met; the reply itself says which.
     "booking_not_finalized": "Nothing was booked after the payment was authorized: either the payment was released, or it needs follow-up and funds may be held until then.",
+    # The trip's booking can no longer be written: its place was closed for good after an
+    # earlier payment was released. Before paying, nothing is used or sent; after, the reply
+    # says what the payment holds.
+    "booking_place_fenced": "This trip's booking can no longer be written, so your approval was not used and nothing was sent.",
+    "booking_fenced": "Nothing was booked, and nothing can be for this trip: either nothing was charged, or the payment needs follow-up and funds may be held until then.",
     # The only entry here that describes a repair rather than a refusal, and the
     # sentence leads with the half the traveller actually needs: the booking is fine.
     # What happened underneath — a trip record left behind by an interrupted write and

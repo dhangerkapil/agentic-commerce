@@ -89,7 +89,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, TypeVar
 
 from .. import store, telemetry
-from . import assurance, contract, ledger, processor
+from . import assurance, contract, fence, ledger, processor
 from .assurance import AssuranceError, AssuranceEvidence
 from .contract import ContractError
 from .jose import Signer
@@ -117,14 +117,16 @@ BUSINESS_RECORDS = {"order": "orders", "booking": "bookings"}
 #: The kinds of proof — that a finalization claim's order or booking is absent and can no
 #: longer be written — which this build produces. A claim is given back only with one, and a
 #: reversal re-checks it before relying on the release. None is produced yet: the fenced-key
-#: release (docs/13, "Releasing an authorization after an ambiguous write") is designed, not
-#: built. Until it is, an ``absent`` is recorded as ``uncertain`` whoever asserts it, and the
-#: authorization stays held — the conservative half of that mechanism, not the mechanism.
+#: release (docs/13, "Releasing an authorization after an ambiguous write") is not built — only
+#: its compatibility half is (:mod:`.fence`). Until it is, an ``absent`` is recorded as
+#: ``uncertain`` whoever asserts it, and the authorization stays held. Naming a kind here is
+#: never enough on its own: a proof is relied on only when the fence it names is read back, at
+#: its version, for that claim (:meth:`VisaSandboxProvider._release_proof_holds`).
 RELEASE_PROOFS: frozenset[str] = frozenset()
 
 
 def release_proven(proof: Any) -> bool:
-    """Whether ``proof`` is of a kind :data:`RELEASE_PROOFS` names."""
+    """Whether ``proof`` is of a kind :data:`RELEASE_PROOFS` names: the first gate, never the last."""
     return isinstance(proof, dict) and proof.get("kind") in RELEASE_PROOFS
 
 
@@ -1604,7 +1606,9 @@ class VisaSandboxProvider:
         from before that protocol is refused — ``legacy_writer_unfenced`` — before the
         processor's credentials are read and before anything is written or sent, and stays
         held: such a writer may still land the order, and nothing this build can do yet proves
-        that it will not (docs/13, "Releasing an authorization after an ambiguous write").
+        that it will not (docs/13, "Releasing an authorization after an ambiguous write"). A
+        fence at the purchase's key is relied on only by the release whose verified proof names
+        it; any other is refused as ``business_record_fenced``, and the money stays held.
         """
         principal = self._principal()
         doc = await ledger.read(business_ref, principal.user_id)
@@ -1626,20 +1630,30 @@ class VisaSandboxProvider:
             return {"reversed": False, "reason": "order_recorded" if held.get("state") == "recorded"
                     else "order_being_recorded"}
         # A claim given back says the order is absent and can no longer be written only with a
-        # proof of a kind this build produces (``RELEASE_PROOFS``). One given back without — by
-        # an earlier build, or asserted by hand — says only what its writer saw, and that
-        # writer's insert may still land.
-        if this_attempt and not release_proven(held.get("releaseProof")):
+        # proof of a kind this build produces (``RELEASE_PROOFS``), borne out by the fence it names,
+        # read back now. One given back without — by an earlier build, or asserted by hand — says
+        # only what its writer saw, and that writer's insert may still land.
+        if this_attempt and not await self._release_proof_holds(
+            doc, attempt=held.get("attempt"), token=str(held.get("token") or ""), proof=held.get("releaseProof"),
+        ):
             return {"reversed": False, "reason": "release_unproven"}
         # Otherwise no claim for this attempt says anything: none was taken — its writer stopped
         # after the payment, or has yet to claim and will then be refused — or the record
         # predates claims. The order or booking itself is read, and the authorization it may
         # have paid for is released only if it is not on file. A row that exists — legacy or
-        # not — keeps the money held; a row that cannot be read keeps it held too.
+        # not — keeps the money held; a row that cannot be read keeps it held too. A fence at
+        # the key is no order, but it is relied on only by the release whose proof names it,
+        # just verified: one this purchase's own claim did not release on keeps the money held.
         on_file = await self._business_record(doc)
         if on_file == "exists":
             return {"reversed": False, "reason": "order_recorded"}
-        if on_file != "absent":
+        if this_attempt:
+            if on_file != "fenced":
+                return {"reversed": False,
+                        "reason": "release_unproven" if on_file == "absent" else "business_record_unverified"}
+        elif on_file == "fenced":
+            return {"reversed": False, "reason": "business_record_fenced"}
+        elif on_file != "absent":
             return {"reversed": False, "reason": "business_record_unverified"}
         # Absent is not enough on its own. The step below excludes every writer that claims
         # first; a writer from before claims existed does not, and may still land the order
@@ -1680,22 +1694,58 @@ class VisaSandboxProvider:
             return {"reversed": True, "state": ledger.REVERSED, "report": "not_implemented"}
         return {"reversed": False, "reason": "reversal_not_sent" if verdict == "NOT_SENT" else "reversal_unresolved"}
 
-    async def _business_record(self, doc: dict[str, Any]) -> str:
-        """Whether the order or booking this purchase paid for is on file: ``exists``,
-        ``absent``, or ``unverified`` when it cannot be read or this record does not say where
-        it would be. Read in its owner's partition, by the purchase's business reference."""
+    @staticmethod
+    def _business_key(doc: dict[str, Any]) -> tuple[str, str, str] | None:
+        """Where the order or booking this purchase paid for is kept — its container, its id (the
+        purchase's business reference) and its owner's partition — or ``None`` when this record
+        does not say."""
         container = BUSINESS_RECORDS.get(str((doc.get("purchase") or {}).get("domain") or ""))
         recovery = doc.get("recovery") if isinstance(doc.get("recovery"), dict) else {}
         record_id = str(recovery.get("id") or doc.get("businessRef") or "")
         owner = str(recovery.get("userId") or doc.get("userId") or "")
         if not container or not record_id or not owner:
+            return None
+        return container, record_id, owner
+
+    async def _business_record(self, doc: dict[str, Any]) -> str:
+        """Whether the order or booking this purchase paid for is on file: ``exists``; ``fenced``
+        when its key holds a fence — no purchase is on file there, and none can be written while
+        it stands; ``absent``; or ``unverified`` when it cannot be read or this record does not
+        say where it would be. Read in its owner's partition, by the purchase's business reference."""
+        where = self._business_key(doc)
+        if where is None:
             return "unverified"
         try:
-            row = await store.read(container, record_id, owner)
+            row = await store.read(*where)
         except Exception:  # noqa: BLE001 - not read, so not known to be absent
             logger.warning("payments: the order or booking a payment paid for could not be read", exc_info=True)
             return "unverified"
-        return "exists" if row else "absent"
+        if not row:
+            return "absent"
+        return "fenced" if fence.is_fence(row) else "exists"
+
+    async def _release_proof_holds(self, doc: dict[str, Any], *, attempt: Any, token: str, proof: Any) -> bool:
+        """Whether ``proof`` shows, now, that this purchase's order or booking is absent and can no
+        longer be written.
+
+        Of a kind this build produces (:data:`RELEASE_PROOFS`), and borne out by the fence it
+        names, read back at the purchase's key: its durable identity, owner, attempt, this claim's
+        token and its version (:func:`.fence.proves_release`). A fence that cannot be read proves
+        nothing. With :data:`RELEASE_PROOFS` empty, as in this build, nothing is proven.
+        """
+        if not release_proven(proof):
+            return False
+        where = self._business_key(doc)
+        if where is None:
+            return False
+        container, record_id, owner = where
+        try:
+            row = await store.read(container, record_id, owner)
+        except Exception:  # noqa: BLE001 - not read, so not borne out
+            logger.warning("payments: the fence a release proof names could not be read", exc_info=True)
+            return False
+        return fence.proves_release(proof, row, container=container, purchase=record_id, owner=owner,
+                                    attempt=attempt, token=token)
 
     async def committed_purchase(self, business_ref: str) -> dict[str, Any]:
         """What this caller's record says about the money, and whether its order can be written. Read-only.
@@ -1812,11 +1862,13 @@ class VisaSandboxProvider:
         has moved to another attempt, or while one is under way, whose own writes this one
         would otherwise make fail.
 
-        ``proof`` is that durable proof, and it must be of a kind this build produces
-        (:data:`RELEASE_PROOFS`); it is kept with the release, and a reversal checks it again.
-        An ``absent`` without one — asserted by hand, or by a caller that only looked — is
-        recorded as ``uncertain``. No kind is produced yet, so in this build no claim is
-        released: the money stays held until the order or booking is written."""
+        ``proof`` is that durable proof: of a kind this build produces (:data:`RELEASE_PROOFS`),
+        and borne out by the fence it names, read back now for this claim
+        (:meth:`_release_proof_holds`). It is kept with the release, and a reversal checks it
+        again. An ``absent`` without one — asserted by hand, by a caller that only looked, or with a
+        proof of the right kind whose fence is not there as it says — is recorded as
+        ``uncertain``. No kind is produced yet, so in this build no claim is released: the money
+        stays held until the order or booking is written."""
         principal = self._principal()
         for _ in range(self._FINALIZE_ROUNDS):
             doc = await ledger.read(business_ref, principal.user_id)
@@ -1841,7 +1893,10 @@ class VisaSandboxProvider:
                 if held.get("token") != token or held.get("state") != "inserting":
                     return {"state": "superseded"}
                 if outcome == "absent":
-                    kept = "taken_over" if held.get("tookOver") else "" if release_proven(proof) else "release_unproven"
+                    if held.get("tookOver"):
+                        kept = "taken_over"
+                    elif not await self._release_proof_holds(doc, attempt=current, token=token, proof=proof):
+                        kept = "release_unproven"
                 released = outcome == "absent" and not kept
                 ended = {**held, "state": "released" if released else "uncertain", "endedAt": self._clock()}
                 if released:

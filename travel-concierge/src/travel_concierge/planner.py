@@ -44,6 +44,7 @@ from .config import settings
 from .pricing import customer_wording
 # Imported for the document-id contract alone: a reversal has to address the exact
 # booking ``confirm_booking`` wrote, and that id is a function of the itinerary.
+from .payments import fence
 from .tools import booking
 
 logger = logging.getLogger(__name__)
@@ -878,8 +879,18 @@ async def _void_booking(itinerary_id: str, reference: str) -> str:
     # 1. The booking document. Absent is not an error: a previous attempt may have
     #    deleted it. It is only evidence of success once the itinerary agrees, which is
     #    what the step below establishes.
+    #
+    #    A row that holds its key for good is never deleted, whichever rail paid: a fence is
+    #    no booking, and stays; a booking that replaced a fence stays too, because an empty
+    #    key would let the create the fence stopped land after all. And only the version read
+    #    is deleted, so a row that changed since — or became a fence — is never removed on an
+    #    older read.
     document_id = booking.booking_document_id(itinerary_id)
     row = await store.read("bookings", document_id)
+    if fence.protects_key(row):
+        if not fence.is_fence(row):
+            return "the booking holds a fenced key, so it is not deleted"
+        row = None
     if row is None:
         itinerary = await store.read("itineraries", itinerary_id)
         if itinerary is None:
@@ -899,7 +910,10 @@ async def _void_booking(itinerary_id: str, reference: str) -> str:
         # is not something this guard does on its own: the booking stays, flagged.
         return "the booking was paid through a real payment provider; its authorization is not reversed automatically"
 
-    await store.delete("bookings", document_id)
+    try:
+        await store.delete("bookings", document_id, if_match=str(row.get("_etag") or ""))
+    except store.PreconditionFailed:
+        return "the booking changed while it was being reversed, so nothing was deleted"
 
     # 2. The itinerary, whether this pass deleted the booking or an earlier one did.
     itinerary = await store.read("itineraries", itinerary_id)

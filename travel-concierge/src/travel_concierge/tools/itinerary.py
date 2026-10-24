@@ -96,12 +96,14 @@ async def _refuse_if_booked(doc: dict[str, Any]) -> dict[str, Any]:
         # the dependency has to run in one direction at import time and the other at call
         # time. The ledger knowledge stays in the ledger's own module; only the chokepoint
         # is here.
+        from ..payments import fence
         from .booking import _reconcile_itinerary, booking_document_id
 
         ledger = await store.read(
             "bookings", booking_document_id(str(doc.get("id") or ""))
         )
-        if not ledger:
+        # A fence at the key is not a booking: the trip is still a draft.
+        if not ledger or fence.is_fence(ledger):
             return doc
         doc = await _reconcile_itinerary(doc, ledger)
 

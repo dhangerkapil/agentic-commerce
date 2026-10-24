@@ -107,6 +107,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .. import payments, policy, pricing, store, telemetry
+from ..payments import fence
 from . import ToolError, travel_tool
 from .itinerary import _KIND_TO_FIELD, _load, _save, _summarise
 
@@ -310,8 +311,8 @@ async def _resume_committed_booking(
     repaired first: the disagreement is real whoever noticed it, and a refusal that left
     the trip showing "draft" would be the same silent damage under a different code.
 
-    Returns ``None`` when no booking exists, which is the other crash window — the token
-    was redeemed and the process stopped before the ledger row. On the simulated rail
+    Returns ``None`` when no booking exists — a fence at its key is not one — which is the
+    other crash window: the token was redeemed and the process stopped before the ledger row. On the simulated rail
     nothing was committed there, so the existing refusal is the correct answer and this
     does not interfere with it. On a real payment rail the payment may already be
     authorized: the caller then asks :func:`_refuse_if_payment_outstanding`, and the
@@ -319,7 +320,7 @@ async def _resume_committed_booking(
     kept, never by paying again.
     """
     ledger = await store.read("bookings", booking_document_id(itinerary_id))
-    if not ledger:
+    if not ledger or fence.is_fence(ledger):
         return None
 
     saved = await _reconcile_itinerary(doc, ledger)
@@ -436,10 +437,12 @@ async def _insert_booking(booking: dict[str, Any]) -> tuple[str, dict[str, Any] 
 
     ``created``: this call wrote it. ``exists``: a booking for this itinerary already names
     this confirmation, so an earlier try whose answer was lost did write it. ``conflict``: a
-    booking names another confirmation (that row is returned). When every try raised, one
-    read decides what is known: ``exists`` or ``conflict`` as above, ``absent`` when the
-    read finds no booking, and ``unrecorded`` when the read fails too — never read as "not
-    booked".
+    booking names another confirmation (that row is returned). ``fenced``: the itinerary's
+    booking key holds a fence (``payments.fence``) — this booking was not written, and cannot
+    be while the fence stands, so it is never "already booked" and the fence is not returned.
+    When every try raised, one read decides what is known: ``exists``, ``conflict`` or
+    ``fenced`` as above, ``absent`` when the read finds no booking, and ``unrecorded`` when the
+    read fails too — never read as "not booked".
     """
     for attempt in range(BOOKING_INSERT_ATTEMPTS):
         try:
@@ -452,6 +455,8 @@ async def _insert_booking(booking: dict[str, Any]) -> tuple[str, dict[str, Any] 
             if attempt + 1 < BOOKING_INSERT_ATTEMPTS:
                 await asyncio.sleep(0.1 * (attempt + 1))
             continue
+        if fence.is_fence(existing):
+            return "fenced", None
         if existing and str(existing.get("confirmationId") or "") == str(booking.get("confirmationId") or ""):
             return "exists", existing
         return "conflict", existing
@@ -462,15 +467,28 @@ async def _insert_booking(booking: dict[str, Any]) -> tuple[str, dict[str, Any] 
         return "unrecorded", None
     if not existing:
         return "absent", None
+    if fence.is_fence(existing):
+        return "fenced", None
     if str(existing.get("confirmationId") or "") == str(booking.get("confirmationId") or ""):
         return "exists", existing
     return "conflict", existing
 
 
+async def _booking_key_fenced(business_ref: str) -> bool:
+    """Whether this itinerary's booking key holds a fence (``payments.fence``). Best effort: a key
+    that cannot be read is not called fenced here, and the insert refuses a fence on its own."""
+    try:
+        return fence.is_fence(await store.read("bookings", business_ref))
+    except Exception:  # noqa: BLE001 - see the docstring
+        logger.warning("booking: the booking key could not be read for a fence", exc_info=True)
+        return False
+
+
 #: How a booking write ended, as the payment's finalization claim records it. Only a booking
 #: on file ends a claim; every other ending — including ``absent``, a read that found no
 #: booking after inserts that raised and may still be applied — keeps it ``uncertain``, so
-#: the authorization stays held until a recovery writes the booking.
+#: the authorization stays held until a recovery writes the booking. ``fenced`` keeps it too:
+#: no booking can land while the fence stands, but this build releases nothing on a fence.
 _FINALIZED = {"created": "recorded", "exists": "recorded"}
 
 
@@ -617,14 +635,18 @@ async def _refuse_if_payment_outstanding(itinerary_id: str, doc: dict[str, Any] 
     references = {k: v for k, v in (payment.get("references") or {}).items() if k in _PAYMENT_REFERENCE_KEYS}
     if state == "authorized":
         # Whether or not the booking can be rebuilt from the payment's record, the money is
-        # held, and a fresh approval would only risk a second purchase.
-        recoverable = bool(found.get("recoverable"))
+        # held, and a fresh approval would only risk a second purchase. An itinerary whose booking
+        # key holds a fence can have no booking written at all, so its payment needs follow-up too.
+        fenced = await _booking_key_fenced(business_ref)
+        recoverable = bool(found.get("recoverable")) and not fenced
         raise ToolError(
             "payment_previous_attempt_authorized",
             "A payment for this trip was authorized and is held (not captured); its booking is not "
             "recorded yet. Nothing new was sent."
-            + ("" if recoverable else " The booking cannot be rebuilt from the payment's own record, so it "
-               "needs follow-up."),
+            + ("" if recoverable else
+               " Its booking cannot be written: this trip's booking place was closed for good, so it "
+               "needs follow-up." if fenced else
+               " The booking cannot be rebuilt from the payment's own record, so it needs follow-up."),
             "Tell the traveller the payment went through and is held, not captured; "
             + ("that the booking is completed from that payment's own record; " if recoverable else
                "that the booking needs follow-up from that payment's record; ")
@@ -732,6 +754,11 @@ async def recover_booking(itinerary_id: str | None = None) -> dict[str, Any]:
         doc = await _load(itinerary_id)
         business_ref = booking_document_id(itinerary_id)
         existing = await store.read("bookings", business_ref)
+        if fence.is_fence(existing):
+            # No booking is on file: the key holds a fence, and no booking can be written under
+            # it, by this recovery or anyone. Nothing is claimed or written; the payment stays as
+            # its own record says.
+            return {"recovered": False, "state": "refused", "reason": "booking_fenced"}
         if existing:
             # Already written — by the original call, or an earlier recovery. Repaired, not
             # rewritten. Its payment is described as the payment's own record says it stands
@@ -764,6 +791,8 @@ async def recover_booking(itinerary_id: str | None = None) -> dict[str, Any]:
         if inserted == "refused":
             return {"recovered": False, "state": "refused", "reason": claim.get("reason") or "finalization_refused",
                     "ledgerState": claim.get("ledgerState")}
+        if inserted == "fenced":
+            return {"recovered": False, "state": "refused", "reason": "booking_fenced"}
         if inserted in ("unrecorded", "absent"):
             return {"recovered": False, "state": "unknown", "reason": "booking_store_unavailable"}
         if inserted == "conflict":
@@ -1138,6 +1167,22 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
     # starts; if it later cannot be read, this is what still says the spent approval may
     # have paid.
     if payments.keeps_records(str(getattr(rail, "name", ""))):
+        # Before anything is spent or sent: a booking key that holds a fence can take no booking,
+        # so a payment for this trip would only be held with nothing to show for it. Refused while
+        # the approval still stands. A key that cannot be read is left to the insert, which
+        # refuses a fence too.
+        if await _booking_key_fenced(purchase.business_ref):
+            telemetry.guardrail_event(
+                "booking_place_fenced", action="blocked", detail="before_payment",
+                itinerary_id=itinerary_id, provider=rail.name,
+            )
+            raise ToolError(
+                "booking_place_fenced",
+                "This trip's booking can no longer be written: an earlier payment for it was released and "
+                "its booking's place was closed for good. Your approval was not used and nothing was sent.",
+                "Tell the traveller nothing was charged and their approval was not used, and that this trip "
+                "cannot be booked; they can plan a new trip with the same choices.",
+            )
         doc = await _note_payment_attempt(doc, str(confirmation_id), purchase.business_ref, rail.name)
 
     # Redeem by deleting. The delete is the atomic step: if two requests race, exactly
@@ -1242,6 +1287,33 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
                 "Tell the traveller the payment went through and is held, not captured; that the "
                 "booking is completed from that payment's own record, without another authorization; "
                 "and not to confirm again, approve again or request a new booking."
+            ),
+            **_payment_detail(payment),
+        )
+    if inserted == "fenced":
+        # The itinerary's booking key holds a fence: this booking was not written and cannot be
+        # while it stands. Never "already booked", no receipt and no sale event: a fence is not a
+        # booking.
+        telemetry.guardrail_event(
+            "booking_fenced", action="blocked", detail="booking_key_fenced",
+            itinerary_id=itinerary_id, provider=payment.provider,
+        )
+        raise ToolError(
+            "booking_fenced",
+            (
+                "The booking was not written, and cannot be: this trip's booking place was closed for good. "
+                "This sandbox takes no payment."
+                if payment.simulated else
+                "The payment was authorized, but its booking was not written and cannot be: this trip's "
+                "booking place was closed for good. Funds may be held until the payment is followed up. "
+                "Nothing new was sent."
+            ),
+            (
+                "Tell the traveller nothing was booked and nothing was charged, and that this trip cannot be "
+                "booked; they can plan a new trip with the same choices."
+                if payment.simulated else
+                "Tell the traveller nothing was booked, that funds may be held until the payment is followed "
+                "up, and not to confirm again, approve again or request a new booking."
             ),
             **_payment_detail(payment),
         )
@@ -1352,7 +1424,7 @@ async def get_booking(booking_reference: str | None = None) -> dict[str, Any]:
     Args:
         booking_reference: A reference like ``AC-KX39TM``. Omit to list all.
     """
-    rows = await store.query("bookings", limit=20)
+    rows = fence.purchases(await store.query("bookings", limit=20))
     if booking_reference:
         wanted = booking_reference.strip().upper()
         rows = [r for r in rows if str(r.get("bookingReference", "")).upper() == wanted]

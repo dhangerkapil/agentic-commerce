@@ -222,7 +222,18 @@ class MemoryBackend:
     ) -> dict[str, Any]:
         return self._write(container, doc, if_match=if_match)
 
-    async def delete(self, container: str, item_id: str, user_id: str) -> bool:
+    async def delete(self, container: str, item_id: str, user_id: str, *, if_match: str = "") -> bool:
+        """Delete one item; with ``if_match``, only the version the caller read.
+
+        The check and the delete are one step, as in :meth:`_write`. A document that changed
+        since raises :class:`PreconditionFailed`; one already gone, or expired, is ``False``.
+        """
+        if if_match:
+            held = None if self._expired(container, item_id, user_id) else self._data[container].get((item_id, user_id))
+            if held is None:
+                return False
+            if str(held.get("_etag") or "") != if_match:
+                raise PreconditionFailed(f"{container}/{item_id} changed since it was read")
         self._expiry.pop((container, item_id, user_id), None)
         return self._data[container].pop((item_id, user_id), None) is not None
 
@@ -387,22 +398,38 @@ class CosmosBackend:
                 f"{container}/{doc.get('id')} changed since it was read"
             ) from exc
 
-    async def delete(self, container: str, item_id: str, user_id: str) -> bool:
+    async def delete(self, container: str, item_id: str, user_id: str, *, if_match: str = "") -> bool:
         """Delete one item. ``False`` when it was already gone.
 
         The return value carries meaning: the booking gate redeems a confirmation by
         deleting it and treats ``False`` as "someone else redeemed it first". A delete
         that silently succeeded on a missing item would turn a double-submit into two
         bookings.
+
+        With ``if_match``, only the version the caller read is deleted: Cosmos DB answers a
+        delete whose ``If-Match`` no longer matches with 412, raised here as
+        :class:`PreconditionFailed`, so a document that changed since the read — a fence put in
+        its place among them — is never deleted on the strength of an older read.
         """
-        from azure.cosmos.exceptions import CosmosResourceNotFoundError
+        from azure.cosmos.exceptions import CosmosHttpResponseError, CosmosResourceNotFoundError
 
         client = await self._container(container)
         try:
-            await client.delete_item(item=item_id, partition_key=user_id)
+            if if_match:
+                from azure.core import MatchConditions
+
+                await client.delete_item(item=item_id, partition_key=user_id,
+                                         etag=if_match, match_condition=MatchConditions.IfNotModified)
+            else:
+                await client.delete_item(item=item_id, partition_key=user_id)
             return True
         except CosmosResourceNotFoundError:
+            # First: it derives from the class below, and a missing item is "already gone".
             return False
+        except CosmosHttpResponseError as exc:
+            if not (if_match and _is_lost_race(exc)):
+                raise
+            raise PreconditionFailed(f"{container}/{item_id} changed since it was read") from exc
 
     async def create(self, container: str, doc: dict[str, Any]) -> bool:
         """Insert-if-absent. ``False`` means the id was already taken.
@@ -544,7 +571,14 @@ async def upsert(
     return await backend().upsert(container, doc)
 
 
-async def delete(container: str, item_id: str, user_id: str | None = None) -> bool:
+async def delete(container: str, item_id: str, user_id: str | None = None, *, if_match: str = "") -> bool:
+    """Delete one document. With ``if_match``, only if it has not changed since it was read.
+
+    Forwarded only when set, as :func:`upsert` does: a double that predates conditional
+    deletes keeps working on every ordinary path and fails loudly on the one that needs it.
+    """
+    if if_match:
+        return await backend().delete(container, item_id, user_id or current_user(), if_match=if_match)
     return await backend().delete(container, item_id, user_id or current_user())
 
 

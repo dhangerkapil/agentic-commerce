@@ -122,6 +122,9 @@ def commitment_steps(turn_id: str | None = None, owner: str | None = None) -> tu
         # Raised when the itinerary could not record that its approval is about to pay on a
         # rail that keeps payment records: the approval is not redeemed and nothing is sent.
         "payment_not_started",
+        # Raised on such a rail when the itinerary's booking key holds a fence, before anything
+        # is redeemed or sent.
+        "booking_place_fenced",
     }) | PAYMENT_PREFLIGHT_CODES | PAYMENT_SETTLED_WITHOUT_ORDER
     started, settled = False, True
     approved = results = 0
@@ -142,10 +145,13 @@ def commitment_steps(turn_id: str | None = None, owner: str | None = None) -> tu
 
 
 async def durable_booking(itinerary_id: str) -> dict[str, Any] | None:
-    """The stored booking for this itinerary. A reversal deletes it, so present means standing."""
+    """The stored booking for this itinerary. A reversal deletes it, so present means standing.
+    A fence at its key is not one."""
+    from .payments import fence
     from .tools.booking import booking_document_id
 
-    return await store.read("bookings", booking_document_id(itinerary_id)) or None
+    row = await store.read("bookings", booking_document_id(itinerary_id))
+    return None if not row or fence.is_fence(row) else row
 
 
 def public_consent_record(raw: Any) -> dict[str, Any] | None:
