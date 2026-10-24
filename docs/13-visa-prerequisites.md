@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-24 11:18 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-24 12:45 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -24,7 +24,8 @@ both applications):
   store, decides only on authority it still holds, records a purchase as the payment's only when every
   binding ties it to that payment record and attempt, and gives no claim back; a finalization claim, taken
   over or not, given back only on its own fence's exact proof, read back from the store, of a kind this build
-  accepts — and it accepts none; an
+  accepts — and it accepts none; every payment attempt those paths compare named exactly, never rounded or
+  truncated into another; an
   owned, manual recovery that writes the order or booking an authorized payment paid for; manual delivery of
   an owed outcome report that provably never left, with a read-only, owner-scoped report status — a bounded
   list of attempts, and counts over every attempt; and, in the web UI, a pause over any payment the server
@@ -349,13 +350,29 @@ these paths has run against Visa.
   held — the takeover's record, the producer's stage — and stores the proof. A fence that cannot be read
   decides nothing: the claim is left as it was, and `unchanged` is returned. Anything else — no proof, the gate
   closed, a proof naming anything else, a fence gone, rewritten, able to expire, someone else's or malformed, a
-  record no longer authorized, a reversal under way, a claim made for another attempt — ends the claim
-  `uncertain`, saying why, and nothing gives such a claim back. A write whose reply is lost is answered
-  `unrecorded`, never as released; called again with the same token and proof, it finds the release that
-  landed, writing nothing more, or makes it. A claim given back is a local record, not money: the
-  authorization stays authorized and held, the fence stays as it was, and nothing is read from the vault or
-  sent; the reversal is not invoked. No route, planner, tool, writer or scheduler supplies a proof, and
+  record no longer authorized, a reversal under way, a claim made for another attempt or naming none — ends
+  the claim `uncertain`, saying why, and nothing gives such a claim back. A write whose reply is lost is
+  answered `unrecorded`, never as released; called again with the same token and proof, it finds the release
+  that landed, writing nothing more — a readback of that earlier local release, needing the same proof field
+  for field, not a fresh proof: the fence is not read again and no money moves — or makes it. A claim given
+  back is a local record, not money: the authorization stays authorized and held, the fence stays as it was,
+  and nothing is read from the vault or sent; the reversal is not invoked. No route, planner, tool, writer or scheduler supplies a proof, and
   `RELEASE_PROOFS` is empty, so nothing is given back in this build.
+- **Every attempt is named exactly** (`0320d93`, the 11:21 UTC review). Wherever the release, the reversal, a
+  claim or the producer compares one payment attempt with another — the attempt a caller names, the payment
+  record's current attempt, a claim's, a release proof's, a fence's, and each attempt's writer stamp — it is
+  read by one rule, `fence.attempt_number`: an int (never a bool), a float whose value is whole and finite
+  (1.0 names 1, as a JSON number may come back), or the int's canonical decimal text ("1", as the payment
+  references write it). Nothing else names an attempt — 1.5, NaN and infinity, "1.5", "01", " 1", "+1",
+  another script's digits, zero, negatives, a missing field, `None` and every other type — and nothing is
+  rounded, truncated or read leniently: two values name the same attempt only when they are the same number,
+  and the rule never raises. A caller naming no attempt is refused before anything is written
+  (`attempt_invalid`). A payment record or a held claim naming none is refused as well
+  (`record_attempt_invalid`, `claim_attempt_invalid`) — a missing record attempt is no longer taken as 1 —
+  except that a claim being given back on a proof ends `uncertain`, saying so. The reversal refuses either
+  before the processor's credentials are read; a writer stamp naming no attempt vouches for none, so a record
+  without a claim whose attempt names none is refused as unfenced; and the producer refuses, or stops as on a
+  claim no longer its own. A fence document is built only for an attempt so named.
 - **A payment proceeds only on an order or booking key known to be empty.** On the Visa rail, the one rail
   that keeps payment records, the confirm step reads the purchase's key once: before the rail reads any
   credential, before the approval is redeemed, before anything is recorded on the cart or itinerary or in a
@@ -816,6 +833,22 @@ a fence that cannot be read used to end the claim `uncertain`; it now leaves the
 to be found again. Ended `uncertain`, a proven fence's claim could never be given back. Production's
 `RELEASE_PROOFS` stays empty, so this build gives no claim back.
 
+**Correction (2026-10-24, 12:45 UTC).** The review at 11:21 UTC found that the claim return took a fractional
+attempt for the current one: `fence._whole` read an attempt with `int()`, which truncates, so a proof naming
+attempt 1.5 — or a stored fence naming it, with the proof at that fence's version — was taken for attempt 1,
+and `finish_finalization` gave the claim on attempt 1 back. That was with the gate opened in the review's test
+only: no money moved and nothing was sent. The helper predates `c9dd53b`, which made it a release
+boundary. `0320d93` replaces it with the one exact rule above, applied wherever these paths compare an attempt.
+The same truncation had a second copy, `ledger._whole`, behind the reversal's writer-stamp check, where a
+stamp, a record or an earlier attempt naming 2.5 or 1.5 vouched for attempt 2 or 1; it uses the same rule
+now. So do the provider's and the producer's own readings of the caller's, the record's and a claim's
+attempt, which truncated too, raised on text such as "1.5", and took a missing record attempt as 1. A
+whole-valued float such as 1.0 still names its attempt — it is exactly that number — and a bool, as before,
+never does. No accepted test's assertions changed; the writer-stamp test gained three cases. Also corrected:
+`ledger.py`'s module docstring, which still said a taken-over claim is never given back, and two places in
+`provider.py` that called `RELEASE_PROOFS` kinds the build "produces" rather than accepts. Production's
+`RELEASE_PROOFS` stays empty.
+
 ## Releasing an authorization after an ambiguous write
 
 **The compatibility half, an offline producer and the proof-gated return of a claim are built; none releases
@@ -866,7 +899,8 @@ is accepted, so no claim is given back.
      reads the fence back and checks every field (built). A claim that took over another is given back on
      this proof, because the fence stops the writer it took over as well (built in `c9dd53b`; before it, a
      taken-over claim was kept, proof or not). The release is written conditional on the version read before
-     the fence, so a claim taken over, or a record moved on, meanwhile gives nothing back.
+     the fence, so a claim taken over, or a record moved on, meanwhile gives nothing back; and since
+     `0320d93` every attempt it compares is read exactly.
   5. The reversal reads the fence again — present, with the same container, key, owner, attempt, token and
      version, never expiring — and then reads the key once more, which must still hold it, before its
      conditional step (built). Only this proof would lift the refusal for a purchase from before claims existed;
@@ -999,8 +1033,16 @@ the statement:
   hand, with the money held. After a release, a writer that claims the same attempt afresh — a checkout or
   booking delayed before its claim, when the claim given back was a fresh one — replaces the released claim,
   so the record no longer shows the release; its insert then meets the fence and its claim ends uncertain,
-  with the money held. This round's tests never invoke the reversal after a release, and nothing here claims
-  a legacy release or an end-to-end completion.
+  with the money held. The tests invoke the reversal after a release only to show it refused — on an attempt
+  that names none — with nothing read from the vault, written or sent; none lets it proceed, and nothing here
+  claims a legacy release or an end-to-end completion.
+- **Attempt numbers.** The rule was checked against Python values in the in-memory store. How Cosmos DB returns
+  a stored attempt has not been observed: an int or a whole-valued float names it, and anything else is
+  refused, never rounded — so a store that returned something else would stop claims, releases and reversals
+  rather than misdirect one. Paths that number or report an attempt without comparing a proof, a fence or a
+  claim — execution, reconciliation, report delivery and status, and the reopen that numbers the next attempt
+  — still read it as before; an attempt they let through that names none is refused by the exact checks before
+  any claim, release or reversal relies on it.
 - **A stopped process.** The purchase and consent are stored before anything is sent, and a finalization claim
   left by a stopped writer can be taken over, because the insert is insert-if-absent under the same id; a
   claim taken over is given back only on a proof whose fence stops the writer it took over, and none is
