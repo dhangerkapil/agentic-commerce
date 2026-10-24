@@ -14,13 +14,18 @@ interface Props {
   locked: boolean
   /** Locked because this tab's record of an earlier approval can't be read, not because a known one is unresolved. */
   unreadable?: boolean
+  /**
+   * Locked over a payment held, or possibly held, with no booking written for it: why, as a
+   * clause (`followup.PAUSE`). Empty when the lock is about an approval instead.
+   */
+  pause?: string
   /** The saved session is still being read back, so nothing may be sent yet. */
   restoring: boolean
   onSend: (text: string) => void
   onStop: () => void
 }
 
-export function Composer({ busy, locked, unreadable = false, restoring, onSend, onStop }: Props) {
+export function Composer({ busy, locked, unreadable = false, pause = '', restoring, onSend, onStop }: Props) {
   const [text, setText] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
 
@@ -60,7 +65,9 @@ export function Composer({ busy, locked, unreadable = false, restoring, onSend, 
           placeholder={locked
             ? unreadable
               ? "Paused until this tab's approval record can be read…"
-              : 'Paused until we know what happened to your last confirmation…'
+              : pause
+                ? 'Paused until this payment is settled…'
+                : 'Paused until we know what happened to your last confirmation…'
             : restoring
               ? 'Restoring your conversation…'
               : 'Where would you like to go? Add dates, budget and who is travelling…'}
@@ -93,7 +100,9 @@ export function Composer({ busy, locked, unreadable = false, restoring, onSend, 
             onClick={send}
             disabled={locked || restoring || !text.trim()}
             title={locked
-              ? unreadable ? "Paused until this tab's approval record can be read." : 'Paused until the outstanding confirmation is settled.'
+              ? unreadable
+                ? "Paused until this tab's approval record can be read."
+                : pause ? 'Paused until this payment is settled.' : 'Paused until the outstanding confirmation is settled.'
               : restoring ? 'Restoring your conversation…' : undefined}
           >
             <Icon name="send" size={16} /> Send
@@ -106,8 +115,10 @@ export function Composer({ busy, locked, unreadable = false, restoring, onSend, 
           ? unreadable
             ? "Paused: this tab can't read its record of an earlier approval. "
               + 'Reading the record again, above, sends nothing.'
-            : 'Paused: a confirmation is outstanding and this page does not know what became of it. '
-              + 'Use the check above — it only reads your trip back, and books nothing.'
+            : pause
+              ? `Paused: ${pause}`
+              : 'Paused: a confirmation is outstanding and this page does not know what became of it. '
+                + 'Use the check above — it only reads your trip back, and books nothing.'
           : <>
               <Icon name="lock" size={12} /> Nothing is booked without your explicit approval
               <span className="composer-keys"> · Enter to send · Shift+Enter for a new line</span>

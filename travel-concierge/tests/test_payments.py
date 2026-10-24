@@ -2786,6 +2786,126 @@ async def test_no_report_is_delivered_while_an_attempt_is_in_flight_on_the_recor
 
 
 # --------------------------------------------------------------------------------
+# Report status: what a purchase's owner may see of the reports it owes Visa
+# --------------------------------------------------------------------------------
+
+_PROJECTION_KEYS = {"report", "reports", "reports_owed", "report_reason", "reversal_report"}
+_ENTRY_KEYS = {"attempt", "current", "status", "reason"}
+
+
+@pytest.mark.parametrize(("report", "status", "deliverable"), [
+    ("pending", "pending", True),
+    ("not_reported", "pending", True),
+    ("report_unknown", "uncertain", False),
+    ("report_tool_error", "uncertain", False),
+], ids=["never-taken", "given-back", "unknown", "tool-error"])
+async def test_report_status_is_the_decision_a_delivery_makes(rail, monkeypatch, report, status, deliverable):
+    """The 22:34Z review: the page could not see that an ordinary authorized purchase still
+    owed Visa its report. The status is the eligibility a delivery decides by — read
+    earlier, and decided again on the exact version that delivery writes."""
+    await _authorized_owing(rail, monkeypatch, report)
+    shown = provider.report_status(await ledger.read(BUSINESS_REF, USER))
+    assert (shown["report"], shown["reports_owed"]) == (status, 1 if deliverable else 0)
+    (entry,) = shown["reports"]
+    assert (entry["attempt"], entry["current"], entry["status"]) == (1, True, status)
+    before = len(rail.mcp.calls("confirmations"))
+    delivered = await rail.provider.deliver_owed_report(BUSINESS_REF)
+    assert delivered["delivered"] is deliverable
+    assert len(rail.mcp.calls("confirmations")) == before + (1 if deliverable else 0)
+    after = provider.report_status(await ledger.read(BUSINESS_REF, USER))
+    assert after["report"] == ("reported" if deliverable else status) and after["reports_owed"] == 0
+
+
+async def test_a_report_taken_by_an_unfinished_delivery_is_shown_in_progress_not_offered(rail, monkeypatch):
+    await _authorized_owing(rail, monkeypatch, "reporting")
+    record = await ledger.read(BUSINESS_REF, USER)
+    taken = float(record["reportAcquisition"]["at"])
+    assert provider.report_status(record, now=taken + 1)["report"] == "in_progress"
+    (entry,) = provider.report_status(record, now=taken + 1)["reports"]
+    assert entry["reason"] == "report_in_progress"
+    # Its actor is presumed gone once longer than any report call has passed; taking it was
+    # safe all along, because a delivery sends only after recording its step.
+    stale = provider.report_status(record, now=taken + provider.REPORT_IN_PROGRESS_S + 1)
+    assert (stale["report"], stale["reports_owed"]) == ("pending", 1)
+
+
+async def test_report_status_lists_an_earlier_attempts_report_apart_from_the_current_one(rail):
+    payer = await _declined_unreported(rail)
+    await rail.instruct(payer, hold="cnf-2")
+    assert (await rail.provider.execute(_purchase(hold="cnf-2"))).status == "authorized"
+    shown = provider.report_status(await ledger.read(BUSINESS_REF, USER))
+    assert shown["reports"] == [{"attempt": 1, "current": False, "status": "pending"},
+                                {"attempt": 2, "current": True, "status": "reported"}]
+    assert (shown["report"], shown["reports_owed"]) == ("pending", 1)
+    assert (await rail.provider.deliver_owed_report(BUSINESS_REF))["attempt"] == 1
+    shown = provider.report_status(await ledger.read(BUSINESS_REF, USER))
+    assert [e["status"] for e in shown["reports"]] == ["reported", "reported"]
+    assert (shown["report"], shown["reports_owed"]) == ("reported", 0)
+
+
+async def test_report_status_never_shows_what_a_report_is_built_from(rail, monkeypatch):
+    await _authorized_owing(rail, monkeypatch, "pending")
+    record = await ledger.read(BUSINESS_REF, USER)
+    shown = provider.report_status(record)
+    assert set(shown) <= _PROJECTION_KEYS
+    assert all(set(e) <= _ENTRY_KEYS for e in shown["reports"])
+    text = json.dumps(shown)
+    secrets = [v for v in record["reportInputs"].values() if len(str(v)) > 3]
+    secrets += [record["processorTransactionId"], TOKEN_NUMBER, CRYPTOGRAM, record["owner"]["user"]]
+    assert secrets and not [s for s in secrets if str(s) in text]
+
+
+async def test_report_status_names_why_an_owed_report_cannot_be_sent_now(rail):
+    payer = await _declined_unreported(rail)
+    await _claim(payer)
+    shown = provider.report_status(await ledger.read(BUSINESS_REF, USER))
+    assert (shown["report"], shown["report_reason"], shown["reports_owed"]) == ("blocked", "attempt_in_progress", 0)
+    assert shown["reports"][0] == {"attempt": 1, "current": False, "status": "blocked", "reason": "attempt_in_progress"}
+
+
+@pytest.mark.parametrize(("fields", "status", "reason"), [
+    ({"report": "pending", "reportInputs": {"orderId": BUSINESS_REF}}, "blocked", "report_inputs_missing"),
+    ({"report": "pending", "state": "unknown", "exposure": "POSSIBLE"}, "blocked", "outcome_not_reportable"),
+    ({"report": "reporting", "steps": [{"op": "report", "state": "dispatching"}]}, "uncertain",
+     "report_may_have_been_sent"),
+    ({"report": "something_new"}, "uncertain", "report_state_unrecognised"),
+    ({"report": "not_applicable"}, "none", ""),
+    ({}, "none", ""),
+], ids=["inputs-missing", "outcome-unknown", "step-may-have-left", "unrecognised", "not-owed", "never-set"])
+async def test_report_status_never_offers_a_report_a_delivery_would_refuse(payer, fields, status, reason):
+    shown = provider.report_status(_settled_record(payer, **fields))
+    (entry,) = shown["reports"]
+    assert (shown["report"], entry["status"], entry.get("reason", ""), shown["reports_owed"]) == (status, status, reason, 0)
+
+
+async def test_a_reversal_report_is_named_apart_from_the_outcome_reports(payer):
+    reversed_ = _settled_record(payer, state="reversed", exposure="NONE", report="reported",
+                                reversalReport="not_implemented")
+    shown = provider.report_status(reversed_)
+    assert (shown["report"], shown["reports_owed"], shown["reversal_report"]) == ("reported", 0, "not_implemented")
+    await store.upsert("payments", reversed_)
+    # A later attempt does not make the earlier reversal's report owed by anyone else.
+    claim = await _claim(payer)
+    assert provider.report_status(claim.doc)["reversal_report"] == "not_implemented"
+    assert provider.report_status(_settled_record(payer, report="reported")).get("reversal_report") is None
+
+
+def test_report_status_is_empty_for_anything_that_is_not_a_purchase_record():
+    assert provider.report_status(None) == {} and provider.report_status({"kind": "spent"}) == {}
+
+
+@pytest.mark.parametrize("fields", [
+    {"attempt": "x"},
+    {"report": "pending", "steps": ["not a step"]},
+    {"earlierReports": [{"attempt": "y", "report": "pending"}]},
+], ids=["attempt", "step", "earlier-attempt"])
+async def test_report_status_claims_nothing_for_a_record_it_cannot_read(payer, fields):
+    """A malformed record says nothing about its reports — and a page reading a receipt
+    still gets the receipt, rather than an error from its report status."""
+    assert provider.report_status(_settled_record(payer, **fields)) == {}
+
+
+# --------------------------------------------------------------------------------
 # One report acquisition, held at the exact version its own write produced
 # --------------------------------------------------------------------------------
 

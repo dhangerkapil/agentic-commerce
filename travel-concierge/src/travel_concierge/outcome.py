@@ -55,8 +55,11 @@ async def payment_state(itinerary_id: str) -> dict[str, Any] | None:
 
     An unreadable ledger is nothing on the simulated rail, which never writes one, and an
     unknown outcome on a real rail, where it is the only record of a payment in flight.
+    ``reference`` is the itinerary the purchase is for — what the manual routes are asked
+    about — and the outcome reports it owes Visa come with it
+    (:func:`payments.report_status`), whatever the money did; never their inputs.
     """
-    from .payments import get_provider, ledger
+    from .payments import get_provider, ledger, report_status
     from .tools.booking import booking_document_id
 
     try:
@@ -68,7 +71,7 @@ async def payment_state(itinerary_id: str) -> dict[str, Any] | None:
     if not row:
         return None
     return {"state": row.get("state"), "provider": row.get("provider"), "attempt": row.get("attempt"),
-            "exposure": row.get("exposure")}
+            "exposure": row.get("exposure"), "reference": itinerary_id, **report_status(row)}
 
 
 def _payment_unsettled(payment: dict[str, Any] | None) -> bool:
@@ -279,7 +282,9 @@ async def session_commerce(session_id: str, user_id: str) -> dict[str, Any]:
         }
         payment = await payment_state(str(itinerary["id"]))
         if payment is None and _attempted_on_real_rail(itinerary):
-            payment = {"state": "unknown", "provider": "", "attempt": None, "exposure": "POSSIBLE"}
+            # No record to report on, so no report status either: absent, not "none owed".
+            payment = {"state": "unknown", "provider": "", "attempt": None, "exposure": "POSSIBLE",
+                       "reference": str(itinerary["id"])}
         if payment:
             restored["payment"] = payment
         return restored
@@ -295,17 +300,19 @@ async def current_payment(itinerary_id: str, recorded: dict[str, Any]) -> dict[s
     reconciliation can change that afterwards, and the payment record is the authority. A
     simulated receipt took no payment and is returned as it is. Neither record is rewritten.
     A real-rail receipt whose payment record cannot be read is ``unverified``, never assumed
-    to still be held or to hold nothing.
+    to still be held or to hold nothing. The receipt names the itinerary its purchase was for
+    (``reference``) and, when the record was read, the outcome reports that purchase owes
+    Visa (:func:`payments.report_status`) — an ordinary paid receipt can still owe one.
     """
     if recorded.get("simulated") is not False:
         return recorded
-    from .payments import keeps_records, ledger
+    from .payments import keeps_records, ledger, report_status
     from .tools.booking import booking_document_id
 
     if not keeps_records(str(recorded.get("provider") or "")):
         return recorded
 
-    now = {**recorded, "recorded_status": recorded.get("status")}
+    now = {**recorded, "recorded_status": recorded.get("status"), "reference": itinerary_id}
     try:
         record = await ledger.read(booking_document_id(itinerary_id))
     except Exception:  # noqa: BLE001 - unread is unverified, not settled either way
@@ -313,6 +320,7 @@ async def current_payment(itinerary_id: str, recorded: dict[str, Any]) -> dict[s
         record = None
     if not record:
         return {**now, "status": "unverified", "exposure": "POSSIBLE"}
+    now.update(report_status(record))
     state = str(record.get("state") or "unknown")
     reversal_begun = any(s.get("op") == "reverse" and s.get("state") != "not_sent" for s in record.get("steps") or [])
     if state == "authorized" and not reversal_begun:

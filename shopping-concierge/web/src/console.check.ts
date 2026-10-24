@@ -21,7 +21,10 @@ import type { OutcomeState } from './components/Recovery'
 import * as recovery from './recovery'
 import { CONFIRM_ORDER, DECLINE_ORDER, PREPARE_CHECKOUT, REQUEST_CHECKOUT } from './intents'
 import type { SessionState } from './api'
-import { ACTION_LABEL, actionsFor, cancelAnswer, followUpFor, recoverAnswer, reportAnswer, settlesFollowUp } from './followup'
+import {
+  ACTION_LABEL, CHECK_LABEL, cancelAnswer, followUpFor, mergePayment, offersReport, pauses, recoverAnswer,
+  recoverUnanswered, reportAnswer, reportOf, reportUnanswered, settlesFollowUp, showsReport,
+} from './followup'
 
 const { renderToStaticMarkup } = server as typeof import('react-dom/server')
 
@@ -588,10 +591,63 @@ const noop = () => undefined
     followUpFor({ rail: visa, order: receipt('authorized') }) === null
     && followUpFor({ rail: visa, order: receipt('simulated', true) }) === null)
 
-  expect('follow-up: a held payment offers recording and the owed report; an unresolved one only recording; none for nothing held',
-    actionsFor('held').join() === 'recover,report' && actionsFor('unresolved').join() === 'recover'
-    && actionsFor('not_held').length === 0)
-  const labels = Object.values(ACTION_LABEL).join(' ')
+  // Which evidence decides, by when the page learned it (the 22:34Z review's F5/F6).
+  const held = (seenAt: number, reference = 'cart-a') => ({ state: 'authorized', exposure: 'HELD', reference, seenAt })
+  const read = (cartId: string, fields: Partial<SessionState> = {}) => ({ cart: { cart_id: cartId }, ...fields })
+  expect('merge: a read that carries no payment record keeps the one known — absence settles nothing',
+    mergePayment(held(1), read('cart-a'), 2)?.state === 'authorized'
+    && mergePayment({ state: 'unknown', reference: 'cart-a', seenAt: 1 }, read('cart-a'), 2)?.state === 'unknown')
+  expect('merge: a newer record of the same purchase replaces it, a decline included',
+    mergePayment(held(1), read('cart-a', { payment: { state: 'declined', exposure: 'NONE' } }), 2)?.state === 'declined')
+  expect('merge: a record read before the one known is not newer evidence',
+    mergePayment(held(5), read('cart-a', { payment: { state: 'declined' } }), 4)?.state === 'authorized')
+  expect("merge: another cart's record never takes the place of a payment still open",
+    mergePayment(held(1), read('cart-b', { payment: { state: 'declined' } }), 2)?.reference === 'cart-a')
+  expect('merge: only a receipt for the same purchase ends it, and a record names its own cart',
+    mergePayment(held(1), read('cart-a', { order: receipt('authorized') }), 2) === null
+    && mergePayment(held(1), read('cart-b', { order: receipt('authorized') }), 2)?.reference === 'cart-a'
+    && mergePayment(null, read('cart-c', { payment: { state: 'authorized' } }), 3)?.reference === 'cart-c')
+  expect("precedence: a turn's refusal outranks a record read before the turn",
+    followUpFor({ rail: visa, calls: refused('order_record_unknown'), callsAt: 3, purchase: 'cart-a',
+      payment: { state: 'declined', reference: 'cart-a', seenAt: 2 } })?.kind === 'held')
+  expect("precedence: a record of the same purchase read after the turn supersedes its refusal, settling it",
+    followUpFor({ rail: visa, calls: refused('order_record_unknown'), callsAt: 3, purchase: 'cart-a',
+      payment: { state: 'declined', reference: 'cart-a', seenAt: 4 } }) === null
+    && followUpFor({ rail: visa, calls: refused('payment_outcome_unknown'), callsAt: 3, purchase: 'cart-a',
+      payment: held(4) })?.kind === 'held')
+  expect("precedence: another cart's record never settles this purchase's refusal",
+    followUpFor({ rail: visa, calls: refused('order_record_unknown'), callsAt: 3, purchase: 'cart-a',
+      payment: { state: 'declined', reference: 'cart-b', seenAt: 4 } })?.kind === 'held')
+  expect('precedence: a payment still open for another cart is never displaced by this one\'s receipt',
+    followUpFor({ rail: visa, purchase: 'cart-b', order: receipt('authorized'), payment: held(1) })?.purchase === 'cart-a')
+  expect('pause: a held or unresolved payment pauses the conversation; a receipt not held does not',
+    pauses({ kind: 'held', source: 'x' }) && pauses({ kind: 'unresolved', source: 'x' })
+    && !pauses({ kind: 'not_held', source: 'x' }) && !pauses(null))
+
+  // The owed report: offered on the server's word, read after the last attempt (F2, F3).
+  const owed = (seenAt: number) => reportOf({ state: 'declined', report: 'pending', reports_owed: 1, seenAt })
+  const heldFollowUp = { kind: 'held' as const, source: 'payment:authorized' }
+  expect('report: an owed report is offered after a decline or an ordinary receipt, whatever the money did',
+    offersReport(null, owed(1), 0)
+    && offersReport(null, reportOf({ provider: 'visa_sandbox', simulated: false, status: 'authorized', report: 'pending', seenAt: 1 }), 0))
+  expect('report: after an attempt, only a record read later says it may be offered again',
+    !offersReport(null, owed(3), 4) && offersReport(null, owed(5), 4))
+  expect('report: a held payment whose record says nothing of its report offers it once, the server deciding',
+    offersReport(heldFollowUp, reportOf({ state: 'authorized' }), 0) && !offersReport(heldFollowUp, reportOf({ state: 'authorized' }), 1))
+  for (const status of ['uncertain', 'in_progress', 'blocked', 'reported', 'none']) {
+    expect(`report: a report the record says is ${status} is not offered`,
+      !offersReport(heldFollowUp, reportOf({ state: 'authorized', report: status, seenAt: 2 }), 0))
+  }
+  expect('report: an uncertain, in-progress or blocked report is shown on its own; a settled one is not',
+    showsReport(reportOf({ state: 'authorized', report: 'uncertain' }), 0)
+    && showsReport(reportOf({ state: 'declined', report: 'blocked', report_reason: 'report_inputs_missing' }), 0)
+    && !showsReport(reportOf({ state: 'authorized', report: 'reported' }), 0)
+    && showsReport(reportOf({ state: 'authorized' }), 3) && !showsReport(reportOf({ state: 'authorized', report: 'none' }), 3))
+  expect('report: a reversal Visa has not been told about is named apart, never offered as an outcome report',
+    reportOf({ state: 'reversed', report: 'reported', reversal_report: 'not_implemented' })?.reversal === true
+    && !offersReport(null, reportOf({ state: 'reversed', report: 'reported', reversal_report: 'not_implemented' }), 0))
+
+  const labels = Object.values(ACTION_LABEL).join(' ') + ' ' + CHECK_LABEL
   expect('follow-up: no control offers to confirm, approve or pay', !/\b(confirm|approve|pay|place)\b/i.test(labels))
 
   const recovered = recoverAnswer(200, { recovered: true, state: 'committed', order: { order_reference: 'ORD-CHECK1' } })
@@ -618,6 +674,25 @@ const noop = () => undefined
     !reportAnswer(409, { delivered: false, reason: 'report_in_progress' }).done)
   expect('report: an unpinned schema sends nothing and says the report stays owed',
     reportAnswer(409, { delivered: false, reason: 'payment_contract_not_pinned' }).text.includes('stays owed'))
+  // The route's own post-attempt envelope carries no reason: it is read by its report state.
+  for (const report of ['report_unknown', 'report_tool_error', 'something_new']) {
+    const said = reportAnswer(409, { delivered: false, report, attempt: 1, remaining: 0 })
+    expect(`report: ${report} with no reason is told as possibly delivered, never as unsent`,
+      /may have/.test(said.text) && !/not sent|nothing new was sent|nothing was sent/i.test(said.text) && said.done)
+  }
+  const givenBack = reportAnswer(409, { delivered: false, report: 'not_reported', attempt: 1, remaining: 0 })
+  expect('report: a report given back as never sent is told so, and is still owed',
+    givenBack.text.includes('never left') && givenBack.text.includes('still owed'))
+  expect('report: a lost or unreadable answer is never told as "nothing was sent"',
+    !/nothing (new )?was sent/i.test(reportUnanswered({ status: 0, code: 'unreachable' }))
+    && !/nothing (new )?was sent/i.test(reportUnanswered({ status: 502, code: '' }))
+    && /not known/.test(reportUnanswered({ status: 0, code: 'unreachable' })))
+  expect('report: a request refused before the route ran sent nothing, and says so',
+    reportUnanswered({ status: 401, code: 'auth_required' }).includes('nothing was sent')
+    && reportUnanswered({ status: 422, code: '' }).includes('nothing was sent'))
+  expect('recover: a lost answer says whether the order was recorded is not known, and that recording never pays',
+    recoverUnanswered({ status: 0, code: 'unreachable' }).includes('not known')
+    && recoverUnanswered({ status: 0, code: 'unreachable' }).includes('never pays'))
 
   expect('cancel: the fail-closed intake says why by name and cancels nothing',
     cancelAnswer(409, { accepted: false, code: 'assurance_ceremony_not_configured' }).text.includes('cannot be verified')
