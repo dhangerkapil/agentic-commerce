@@ -202,23 +202,27 @@ def _refuse(reason: str, budget: TurnBudget | None = None) -> None:
 
 
 def _earlier_pending_holds(holds: list[dict[str, Any]], owner: tuple[str, str, str], cart_id: str) -> list[dict[str, Any]]:
-    """Unexpired holds on this cart that this shopper's session prepared in an earlier turn.
+    """The hold on this cart that can still be approved, if this shopper's session prepared
+    it in an earlier turn: at most one.
 
-    A hold must name the turn it was prepared on: without one, "an earlier turn" is unproven.
+    The newest record for the cart decides (``payments.current_hold``), so a hold a later
+    quote replaced, or whose approval was withdrawn, is never offered — even when the sweep
+    that deletes replaced holds failed. A hold must name the turn it was prepared on:
+    without one, "an earlier turn" is unproven.
     """
-    return [
-        row for row in holds
-        if row.get("userId") == owner[0] and row.get("sessionId") == owner[1]
-        and row.get("cartId") == cart_id and row.get("status") == "pending"
-        and row.get("turnId") and row.get("turnId") != owner[2] and float(row.get("expiresAt", 0)) > time.time()
-    ]
+    from .payments import current_hold
+
+    hold = current_hold(holds, cart_id, user_id=owner[0], session_id=owner[1], now=time.time())
+    return [hold] if hold and hold.get("turnId") and hold.get("turnId") != owner[2] else []
 
 
 async def routing_facts() -> dict[str, Any]:
     owner = _owner()
     cart = await store.current_cart(owner[1], owner[0])
-    holds = await store.query("confirmations", owner[0], limit=20) if cart else []
-    pending = bool(cart) and bool(_earlier_pending_holds(holds, owner, cart["id"]))
+    # An ordered cart has no approval waiting, whatever holds remain in the store.
+    open_cart = bool(cart) and cart.get("status") != "ordered"
+    holds = await store.query("confirmations", owner[0], limit=20) if open_cart else []
+    pending = open_cart and bool(_earlier_pending_holds(holds, owner, cart["id"]))
     return {"commerce_status": cart.get("status") if cart else None, "pending_confirmation": pending}
 
 
@@ -240,7 +244,7 @@ async def specialist_context(role: str) -> str:
         + json.dumps(policy.turn_message(), ensure_ascii=False),
         f"- Current cart: {cart['id']} (status: {cart.get('status')})" if cart else "- Current cart: none",
     ]
-    if role == TRANSACTION_SPECIALIST and cart:
+    if role == TRANSACTION_SPECIALIST and cart and cart.get("status") != "ordered":
         holds = _earlier_pending_holds(await store.query("confirmations", owner[0], limit=20), owner, cart["id"])
         if holds:
             newest = max(holds, key=lambda row: float(row.get("createdAt") or 0))

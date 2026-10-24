@@ -116,6 +116,8 @@ def commitment_steps(turn_id: str | None = None, owner: str | None = None) -> tu
         "approval_on_flagged_turn", "no_user_approval", "approval_ambiguous", "approval_conditional",
         "approval_withdrawn", "approval_not_explicit", "approval_not_specific",
         "itinerary_mismatch", "itinerary_changed", "amount_changed",
+        # A hold that is no longer the current one for its itinerary: refused before redemption.
+        "confirmation_superseded",
         "empty_itinerary", "over_limit", "incomplete_itinerary", "no_core_component",
         # Raised when the itinerary could not record that its approval is about to pay on a
         # rail that keeps payment records: the approval is not redeemed and nothing is sent.
@@ -241,25 +243,24 @@ async def reconcile_within(budget_s: float, **kwargs: Any) -> tuple[dict[str, An
 
 
 async def pending_confirmation(session_id: str, user_id: str, itinerary_id: str) -> dict[str, Any] | None:
-    """The newest unexpired hold this session prepared on this itinerary, as the approval card shows it.
+    """The hold this session prepared on this itinerary that can still be approved, as the
+    approval card shows it.
 
-    Named for the page by ``hold_reference`` — a one-way digest of the hold's id, which the
-    assurance intake resolves only among this caller's holds in this conversation — never by
-    the id itself, which is the bearer token the approval is redeemed with and stays here.
-    A hold another one replaced, one that expired, and anyone else's are not this hold.
+    The newest record for the itinerary decides (``payments.current_hold``): a later quote
+    replaces an earlier one, and a decline closes it, even when the sweep that deletes
+    replaced holds, or the decline's marking of an older one, failed — so declining a
+    re-quote never brings back the quote it replaced. Named for the page by
+    ``hold_reference`` — a one-way digest of the hold's id, which the assurance intake
+    resolves only among this caller's holds in this conversation — never by the id itself,
+    which is the bearer token the approval is redeemed with. One that expired, and anyone
+    else's, are not this hold.
     """
-    from .payments import hold_reference
+    from .payments import current_hold, hold_reference
 
-    now = time.time()
-    holds = [
-        row for row in await store.query("confirmations", user_id, limit=20)
-        if row.get("userId") == user_id and row.get("sessionId") == session_id
-        and row.get("itineraryId") == itinerary_id and row.get("status") == "pending"
-        and float(row.get("expiresAt", 0)) > now
-    ]
-    if not holds:
+    rows = await store.query("confirmations", user_id, limit=20)
+    hold = current_hold(rows, itinerary_id, user_id=user_id, session_id=session_id, now=time.time())
+    if hold is None:
         return None
-    hold = max(holds, key=lambda row: float(row.get("createdAt") or 0))
     summary = hold.get("summary") or {}
     return {
         "awaiting_user_confirmation": True,

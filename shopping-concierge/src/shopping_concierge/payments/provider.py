@@ -198,15 +198,18 @@ def instruction_doc_id(hold_id: str) -> str:
 
 #: What a page is given to name one of its own approvals: a one-way digest of the hold's id,
 #: never the id itself. The id is the bearer token a confirmation is redeemed with, and it
-#: never leaves the server. This only names the hold to the assurance intake, which looks
-#: for it among the caller's own holds in the caller's own conversation and then checks it
-#: exactly as it checks an id; on its own it authorizes nothing.
+#: is not put in anything the page is given. This only names the hold to the assurance
+#: intake, which looks for it among the caller's own holds in the caller's own conversation
+#: and then checks it exactly as it checks an id; on its own it authorizes nothing.
 HOLD_REFERENCE_PREFIX = "hold-"
 #: How many of the caller's newest holds a reference is looked for among: the same window
 #: the approval card's own reader takes its newest pending hold from.
 HOLD_REFERENCE_WINDOW = 20
 #: The fields a hold names what it would pay for by: a cart, or an itinerary.
 _HOLD_PURCHASE_KEYS = ("cartId", "itineraryId")
+#: The one status of a hold that can still be approved. A hold that was declined, and the
+#: record of a withdrawn approval, carry another: they are closed.
+HOLD_OPEN = "pending"
 
 
 def hold_reference(hold_id: str) -> str:
@@ -226,24 +229,77 @@ def _hold_issued(hold: dict[str, Any]) -> float:
         return 0.0
 
 
+def _hold_expiry(hold: dict[str, Any]) -> float:
+    try:
+        return float(hold.get("expiresAt") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _hold_rank(hold: dict[str, Any]) -> tuple[float, int]:
+    """Newer first; at the same moment, a closed record before an open one."""
+    return _hold_issued(hold), 0 if hold.get("status") == HOLD_OPEN else 1
+
+
+def _purchase_records(rows: list[dict[str, Any]], purchase: str, user_id: str | None,
+                      session_id: str | None) -> list[dict[str, Any]]:
+    return [row for row in rows if _hold_purchase(row) == purchase
+            and (user_id is None or row.get("userId") == user_id)
+            and (session_id is None or row.get("sessionId") == session_id)]
+
+
+def hold_is_current(hold: dict[str, Any], rows: list[dict[str, Any]], *, user_id: str | None = None,
+                    session_id: str | None = None) -> bool:
+    """Whether ``hold`` can still be approved, as far as ``rows`` show: it is open, it is one
+    of ``rows``, and no record for the same purchase in ``rows`` — of ``user_id`` and
+    ``session_id``, when given — is newer. A later quote replaces it, and a withdrawal or a
+    decline newer than it closes it, whether or not the sweep that deletes replaced holds
+    managed to delete it. Expiry is the caller's to check. ``rows`` are the caller's newest
+    records, newest first: a record newer than ``hold`` is in them whenever ``hold`` is, and a
+    hold older than all of them — one no approval card could show — is not current."""
+    if hold.get("status") != HOLD_OPEN or not any(row.get("id") == hold.get("id") for row in rows):
+        return False
+    rank = _hold_rank(hold)
+    return not any(_hold_rank(row) > rank
+                   for row in _purchase_records(rows, _hold_purchase(hold), user_id, session_id))
+
+
+def current_hold(rows: list[dict[str, Any]], purchase: str, *, user_id: str | None = None,
+                 session_id: str | None = None, now: float | None = None) -> dict[str, Any] | None:
+    """The hold that can still be approved for ``purchase``, or ``None``: the newest of the
+    purchase's records in ``rows``, if it is an open hold — and, with ``now``, unexpired.
+
+    The newest record decides, not the newest open one: a withdrawal record, a declined hold
+    or a newer expired quote closes every older hold for the purchase, so a hold the sweep
+    could not delete is never brought back by removing the one that replaced it.
+    """
+    records = _purchase_records(rows, purchase, user_id, session_id)
+    if not records:
+        return None
+    newest = max(records, key=_hold_rank)
+    if newest.get("status") != HOLD_OPEN or (now is not None and _hold_expiry(newest) <= now):
+        return None
+    return newest
+
+
 async def _owned_hold(handle: str, principal: PaymentPrincipal) -> dict[str, Any] | None:
-    """The caller's own hold that ``handle`` names: its id, as the server names it, or the
-    reference a page was given (:func:`hold_reference`).
+    """The caller's own hold that ``handle`` names — its id, as the server names it, or the
+    reference a page was given (:func:`hold_reference`) — if it can still be approved.
 
     A reference is looked for only among the caller's own newest holds from this
-    conversation, and names only the hold an approval card would show for its purchase:
-    one a later quote on the same cart or itinerary replaced is not it, even where the sweep
-    that retires replaced holds could not. Whatever is found is then checked as an id is.
+    conversation. Either way, the hold must be the current one for its purchase
+    (:func:`hold_is_current`): one a later quote replaced, or whose approval was withdrawn
+    or declined, is not it, even where the sweep that retires replaced holds could not
+    delete it. Whatever is found is then checked as an id is.
     """
-    if not handle.startswith(HOLD_REFERENCE_PREFIX):
-        return await store.read("confirmations", handle, principal.user_id)
     rows = [row for row in await store.query("confirmations", principal.user_id, limit=HOLD_REFERENCE_WINDOW)
             if row.get("userId") == principal.user_id and row.get("sessionId") == principal.session_id]
-    named = next((row for row in rows if hold_reference(str(row.get("id") or "")) == handle), None)
-    if named is None:
-        return None
-    purchase, issued = _hold_purchase(named), _hold_issued(named)
-    if any(row is not named and _hold_purchase(row) == purchase and _hold_issued(row) > issued for row in rows):
+    if handle.startswith(HOLD_REFERENCE_PREFIX):
+        named = next((row for row in rows if hold_reference(str(row.get("id") or "")) == handle), None)
+    else:
+        named = await store.read("confirmations", handle, principal.user_id)
+    if named is None or not hold_is_current(named, rows, user_id=principal.user_id,
+                                            session_id=principal.session_id):
         return None
     return named
 

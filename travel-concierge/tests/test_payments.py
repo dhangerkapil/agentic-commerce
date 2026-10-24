@@ -1958,7 +1958,8 @@ async def _enrol(subject: Rail, payer: principal.PaymentPrincipal) -> None:
 
 
 def _hold(hold: str = "cnf-1") -> dict:
-    return {"id": hold, "userId": USER, "sessionId": SESSION, "totalUsd": 120.0, "expiresAt": time.time() + 600}
+    return {"id": hold, "userId": USER, "sessionId": SESSION, "totalUsd": 120.0, "expiresAt": time.time() + 600,
+            "status": "pending"}
 
 
 async def test_an_instruction_is_created_once_from_evidence_spent_before_it_is_sent(keys, rail):
@@ -2118,6 +2119,83 @@ async def test_the_intake_finds_a_hold_by_its_page_reference_only_among_the_call
     # A malformed issue time on a row of the caller's own neither raises nor names it newer.
     await store.upsert("confirmations", dict(_hold("cnf-8"), cartId="cart-c", createdAt="not-a-time"))
     assert await intake(provider.hold_reference("cnf-8")) == "assurance_ceremony_not_configured"
+    assert [d for d in await _stored() if d.get("kind") in ("assurance", "spent", "instruction")] == []
+    assert rail.sent() == (0, 0)
+
+
+def _record(hold: str, purchase: str = "cart-a", *, at: float, status: str = "pending",
+            session: str = SESSION, user: str = USER, expires: float | None = None) -> dict:
+    """A hold, or — with another status — a closed record, for one purchase."""
+    return {"id": hold, "userId": user, "sessionId": session, "cartId": purchase, "createdAt": at,
+            "expiresAt": at + 600 if expires is None else expires, "status": status, "totalUsd": 120.0}
+
+
+def test_the_newest_record_for_a_purchase_decides_whether_an_approval_is_waiting():
+    """The 02:26Z review: a re-quote's sweep failed, leaving the first quote in the store, and
+    withdrawing the re-quote deleted it — so the first quote, the newest *open* hold left,
+    came back. The newest *record* decides: a later quote replaces an earlier one, and a
+    withdrawal, a decline or a newer expired quote closes every earlier hold for the purchase."""
+    now = time.time()
+    first, second = _record("cnf-1", at=now - 30), _record("cnf-2", at=now - 20)
+    assert provider.current_hold([second, first], "cart-a", now=now) is second
+    assert provider.hold_is_current(second, [second, first]) and not provider.hold_is_current(first, [second, first])
+    # The re-quote was withdrawn: deleted, with the withdrawal recorded as the newest record.
+    withdrawn = _record("wdr-1", at=now - 10, status="closed")
+    assert provider.current_hold([withdrawn, first], "cart-a", now=now) is None
+    assert not provider.hold_is_current(first, [withdrawn, first])
+    # Declined, or a newer quote that expired unused: closed the same way.
+    assert provider.current_hold([dict(second, status="declined"), first], "cart-a", now=now) is None
+    assert provider.current_hold([dict(second, expiresAt=now - 1), first], "cart-a", now=now) is None
+    # A quote after the withdrawal is the one waiting.
+    third = _record("cnf-3", at=now - 5)
+    assert provider.current_hold([third, withdrawn, first], "cart-a", now=now) is third
+    # Another purchase's, conversation's or person's record is not this purchase's.
+    rows = [_record("wdr-2", "cart-b", at=now - 1, status="closed"),
+            _record("wdr-3", at=now - 1, status="closed", session="conv-9"),
+            _record("wdr-4", at=now - 1, status="closed", user="someone-else"), third, withdrawn, first]
+    assert provider.current_hold(rows, "cart-a", user_id=USER, session_id=SESSION, now=now) is third
+    assert provider.hold_is_current(third, rows, user_id=USER, session_id=SESSION)
+    assert provider.current_hold(rows, "cart-b", user_id=USER, session_id=SESSION, now=now) is None
+    # At one moment a closed record outranks an open hold; two open holds are both current.
+    assert provider.current_hold([_record("cnf-5", at=now), _record("wdr-5", at=now, status="closed")],
+                                 "cart-a") is None
+    twin = _record("cnf-6", at=now)
+    assert provider.hold_is_current(twin, [twin, _record("cnf-7", at=now)])
+    # Expiry is the caller's to check: without ``now``, an expired current hold is returned.
+    lapsed = _record("cnf-8", "cart-c", at=now - 700, expires=now - 100)
+    assert provider.current_hold([lapsed], "cart-c") is lapsed
+    assert provider.current_hold([lapsed], "cart-c", now=now) is None
+    # A hold older than every record read — one no approval card could show — is not current.
+    assert not provider.hold_is_current(first, [third, withdrawn])
+
+
+async def test_the_intake_refuses_a_hold_its_purchase_has_moved_past(rail):
+    """The 02:26Z review, at the intake: a hold left in the store after a re-quote that was then
+    withdrawn names nothing — by its id or by its reference — and neither does a declined
+    hold. Another cart's, and another conversation's withdrawal, change nothing here."""
+    provider.set_provider(rail.provider)
+    rail.bind()
+    now = time.time()
+    await store.upsert("confirmations", dict(_hold("cnf-1"), cartId="cart-a", createdAt=now - 30))
+    await store.upsert("confirmations", dict(_hold("cnf-x"), cartId="cart-x", createdAt=now - 25))
+    await store.upsert("confirmations", dict(_hold("cnf-y"), cartId="cart-y", createdAt=now - 20))
+    sample = {"assuranceData": [{"verificationType": "DEVICE", "verificationEntity": "10"}]}
+
+    async def intake(hold_id: str) -> str:
+        answer = await provider.intake_assurance(hold_id=hold_id, intent="create", result=sample)
+        assert answer["accepted"] is False
+        return answer["code"]
+
+    assert await intake(provider.hold_reference("cnf-1")) == "assurance_ceremony_not_configured"
+    await store.upsert("confirmations", _record("wdr-a", at=now - 10, status="closed"))
+    assert await intake("cnf-1") == "hold_not_found"
+    assert await intake(provider.hold_reference("cnf-1")) == "hold_not_found"
+    await store.upsert("confirmations", dict(_hold("cnf-d"), cartId="cart-d", createdAt=now - 5, status="declined"))
+    assert await intake("cnf-d") == "hold_not_found"
+    assert await intake(provider.hold_reference("cnf-d")) == "hold_not_found"
+    await store.upsert("confirmations", _record("wdr-y", "cart-y", at=now - 1, status="closed", session="conv-9"))
+    for untouched in ("cnf-x", "cnf-y"):
+        assert await intake(provider.hold_reference(untouched)) == "assurance_ceremony_not_configured"
     assert [d for d in await _stored() if d.get("kind") in ("assurance", "spent", "instruction")] == []
     assert rail.sent() == (0, 0)
 

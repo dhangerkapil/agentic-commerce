@@ -712,6 +712,50 @@ def confirmation_document(
     }
 
 
+#: The status of the record that an itinerary's approval was closed (:func:`closing_document`).
+CLOSED = "closed"
+
+
+def closing_document(
+    *, user_id: str, session_id: str, itinerary_id: str, closed_by: str,
+    holds: Iterable[dict[str, Any]] = (), now: float | None = None,
+) -> dict[str, Any]:
+    """The record that this itinerary's approval was closed — redeemed for a booking
+    (``closed_by="redemption"``) — kept as the newest record for the itinerary.
+
+    Redeeming deletes the hold, and a deleted hold says nothing about the ones before it. A
+    re-quote retires the earlier hold, but best-effort: if that sweep failed, deleting the
+    replacement would leave the earlier quote looking like the newest one, and it would come
+    back — onto the approval card, and to a bare "yes". Readers decide by the newest record
+    for the itinerary (``payments.current_hold``), so this record closes every earlier hold
+    until a later quote replaces it. A decline needs no such record: it marks the hold
+    itself, which stays. Kept until none of the earlier holds could still be approved — until
+    the latest of their expiries, and at least one confirmation lifetime — and it authorizes
+    nothing. One per itinerary and conversation: a later closing rewrites it.
+    """
+    cfg = settings()
+    now = time.time() if now is None else now
+    expiries = []
+    for hold in holds:
+        try:
+            expiries.append(float(hold.get("expiresAt") or 0))
+        except (TypeError, ValueError):
+            continue
+    until = max([now + cfg.confirmation_ttl_s, *expiries])
+    digest = hashlib.sha256(f"{user_id}|{session_id}|{itinerary_id}".encode("utf-8")).hexdigest()
+    return {
+        "id": f"cls-{digest[:24]}",
+        "userId": user_id,
+        "sessionId": session_id,
+        "itineraryId": itinerary_id,
+        "status": CLOSED,
+        "closedBy": closed_by,
+        "createdAt": now,
+        "expiresAt": until,
+        "ttl": max(1, int(until - now) + 1),   # Cosmos-native expiry, after every hold it closes
+    }
+
+
 def validate_confirmation(
     doc: dict[str, Any] | None,
     *,

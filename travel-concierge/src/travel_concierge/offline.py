@@ -37,6 +37,7 @@ order is the specification.
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
@@ -1383,13 +1384,33 @@ class OfflinePlanner:
         return "\n".join(lines)
 
     async def _pending(self) -> list[dict[str, Any]]:
-        """Confirmations waiting on this trip, newest last. Never raises.
+        """The confirmation waiting on this trip that can still be approved: at most one.
+        Never raises.
 
         Read on every unrecognised turn to decide what a bare "yes" means, so a store
         that is briefly unreachable must degrade to "nothing is pending" rather than
         failing the turn. The cost of being wrong that way is a traveller repeating
         themselves; the cost of the other way is a turn that errors at a payment gate.
+
+        The newest record for the trip decides (``payments.current_hold``), as it does for
+        the approval card and the confirm step: a hold a later quote replaced, or one the
+        traveller declined, is never what a bare "yes" redeems — even when the sweep that
+        deletes replaced holds, or a decline's marking of an older one, failed.
         """
+        from .payments import current_hold
+
+        trip = await self._current()
+        if not trip or trip.get("status") == "booked":
+            # A booked trip has no approval waiting, whatever holds remain in the store.
+            return []
+        try:
+            hold = current_hold(await store.query("confirmations", limit=20), str(trip["id"]), now=time.time())
+        except Exception:                                 # noqa: BLE001 — deliberate
+            return []
+        return [hold] if hold else []
+
+    async def _open_holds(self) -> list[dict[str, Any]]:
+        """Every open confirmation on this trip, replaced ones included. Never raises."""
         trip = await self._current()
         if not trip:
             return []
@@ -1406,8 +1427,19 @@ class OfflinePlanner:
         by redemption rather than by refusal — it simply expires unused. Keeping the
         itinerary intact is the point: a refusal that also costs the traveller their
         plan teaches them to click through the gate next time rather than read it.
+
+        Every open hold on the trip is marked declined, replaced ones included, and the
+        declined hold is kept until it expires: as the newest record for the trip it is
+        what keeps an older hold closed, even one whose own marking failed. Said about a
+        trip already booked, it is not "nothing booked".
         """
-        for record in await self._pending():
+        trip = await self._current()
+        if trip and trip.get("status") == "booked":
+            return (
+                f"This trip is already booked as **{trip.get('bookingReference')}**, so there was no "
+                "approval left to decline. Ask me for the booking any time."
+            )
+        for record in await self._open_holds():
             record["status"] = "declined"
             try:
                 await store.upsert("confirmations", record)
