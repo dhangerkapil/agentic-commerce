@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-24 10:08 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-24 11:18 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -22,7 +22,9 @@ both applications):
   booking key is empty, and is otherwise refused before anything is redeemed, recorded, read from the vault
   or sent; an offline fence producer, reachable from nowhere in the application, that refuses a durable
   store, decides only on authority it still holds, records a purchase as the payment's only when every
-  binding ties it to that payment record and attempt, and gives no claim back; an
+  binding ties it to that payment record and attempt, and gives no claim back; a finalization claim, taken
+  over or not, given back only on its own fence's exact proof, read back from the store, of a kind this build
+  accepts — and it accepts none; an
   owned, manual recovery that writes the order or booking an authorized payment paid for; manual delivery of
   an owed outcome report that provably never left, with a read-only, owner-scoped report status — a bounded
   list of attempts, and counts over every attempt; and, in the web UI, a pause over any payment the server
@@ -49,11 +51,11 @@ both applications):
   which applies on the simulated rail too — in a real browser, a durable-store restart test against
   Cosmos DB, and a proof-producing way to release an authorization after an ambiguous order write — the same
   fence would let a purchase from before finalization claims existed be released, which this build refuses.
-  Its conservative half, its compatibility half and an offline producer are built; nothing in the application
-  calls the producer, it runs only against the in-memory store, and no claim is given back on its proofs.
-  Still open before it can be switched on: a later attempt replacing a fence, giving a claim back on a proof
-  where the takeover rule allows it, acceptance against Cosmos DB, and every build that touches the store
-  recognising fences and refusing to pay on a key it cannot read: see
+  Its conservative half, its compatibility half, an offline producer and the return of a claim — taken over
+  or not — on its fence's exact proof are built; nothing in the application calls the producer, it runs only
+  against the in-memory store, and with `RELEASE_PROOFS` empty no claim is given back on its proofs.
+  Still open before it can be switched on: a later attempt replacing a fence, acceptance against Cosmos DB,
+  and every build that touches the store recognising fences and refusing to pay on a key it cannot read: see
   [Releasing an authorization after an ambiguous write](#releasing-an-authorization-after-an-ambiguous-write).
 - **Provider-controlled:** the assigned VIC project and its MLE Key-ID, signer registration, ICC/VPP settings
   for the passkey experience, Appendices B and C with the minimal discovery claims, and a VIC-issued credential
@@ -260,13 +262,14 @@ these paths has run against Visa.
   the first, carries its own stamp: a purchase with an attempt made before the protocol is refused
   (`legacy_writer_unfenced`), before the processor's credentials are read and before anything is written or
   sent, because that build's writer takes no claim and may still land the order after the read. A claim is
-  given back only by the writer that made it, and only with a proof of a kind this build produces, borne out by
-  the fence it names, read back at that moment; none is produced yet, so an `absent` is recorded as
-  `uncertain` (`release_unproven`), and the reversal checks a release's proof again, against its fence, rather
-  than trusting the record (`release_unproven`). A read that finds no order
+  given back only by its holder, and only with a proof of a kind this build accepts, borne out by the fence it
+  names, read back at that moment; none is accepted, so an `absent` is recorded as `uncertain`
+  (`release_unproven`), and the reversal checks a release's proof again, against its fence, rather than
+  trusting the record (`release_unproven`). A read that finds no order
   after inserts that raised is not that proof — one of those writes may still be applied — so it leaves the
   claim `uncertain`, the reversal refused and the money held, for the ordinary insert and the recovery alike.
-  A writer that took over another's claim never gives it back. A late "order recorded" is bound to the
+  A writer that took over another's claim never gives it back on what it found: only on such a proof, whose
+  fence stops the writer it took over as well. A late "order recorded" is bound to the
   attempt its claim was for, and is never written onto another attempt.
 - **A fence is never a purchase, and nothing frees its key; nothing creates one yet.** A fence
   (`payments/fence.py`) is a typed record, `recordType: purchase-fence/1`, at an order's or booking's own key.
@@ -332,8 +335,27 @@ these paths has run against Visa.
   It never sends anything to Visa or the processor, gives no claim back and reverses nothing; it refuses a
   store that says it is durable — Cosmos DB — and any rail but the Visa rail; no route, planner, tool,
   provider flow or scheduler imports it, and no setting turns it on. Its proof is one the release verifier
-  accepts, but the release stays gated: `RELEASE_PROOFS` is empty, and a claim it took over — the ordinary
-  case — is never given back.
+  accepts, and the claim it holds — taken over, the ordinary case, or fresh — is given back on it only as the
+  next item describes, which in this build is never: `RELEASE_PROOFS` is empty.
+- **A claim is given back only on its own fence's exact proof** — step 4 of the procedure below, built and
+  gated (`c9dd53b`). Ending a claim `absent` with a `proof` gives it back only while the caller still holds it — by
+  its token, inserting, for the record's current attempt — with the record still authorized and no reversal
+  under way, and only on a proof of a kind `RELEASE_PROOFS` accepts, borne out by the fence read at the key
+  then: this container, key and owner, this attempt and this claim's token, at the proof's version, never
+  expiring. A claim that took over another is given back on that proof as a fresh one is, because the fence
+  stops the writer it took over as it stops any other: every writer of the key inserts if absent. The release
+  is written conditional on the version read before the fence was read, so a takeover, or a record moving
+  on, during that read gives nothing back, and the record is decided again. It keeps everything the claim
+  held — the takeover's record, the producer's stage — and stores the proof. A fence that cannot be read
+  decides nothing: the claim is left as it was, and `unchanged` is returned. Anything else — no proof, the gate
+  closed, a proof naming anything else, a fence gone, rewritten, able to expire, someone else's or malformed, a
+  record no longer authorized, a reversal under way, a claim made for another attempt — ends the claim
+  `uncertain`, saying why, and nothing gives such a claim back. A write whose reply is lost is answered
+  `unrecorded`, never as released; called again with the same token and proof, it finds the release that
+  landed, writing nothing more, or makes it. A claim given back is a local record, not money: the
+  authorization stays authorized and held, the fence stays as it was, and nothing is read from the vault or
+  sent; the reversal is not invoked. No route, planner, tool, writer or scheduler supplies a proof, and
+  `RELEASE_PROOFS` is empty, so nothing is given back in this build.
 - **A payment proceeds only on an order or booking key known to be empty.** On the Visa rail, the one rail
   that keeps payment records, the confirm step reads the purchase's key once: before the rail reads any
   credential, before the approval is redeemed, before anything is recorded on the cart or itinerary or in a
@@ -781,18 +803,33 @@ refusing it, and this build refuses it. The accepted test of a late insert that 
 authorizes with the record a real checkout or booking keeps — the minimal one it used kept no reference or
 cart or trip, which no longer binds — and asserts what it did before.
 
+**Correction (2026-10-24, 11:18 UTC).** The review at 10:15 UTC accepted that binding within its offline scope
+and asked for the next documented step: giving a taken-over claim back on its proof (step 4 below), which
+`finish_finalization` refused for every claim that had taken over another, before checking any proof.
+`c9dd53b` gives a claim back on its own fence's exact proof whether or not it took another over, as described
+above. The accepted tests that asserted the old rule were rewritten: the producer's test that a claim it took
+over is never given back, even on its own proof, now gives such a claim back on that proof, with the gate
+opened for the test; and the test that a writer which took a claim over never gives it back now asserts that
+it does not on what it found — no proof — with the gate closed or opened. One accepted verifier case changed:
+a fence that cannot be read used to end the claim `uncertain`; it now leaves the claim as it was (`unchanged`,
+`fence_unreadable`), so a later call can read the fence again, as the producer already leaves an unknown read
+to be found again. Ended `uncertain`, a proven fence's claim could never be given back. Production's
+`RELEASE_PROOFS` stays empty, so this build gives no claim back.
+
 ## Releasing an authorization after an ambiguous write
 
-**The compatibility half and an offline producer are built; neither releases anything.** What this build does
-is conservative, and it is not the mechanism: it recognises a fence and protects its key; the producer can make
-one only when a test calls it, against the in-memory store; and no claim is given back on its proof.
+**The compatibility half, an offline producer and the proof-gated return of a claim are built; none releases
+anything.** What this build does is conservative, and it is not the mechanism: it recognises a fence and
+protects its key; the producer can make one only when a test calls it, against the in-memory store; a claim,
+taken over or not, is given back only on its own fence's exact proof; and with `RELEASE_PROOFS` empty no proof
+is accepted, so no claim is given back.
 
 - **What is built.** The reversal is refused for any purchase with an attempt made before the claim-first
   protocol, and every attempt this build makes carries the proof that it is not one: the stamp written by the
   attempt's own creating write. A read, a claim, a release, a reconciliation, a restart and the passing of
   time write no stamp, so none of them can make a purchase from before the protocol releasable. A claim is
-  given back only with a proof of a kind this build produces, kept with the release and checked again by the
-  reversal (`RELEASE_PROOFS`); there is none yet. Since `ed316ef` the production writers do not assert
+  given back only with a proof of a kind this build accepts, kept with the release and checked again by the
+  reversal (`RELEASE_PROOFS`); none is accepted. Since `ed316ef` the production writers do not assert
   `absent` — an ambiguous insert leaves the claim `uncertain` — so neither change moves money in this build's
   own flows; they close paths that only a hand-written assertion or an older record could reach. Two builds
   before it, `1a25adc` and `9dfa484`, did give a claim back on a read that found nothing; a release either
@@ -826,9 +863,10 @@ one only when a test calls it, against the in-memory store; and no claim is give
      succeeded and reading the claim again after each await, and keep the stage on the claim.)
   4. Give the claim back with the proof (`fenced_key`: container, id, owner, attempt, token and the fence's
      `_etag`, as `fence.release_proof` builds it), the kind then registered in `RELEASE_PROOFS`; the release
-     reads the fence back and checks every field (built). A claim that took over another may be given back on
-     this proof, because the fence stops the writer it took over as well (this build keeps a taken-over claim
-     held, proof or not).
+     reads the fence back and checks every field (built). A claim that took over another is given back on
+     this proof, because the fence stops the writer it took over as well (built in `c9dd53b`; before it, a
+     taken-over claim was kept, proof or not). The release is written conditional on the version read before
+     the fence, so a claim taken over, or a record moved on, meanwhile gives nothing back.
   5. The reversal reads the fence again — present, with the same container, key, owner, attempt, token and
      version, never expiring — and then reads the key once more, which must still hold it, before its
      conditional step (built). Only this proof would lift the refusal for a purchase from before claims existed;
@@ -854,9 +892,9 @@ one only when a test calls it, against the in-memory store; and no claim is give
   key stays occupied. Until then a fenced key takes no order or booking at all. (d) **Built offline, and
   disabled:** the producer, steps 1 to 3 (`payments/fence_producer.py`); step 5's verifier was built before
   it. It refuses a durable store, no application module imports it, and no setting enables it. Step 4, giving
-  the claim back, stays gated: `RELEASE_PROOFS` is empty, and a claim the producer took over — the ordinary
-  case, after an ambiguous insert — is never given back, so even an accepted proof releases nothing there.
-  Enabling it needs (a)–(c) and (e) in every build that touches the store (the deployed `e04b251` would show a
+  the claim back, is built for a claim the producer took over — the ordinary case, after an ambiguous insert —
+  as for a fresh one, and stays gated: `RELEASE_PROOFS` is empty, so no proof is accepted and nothing is
+  given back. Enabling it needs (a)–(c) and (e) in every build that touches the store (the deployed `e04b251` would show a
   fence as an order, its void would delete one, and it pays on a key it cannot read), acceptance of this
   producer, and the preconditions below. (e) **Built: the check before paying fails closed.** It was best
   effort: a key that could not be read let the payment go ahead, and if it held a fence the insert refused
@@ -917,8 +955,9 @@ the statement:
   void — would have to learn to ignore it, and a purchase attempted again after a reversal reuses the same id.
   Those costs stand; it is now the designed mechanism, with them as its first steps
   ([Releasing an authorization after an ambiguous write](#releasing-an-authorization-after-an-ambiguous-write)).
-  Those first steps — its compatibility half — are built, and so is an offline producer that only tests call;
-  no claim is given back on its proof, so nothing is released this way.
+  Those first steps — its compatibility half — are built, and so are an offline producer that only tests call
+  and the return of a claim on its proof; with `RELEASE_PROOFS` empty no claim is given back, so nothing is
+  released this way.
 - **Legacy records.** A writer from before claims existed has no fence: the read of its order and the
   reversal step are two operations, and its insert can land between them. So the reversal is refused for any
   purchase with such an attempt (`legacy_writer_unfenced`), and its money stays held. Which attempts were made
@@ -952,9 +991,20 @@ the statement:
   ever recorded as a purchase, so such a purchase is followed up by hand. The producer's takeovers, races and lost replies are placed by the tests at fixed points
   of one process — before, during and after its reads and conditional writes — not explored over every
   interleaving.
+- **Giving a claim back.** Its proofs come from the offline producer, against the in-memory store, with the
+  gate opened in each test only. The takeovers, record changes, contention and lost replies around it are
+  placed by the tests at fixed points — during the fence's read and before the conditional write — and its
+  "restart" is a new provider object over the same store. A claim whose release is refused on any ground but
+  an unreadable fence ends `uncertain`, and nothing in this build gives such a claim back: it is followed up by
+  hand, with the money held. After a release, a writer that claims the same attempt afresh — a checkout or
+  booking delayed before its claim, when the claim given back was a fresh one — replaces the released claim,
+  so the record no longer shows the release; its insert then meets the fence and its claim ends uncertain,
+  with the money held. This round's tests never invoke the reversal after a release, and nothing here claims
+  a legacy release or an end-to-end completion.
 - **A stopped process.** The purchase and consent are stored before anything is sent, and a finalization claim
   left by a stopped writer can be taken over, because the insert is insert-if-absent under the same id; a
-  claim taken over is never given back, so its authorization stays held until the order is written. Both were
+  claim taken over is given back only on a proof whose fence stops the writer it took over, and none is
+  accepted, so its authorization stays held until the order is written. Both were
   tested offline with simulated failures, not by stopping a process. Nothing runs the recovery or a
   reconciliation on a timer.
 - **The processor's fields.** Reconciliation reads `rCode` as Cybersource's REST models describe it (1
