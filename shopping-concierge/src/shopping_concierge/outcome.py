@@ -123,9 +123,9 @@ def commitment_steps(turn_id: str | None = None, owner: str | None = None) -> tu
         # Raised when the cart could not record that its approval is about to pay on a real
         # rail: the approval is not redeemed and nothing is sent.
         "payment_not_started",
-        # Raised on a real rail when the cart's order key holds a fence, before anything is
-        # redeemed or sent.
-        "order_place_fenced",
+        # Raised on a real rail when the cart's order key is not known to be empty — it holds a
+        # fence or another record, or could not be read — before anything is redeemed or sent.
+        "order_place_fenced", "order_place_occupied", "order_place_unverified",
     }) | PAYMENT_PREFLIGHT_CODES | PAYMENT_SETTLED_WITHOUT_ORDER
     started, settled = False, True
     approved = results = 0

@@ -1,12 +1,14 @@
 """Fence compatibility in the shop: a fence at a cart's order key is never an order.
 
-docs/13, "Releasing an authorization after an ambiguous write". This build creates no fence —
-the producer is not built and ``provider.RELEASE_PROOFS`` is empty — so every fence here is
-planted by the test, the way the producer would create it. What is under test is everything
-else meeting one: each projection that reads orders leaves it out; a writer that meets one, late
-or for a later attempt, reports that nothing was written and never a receipt or a sale; a later
-attempt is refused before it pays; nothing deletes the fence or an order that replaced one, and
-nothing lets it expire. Offline throughout: the in-memory store, and the Visa rail wired to fakes.
+docs/13, "Releasing an authorization after an ambiguous write". Nothing in the application creates
+a fence: only the offline producer does, when a test calls it, and ``provider.RELEASE_PROOFS`` is
+empty. So most fences here are planted by the test, the way the producer creates them, and one is
+made by the producer itself. What is under test is everything else meeting one: each projection that
+reads orders leaves it out; a writer that meets one, late or for a later attempt, reports that
+nothing was written and never a receipt or a sale; a payment on the Visa rail proceeds only on an
+order key the store answers is empty, and is refused before anything is spent, read or sent
+otherwise; nothing deletes the fence or an order that replaced one, and nothing lets it expire.
+Offline throughout: the in-memory store, and the Visa rail wired to fakes.
 """
 
 from __future__ import annotations
@@ -365,12 +367,139 @@ def test_a_fence_never_expires_so_its_key_never_reopens(clean_store, monkeypatch
 # A key that cannot be read is never taken as "no fence, no order"
 # --------------------------------------------------------------------------------
 
-def test_a_key_unreadable_before_paying_is_left_to_the_insert_which_refuses_the_fence(client, rail, monkeypatch):
-    """The check before paying is best effort: a key it cannot read is not called fenced, and the
-    payment goes ahead — the insert then meets the fence and refuses, as the backstop does."""
+def _credential_reads(rail, monkeypatch, into: list | None = None) -> list:
+    """Every read of the organization's Visa credentials or of the processor's, in order, from here on."""
+    reads = [] if into is None else into
+    real_bundle, real_processor = rail.provider.bundle, rail.provider._processor_credentials
+
+    async def bundle():
+        reads.append("visa credentials")
+        return await real_bundle()
+
+    async def processor():
+        reads.append("processor credentials")
+        return await real_processor()
+
+    monkeypatch.setattr(rail.provider, "bundle", bundle)
+    monkeypatch.setattr(rail.provider, "_processor_credentials", processor)
+    return reads
+
+
+#: What the cart's order key holds, or how its read ends, before a payment — and the refusal for it.
+_BEFORE_PAYING = {
+    "unreadable, empty": "order_place_unverified",
+    "unreadable, fenced": "order_place_unverified",
+    "not a record": "order_place_unverified",
+    "a fence": "order_place_fenced",
+    "an order": "order_place_occupied",
+    "an unrecognized record": "order_place_occupied",
+}
+
+
+@pytest.mark.parametrize("case", list(_BEFORE_PAYING))
+def test_a_payment_is_refused_before_anything_is_spent_read_or_sent_unless_its_order_key_is_known_empty(
+    client, rail, monkeypatch, case,
+):
+    """The 08:20Z review: the check before paying was best effort, and a key it could not read let the
+    payment go ahead. On the Visa rail a payment now proceeds only when the store answers that the
+    cart's order key is empty. A read that fails or returns no record, a fence, an order, or any other
+    record: refused before the approval is redeemed, before anything is recorded on the cart or a payment
+    record, before any credential is read and before anything is sent. The key is read once, and not
+    again; the step is settled, the approval stays open, the key is left as it was, and the reply says
+    nothing about whether an order or a payment exists."""
     cart_id, hold_id, total = _quote(client)
     _visa_ready(rail, hold_id, total)
-    _plant(cart_id, token="tok-earlier-release")
+    key = _key(cart_id)
+    if case in ("unreadable, fenced", "a fence"):
+        _plant(cart_id, token="tok-earlier-release")
+    elif case == "an order":
+        assert asyncio.run(store.create("orders", {"id": key, "userId": USER, "cartId": cart_id, "status": "confirmed",
+                                                   "orderReference": "ORD-ON-FILE", "confirmationId": "cnf-on-file"}))
+    elif case == "an unrecognized record":
+        assert asyncio.run(store.create("orders", {"id": key, "userId": USER, "confirmationId": hold_id}))
+    before = _row(cart_id)
+    real_read = store.read
+    reads: list = []
+
+    async def read(container, item_id, user_id=None):
+        if container == "orders":
+            reads.append(item_id)
+            if case.startswith("unreadable"):
+                raise RuntimeError("offline injected store outage")
+            if case == "not a record":
+                return ["not", "a", "record"]
+        return await real_read(container, item_id, user_id)
+
+    credentials = _credential_reads(rail, monkeypatch)
+    monkeypatch.setattr(store, "read", read)
+    _agree()
+    sent = rail.sent()
+    telemetry._recent.clear()
+    result = _confirm(cart_id, hold_id)
+    monkeypatch.setattr(store, "read", real_read)
+    _refused(result, _BEFORE_PAYING[case])
+    assert reads == [key], "read once before paying, and not again"
+    assert rail.sent() == sent and credentials == []
+    assert asyncio.run(store.read("confirmations", hold_id, USER)) is not None, "the approval was not used"
+    assert checkout._real_rail_attempts(asyncio.run(store.read("carts", cart_id, USER))) == []
+    assert asyncio.run(ledger.read(key, USER)) is None, "no payment record was made"
+    assert outcome.commitment_steps("turn-yes", USER) == (True, True), "refused before the redeem: settled"
+    assert _row(cart_id) == before and _sales() == []
+    words = (result["message"] + " " + result["remedy"]).lower()
+    assert "nothing was charged" not in words and "was released" not in words
+
+
+def test_a_payment_proceeds_on_an_order_key_the_store_answers_is_empty_and_reads_it_before_any_credential(
+    client, rail, monkeypatch,
+):
+    """The ordinary case is unchanged: the store answers that the key is empty, and the payment and its
+    order go ahead — one authorization, one order. The key is read before the rail reads any credential."""
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    events = _credential_reads(rail, monkeypatch)
+    real_read = store.read
+
+    async def read(container, item_id, user_id=None):
+        if container == "orders":
+            events.append("order key")
+        return await real_read(container, item_id, user_id)
+
+    monkeypatch.setattr(store, "read", read)
+    _agree()
+    placed = _confirm(cart_id, hold_id)
+    assert placed.get("order_status") == "confirmed", placed
+    assert events[0] == "order key" and "visa credentials" in events, events
+    (order,) = _orders()
+    assert (order["payment"]["status"], order["payment"]["simulated"]) == ("authorized", False)
+    assert [r["path"] for r in rail.processor.requests] == ["/pts/v2/payments"]
+
+
+@pytest.mark.parametrize("earlier", ["held", "unknown"])
+def test_a_refusal_before_paying_leaves_an_earlier_payment_held_or_unknown_exactly_as_it_was(
+    client, rail, monkeypatch, earlier,
+):
+    """An earlier payment for the cart is held with its order unwritten, or has no known outcome. A new
+    approval for the same cart then meets an order key that cannot be read: refused before anything is
+    spent, recorded, read or sent. The earlier payment's record is untouched, and the outcome still reads
+    unresolved, never as nothing ordered or nothing held. Once the key can be read, the same approval is
+    refused for the earlier payment, as before — nothing is sent either time."""
+    if earlier == "held":
+        cart_id, hold_id, first = _unrecorded(client, rail, monkeypatch)
+        _refused(first, "order_record_unknown")
+    else:
+        cart_id, hold_id, total = _quote(client)
+        _visa_ready(rail, hold_id, total)
+        rail.processor.mode = "timeout"
+        _agree()
+        _refused(_confirm(cart_id, hold_id), "payment_unknown")
+    store.set_current_user(USER)
+    telemetry.bind_session(SESSION, USER, "turn-quote-again")
+    quoted = asyncio.run(checkout.request_checkout(cart_id=cart_id))
+    again_hold = quoted["confirmation_id"]
+    _visa_ready(rail, again_hold, quoted["order_total_usd"])
+    business_ref = _key(cart_id)
+    before = asyncio.run(ledger.read(business_ref, USER))
+    attempts = checkout._real_rail_attempts(asyncio.run(store.read("carts", cart_id, USER)))
     real_read = store.read
     failed: dict = {}
 
@@ -380,11 +509,49 @@ def test_a_key_unreadable_before_paying_is_left_to_the_insert_which_refuses_the_
             raise RuntimeError("offline injected store outage")
         return await real_read(container, item_id, user_id)
 
+    credentials = _credential_reads(rail, monkeypatch)
     monkeypatch.setattr(store, "read", first_key_read_fails)
+    _agree("turn-yes-again")
+    sent = rail.sent()
+    refused = _confirm(cart_id, again_hold)
+    monkeypatch.setattr(store, "read", real_read)
+    _refused(refused, "order_place_unverified")
+    assert rail.sent() == sent and credentials == []
+    assert asyncio.run(ledger.read(business_ref, USER))["_etag"] == before["_etag"]
+    assert asyncio.run(store.read("confirmations", again_hold, USER)) is not None
+    assert checkout._real_rail_attempts(asyncio.run(store.read("carts", cart_id, USER))) == attempts
+    assert outcome.commitment_steps("turn-yes-again", USER) == (True, True)
+    found, _ = asyncio.run(outcome.reconcile(session_id=SESSION, user_id=USER, turn_id="turn-yes-again"))
+    assert found["state"] == "unknown", found
+    _agree("turn-yes-once-more")
+    _refused(_confirm(cart_id, again_hold),
+             "payment_already_authorized" if earlier == "held" else "payment_outcome_unknown")
+    assert rail.sent() == sent
+
+
+def test_on_the_simulated_rail_nothing_reads_the_order_key_before_the_order_is_written(client, monkeypatch):
+    """The simulated rail takes no payment and keeps no payment record, so it has no check before paying:
+    its first touch of the order key is still the order's own insert, which meets a fence as before."""
+    cart_id, hold_id, _ = _quote(client)
+    calls: list[str] = []
+    real_read, real_create = store.read, store.create
+
+    async def read(container, item_id, user_id=None):
+        if container == "orders":
+            calls.append("read")
+        return await real_read(container, item_id, user_id)
+
+    async def create(container, doc):
+        if container == "orders":
+            calls.append("create")
+        return await real_create(container, doc)
+
+    monkeypatch.setattr(store, "read", read)
+    monkeypatch.setattr(store, "create", create)
     _agree()
-    result = _confirm(cart_id, hold_id)
-    _refused(result, "order_fenced")
-    assert failed == {"once": True} and _sales() == []
+    placed = _confirm(cart_id, hold_id)
+    assert placed.get("order_status") == "confirmed", placed
+    assert calls and calls[0] == "create", calls
 
 
 def test_an_insert_whose_key_cannot_be_read_is_unrecorded_not_fenced_absent_or_ordered(clean_store, monkeypatch):
@@ -414,8 +581,8 @@ _REVIEWED = {
     "outcome.py": {"durable_order"},
     "planner.py": {"_void_order"},
     "tools/cart.py": {"_refuse_if_ordered"},
-    "tools/checkout.py": {"_insert_order", "_order_key_fenced", "_resume_committed_order", "recover_order",
-                          "confirm_checkout", "get_order", "_derive_history"},
+    "tools/checkout.py": {"_insert_order", "_order_key_fenced", "_order_key_before_payment", "_resume_committed_order",
+                          "recover_order", "confirm_checkout", "get_order", "_derive_history"},
 }
 
 

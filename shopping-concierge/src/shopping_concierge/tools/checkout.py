@@ -278,13 +278,90 @@ async def _insert_order(order: dict[str, Any]) -> tuple[str, dict[str, Any] | No
 
 
 async def _order_key_fenced(business_ref: str) -> bool:
-    """Whether this cart's order key holds a fence (``payments.fence``). Best effort: a key that
-    cannot be read is not called fenced here, and the insert refuses a fence on its own."""
+    """Whether this cart's order key holds a fence (``payments.fence``), to word the refusal for a
+    payment already made (:func:`_refuse_if_payment_outstanding`). Best effort: a key that cannot be
+    read is not called fenced there, and the recovery and the insert refuse a fence on their own. The
+    check before paying is :func:`_order_key_before_payment`, which fails closed."""
     try:
         return fence.is_fence(await store.read("orders", business_ref))
     except Exception:  # noqa: BLE001 - see the docstring
         logger.warning("checkout: the order key could not be read for a fence", exc_info=True)
         return False
+
+
+async def _order_key_before_payment(business_ref: str) -> str:
+    """What this cart's order key holds, read once before a payment on a rail that keeps payment
+    records — before that rail reads any credential, and before anything is redeemed or recorded.
+
+    ``absent`` only when the store answered that nothing is there: the one answer a payment
+    proceeds on. ``fenced``: a fence (``payments.fence``), so no order can be written there.
+    ``occupied``: any other record — an order, or a record that is neither — so this approval's
+    order could not be written there either. ``unverified``: the read failed, or did not return a
+    record. A failed read is reported, never read again here and never taken as empty.
+    """
+    try:
+        row = await store.read("orders", business_ref)
+    except Exception:  # noqa: BLE001 - not read, so not known to be empty
+        logger.warning("checkout: the order key could not be read before paying", exc_info=True)
+        return "unverified"
+    if row is None:
+        return "absent"
+    if not isinstance(row, dict):
+        return "unverified"
+    return "fenced" if fence.is_fence(row) else "occupied"
+
+
+#: The refusal before paying, by what the order key holds. The approval is not redeemed and nothing
+#: is recorded, read from the vault or sent; each says only that. None says that nothing is charged
+#: or that no order exists: an earlier payment for the cart, if there is one, is as its own record
+#: says, and the order status says whether an order is on file.
+_KEY_REFUSALS = {
+    "fenced": (
+        "This cart's order can no longer be written: its order's place was closed for good. This "
+        "approval was not used and nothing was sent for it.",
+        "Tell the shopper this approval was not used and nothing was sent for it, and that this cart "
+        "cannot be ordered; they can start a new cart for the same items. Do not say that nothing is "
+        "charged: an earlier payment for this cart, if there is one, is as its own status shows.",
+    ),
+    "occupied": (
+        "This cart's order place already holds a record, so this approval was not used and nothing "
+        "was sent for it.",
+        "Tell the shopper this approval was not used and nothing was sent for it, and to check the "
+        "order status before anything else rather than confirm again; do not say whether an order or "
+        "a payment exists — the status check says.",
+    ),
+    "unverified": (
+        "Whether this cart's order is already on file could not be checked just now, so this "
+        "approval was not used and nothing was sent for it.",
+        "Tell the shopper this approval was not used and nothing was sent for it, without saying that "
+        "no order or payment exists — that could not be checked — and to check the order status "
+        "before confirming again.",
+    ),
+}
+
+
+async def _refuse_unless_order_key_absent(business_ref: str, cart_id: str, rail: str) -> None:
+    """Refuse a payment on a rail that keeps payment records unless the order key is known to be
+    empty (:func:`_order_key_before_payment`). Raised while the approval still stands: nothing is
+    redeemed, recorded on the cart or the payment record, read from the vault or sent."""
+    held = await _order_key_before_payment(business_ref)
+    if held == "absent":
+        return
+    # Each named as written, so the shopper-facing description of each is checked to exist.
+    if held == "fenced":
+        code = "order_place_fenced"
+        telemetry.guardrail_event("order_place_fenced", action="blocked", detail="before_payment",
+                                  cart_id=cart_id, provider=rail)
+    elif held == "occupied":
+        code = "order_place_occupied"
+        telemetry.guardrail_event("order_place_occupied", action="blocked", detail="before_payment",
+                                  cart_id=cart_id, provider=rail)
+    else:
+        code = "order_place_unverified"
+        telemetry.guardrail_event("order_place_unverified", action="blocked", detail="before_payment",
+                                  cart_id=cart_id, provider=rail)
+    message, remedy = _KEY_REFUSALS[held]
+    raise ToolError(code, message, remedy)
 
 
 #: How an order write ended, as the payment's finalization claim records it. Only an order
@@ -1448,6 +1525,15 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
         recovery=prepared,
     )
     rail = payments.get_provider()
+    keeps_records = payments.keeps_records(str(getattr(rail, "name", "")))
+    if keeps_records:
+        # First, before the rail reads any credential and before anything is spent, recorded or
+        # sent: a payment proceeds only on an order key known to be empty. One that holds a fence or
+        # any other record could take no order for this approval, so its payment would only be held
+        # with nothing to show for it; one that cannot be read may hold either. Refused while the
+        # approval still stands. A fence that appears after this check is still met by the insert,
+        # which refuses it after the payment and leaves the money held — the backstop.
+        await _refuse_unless_order_key_absent(purchase.business_ref, str(doc.get("id") or ""), rail.name)
     try:
         await rail.preflight(purchase)
     except payments.PaymentRefusal as refusal:
@@ -1460,23 +1546,7 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
     # On a rail that keeps a payment record, the cart records, before the redeem, that this
     # approval is about to pay. The payment's own record exists only once the payment starts;
     # if it later cannot be read, this is what still says the spent approval may have paid.
-    if payments.keeps_records(str(getattr(rail, "name", ""))):
-        # Before anything is spent or sent: an order key that holds a fence can take no order,
-        # so a payment for this cart would only be held with nothing to show for it. Refused while
-        # the approval still stands. A key that cannot be read is left to the insert, which
-        # refuses a fence too.
-        if await _order_key_fenced(purchase.business_ref):
-            telemetry.guardrail_event(
-                "order_place_fenced", action="blocked", detail="before_payment",
-                cart_id=doc.get("id"), provider=rail.name,
-            )
-            raise ToolError(
-                "order_place_fenced",
-                "This cart's order can no longer be written: an earlier payment for it was released and "
-                "its order's place was closed for good. Your approval was not used and nothing was sent.",
-                "Tell the shopper nothing was charged and their approval was not used, and that this cart "
-                "cannot be ordered; they can start a new cart for the same items.",
-            )
+    if keeps_records:
         doc = await _note_payment_attempt(doc, token, purchase.business_ref, rail.name)
 
     # The atomic step. See the module docstring: delete first, write second. A crash

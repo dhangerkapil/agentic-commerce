@@ -122,9 +122,10 @@ def commitment_steps(turn_id: str | None = None, owner: str | None = None) -> tu
         # Raised when the itinerary could not record that its approval is about to pay on a
         # rail that keeps payment records: the approval is not redeemed and nothing is sent.
         "payment_not_started",
-        # Raised on such a rail when the itinerary's booking key holds a fence, before anything
-        # is redeemed or sent.
-        "booking_place_fenced",
+        # Raised on such a rail when the itinerary's booking key is not known to be empty — it
+        # holds a fence or another record, or could not be read — before anything is redeemed or
+        # sent.
+        "booking_place_fenced", "booking_place_occupied", "booking_place_unverified",
     }) | PAYMENT_PREFLIGHT_CODES | PAYMENT_SETTLED_WITHOUT_ORDER
     started, settled = False, True
     approved = results = 0

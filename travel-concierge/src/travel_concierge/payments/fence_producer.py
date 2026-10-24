@@ -18,17 +18,27 @@ same way, or checks a proven fence again. It decides only from what the store sa
 
 - its own fence, read back with its full provenance — container, key, owner, attempt and claim
   token — at a version and never expiring: ``proven``, with the proof recorded;
-- this payment's order or booking: ``purchase_on_file``, recorded as such, so the money stays
-  held and the reversal is refused for good;
-- another purchase, a fence with other provenance or a malformed one, or a fence that vanished
-  after this producer created it: a finished stage that refuses, and the money stays held;
+- this payment's own order or booking — a genuine, confirmed one at exactly this key, naming the
+  approval, reference and cart or trip this payment's record was made for, and paid through this
+  record at this attempt: ``purchase_on_file``, recorded as such, so the money stays held and
+  the reversal is refused for good;
+- another genuine purchase, a row that is not a genuine purchase at all, a fence with other
+  provenance or a malformed one, or a fence that vanished after this producer created it: a
+  finished stage that refuses, and the money stays held. A row that is not a genuine purchase is
+  never recorded as one, and no receipt is made from it;
 - nothing at the key after a create that may still land, or a read or a write whose outcome is
   unknown: ``uncertain``, with the claim and the stage kept for a later call. Absence is never
   proof — not after time, a restart or any number of reads.
 
-Every stage is recorded under the producer's own claim, by a write conditional on the version
-read; a claim that has changed since — taken over by a writer, or moved to another attempt —
-records nothing.
+Nothing is decided on authority the producer no longer has. After every await — the create, the
+key's read — the payment record is read again, and the producer goes on only while that record is
+still one it may act on and the claim is still its own: the same token, still inserting, for the
+same attempt and key, at the stage this call began from. A stage is then recorded by a write
+conditional on the version read, so a claim taken over, or a stage another call moved on, records
+nothing. A proven fence that is checked again is reported only after that read. It writes nothing
+and needs no write: a claim's token is never reused, so the same token still inserting means the
+claim was this producer's throughout. An unknown outcome hands back its token only while the
+claim is still the producer's.
 """
 
 from __future__ import annotations
@@ -54,14 +64,19 @@ CREATING = "creating"
 PROVEN = "proven"
 PURCHASE_ON_FILE = "purchase_on_file"
 PURCHASE_CONFLICT = "purchase_conflict"
+OCCUPANT_UNRECOGNIZED = "occupant_unrecognized"
 FENCE_MISMATCH = "fence_mismatch"
 FENCE_VANISHED = "fence_vanished"
 #: Stages after which the producer does nothing more for the attempt.
-FINISHED = frozenset({PURCHASE_ON_FILE, PURCHASE_CONFLICT, FENCE_MISMATCH, FENCE_VANISHED})
-#: A purchase was found at the key; which of the two purchase stages it is depends on the record.
-_PURCHASE = "purchase"
+FINISHED = frozenset({PURCHASE_ON_FILE, PURCHASE_CONFLICT, OCCUPANT_UNRECOGNIZED, FENCE_MISMATCH, FENCE_VANISHED})
+#: A row that is not a fence was found at the key; which finished stage it is depends on the row
+#: and on the payment's record as it is when the stage is written.
+_OCCUPIED = "occupied"
 #: How many times one call decides again after its conditional write lost to another write.
 _ROUNDS = 3
+#: What a genuine order or booking names, by container: its reference, and the cart or trip it was
+#: bought for. The writers put both on every row, with ``status`` "confirmed".
+PURCHASE_FIELDS = {"orders": ("orderReference", "cartId"), "bookings": ("bookingReference", "itineraryId")}
 
 Where = tuple[str, str, str]
 
@@ -94,6 +109,11 @@ def _held(doc: dict[str, Any] | None) -> dict[str, Any]:
     return raw if isinstance(raw, dict) else {}
 
 
+def _staged(doc: dict[str, Any] | None) -> dict[str, Any]:
+    raw = _held(doc).get("fence")
+    return raw if isinstance(raw, dict) else {}
+
+
 def _record_refusal(
     rail: VisaSandboxProvider, doc: dict[str, Any] | None, principal: PaymentPrincipal, attempt: int,
 ) -> dict[str, Any] | None:
@@ -122,12 +142,67 @@ def _holds(doc: dict[str, Any] | None, principal: PaymentPrincipal, *, attempt: 
     )
 
 
-def _paid_for(doc: dict[str, Any], purchase: dict[str, Any]) -> bool:
-    """Whether the purchase found at the key is the one this payment paid for: it names the
-    confirmation the payment's own record was made for."""
+def _authority_refusal(
+    rail: VisaSandboxProvider, doc: dict[str, Any] | None, principal: PaymentPrincipal, where: Where, *,
+    attempt: int, token: str, stage: str, proof: Any = None,
+) -> dict[str, Any] | None:
+    """Why this producer may not act now on what it found, or ``None``. Asked of the payment
+    record read after the await that found it: the record must still be one this producer may act
+    on, the claim still its own under ``token``, for the same key, at ``stage`` — and, at
+    ``proven``, with the same proof."""
+    refused = _record_refusal(rail, doc, principal, attempt)
+    if refused:
+        return refused
+    if not _holds(doc, principal, attempt=attempt, token=token):
+        return _refused("claim_changed")
+    staged = _staged(doc)
+    if rail._business_key(doc) != where or (
+        staged.get("container"), staged.get("id"), staged.get("owner"), staged.get("token")
+    ) != (*where, token):
+        return _refused("stage_mismatch")
+    if staged.get("stage") != stage or (stage == PROVEN and staged.get("proof") != proof):
+        return _refused("stage_changed", current=str(staged.get("stage") or ""))
+    return None
+
+
+def _purchase_identity(row: Any, where: Where) -> dict[str, Any] | None:
+    """What the row at the key names, when it is a genuine order or booking: confirmed, at exactly
+    this key and owner, naming the approval that bought it, its reference and the cart or trip it
+    was bought for. ``None`` for anything else: a row that cannot be read as a purchase is never
+    taken for one."""
+    container, record_id, owner = where
+    fields = PURCHASE_FIELDS.get(container)
+    if fields is None or not isinstance(row, dict) or fence.is_fence(row):
+        return None
+    if row.get("id") != record_id or row.get("userId") != owner or row.get("status") != "confirmed":
+        return None
+    reference_field, bought_field = fields
+    named = {"confirmationId": row.get("confirmationId"), "reference": row.get(reference_field),
+             "bought": row.get(bought_field)}
+    if not all(isinstance(value, str) and value for value in named.values()):
+        return None
+    paid = row.get("payment") if isinstance(row.get("payment"), dict) else {}
+    refs = paid.get("references") if isinstance(paid.get("references"), dict) else {}
+    return {**named, "paidOnRecord": paid.get("simulated") is False,
+            "ledger": str(refs.get("ledger") or ""), "attempt": str(refs.get("attempt") or "")}
+
+
+def _paid_for(doc: dict[str, Any], identity: dict[str, Any], where: Where, attempt: int) -> bool:
+    """Whether the purchase at the key is the one this payment paid for. It names the approval this
+    payment's record was made for and, where the record keeps them, the same reference and the
+    same cart or trip; it was paid on a rail that keeps payment records; and it names no other
+    payment record, and no other attempt, than this one."""
     recovery = doc.get("recovery") if isinstance(doc.get("recovery"), dict) else {}
     expected = str(recovery.get("confirmationId") or (doc.get("purchase") or {}).get("holdId") or "")
-    return bool(expected) and purchase.get("confirmationId") == expected
+    if not expected or identity["confirmationId"] != expected or not identity["paidOnRecord"]:
+        return False
+    reference_field, bought_field = PURCHASE_FIELDS[where[0]]
+    for field, found in ((reference_field, identity["reference"]), (bought_field, identity["bought"])):
+        if recovery.get(field) not in (None, "") and str(recovery.get(field)) != found:
+            return False
+    if identity["ledger"] and identity["ledger"] != str(doc.get("id") or ""):
+        return False
+    return not identity["attempt"] or identity["attempt"] == str(attempt)
 
 
 async def start(rail: Any, business_ref: str, *, attempt: int, take_over: str = "") -> dict[str, Any]:
@@ -203,8 +278,9 @@ async def resume(rail: Any, business_ref: str, *, attempt: int, token: str) -> d
     Only that exact claim, still held, for the same attempt and key, at the stage it recorded;
     anything else is refused. ``creating``: the same fence is created again — insert-if-absent, so
     a fence that already landed is found, not duplicated — and the key is read and decided as
-    before. ``proven``: the fence is read back and checked again; nothing is written unless it no
-    longer stands as proven. A finished stage is reported, not repeated.
+    before. ``proven``: the fence is read back and checked again, and reported proven only while
+    the claim is still this producer's; nothing is written unless it no longer stands as proven. A
+    finished stage is reported, not repeated.
     """
     refused = _offline_refusal()
     if refused:
@@ -219,7 +295,7 @@ async def resume(rail: Any, business_ref: str, *, attempt: int, token: str) -> d
         logger.warning("fence producer: the payment record could not be read", exc_info=True)
         return _uncertain("record_unreadable", token)
     held = _held(doc)
-    staged = held.get("fence") if isinstance(held.get("fence"), dict) else {}
+    staged = _staged(doc)
     if not token or held.get("token") != token or held.get("by") != BY or int(held.get("attempt") or 0) != attempt:
         return _refused("claim_changed")
     if held.get("state") == "recorded":
@@ -257,69 +333,118 @@ async def _fence(
     except Exception:  # noqa: BLE001 - the reply is lost: the create may have landed, or may land later
         logger.warning("fence producer: the fence's create did not answer", exc_info=True)
         created = None
+    decide = {"where": where, "attempt": attempt, "token": token, "expect": CREATING}
     try:
         row = await store.read(container, record_id, owner)
     except Exception:  # noqa: BLE001 - not read, so nothing is decided
         logger.warning("fence producer: the key could not be read", exc_info=True)
-        return _uncertain("key_unreadable", token, created=created)
+        return await _unknown(rail, business_ref, principal, reason="key_unreadable", created=created, **decide)
     if row is None:
         if created is True:
-            return await _record(rail, business_ref, principal, attempt=attempt, token=token, stage=FENCE_VANISHED)
-        return _uncertain("key_absent", token, created=created)
+            return await _record(rail, business_ref, principal, stage=FENCE_VANISHED, **decide)
+        return await _unknown(rail, business_ref, principal, reason="key_absent", created=created, **decide)
     if fence.is_fence(row):
         proof = fence.release_proof(row)
         if proof is not None and fence.proves_release(proof, row, container=container, purchase=record_id,
                                                       owner=owner, attempt=attempt, token=token):
-            return await _record(rail, business_ref, principal, attempt=attempt, token=token, stage=PROVEN,
-                                 proof=proof)
-        return await _record(rail, business_ref, principal, attempt=attempt, token=token, stage=FENCE_MISMATCH,
-                             found=fence.provenance(row) or "malformed")
-    return await _record(rail, business_ref, principal, attempt=attempt, token=token, stage=_PURCHASE, purchase={
-        "confirmationId": str(row.get("confirmationId") or ""),
-        "reference": str(row.get("orderReference") or row.get("bookingReference") or ""),
-    })
+            return await _record(rail, business_ref, principal, stage=PROVEN, proof=proof, **decide)
+        return await _record(rail, business_ref, principal, stage=FENCE_MISMATCH,
+                             found=fence.provenance(row) or "malformed", **decide)
+    return await _record(rail, business_ref, principal, stage=_OCCUPIED,
+                         identity=_purchase_identity(row, where), **decide)
 
 
 async def _check_proven(
     rail: VisaSandboxProvider, business_ref: str, principal: PaymentPrincipal, where: Where, *,
     attempt: int, token: str, proof: Any,
 ) -> dict[str, Any]:
-    """Read a proven fence back and check its proof again: it must still stand as it was."""
+    """Read a proven fence back and check its proof again: it must still stand as it was, and the
+    claim must still be this producer's when that is reported."""
     container, record_id, owner = where
+    decide = {"where": where, "attempt": attempt, "token": token, "expect": PROVEN, "expect_proof": proof}
     try:
         row = await store.read(container, record_id, owner)
     except Exception:  # noqa: BLE001 - not read, so nothing is decided
         logger.warning("fence producer: the key could not be read", exc_info=True)
-        return _uncertain("key_unreadable", token)
-    if fence.proves_release(proof, row, container=container, purchase=record_id, owner=owner,
-                            attempt=attempt, token=token):
-        return {"stage": PROVEN, "token": token, "proof": proof}
-    if row is None:
-        return await _record(rail, business_ref, principal, attempt=attempt, token=token, stage=FENCE_VANISHED)
-    return await _record(rail, business_ref, principal, attempt=attempt, token=token, stage=FENCE_MISMATCH,
-                         found=fence.provenance(row) or "malformed")
+        return await _unknown(rail, business_ref, principal, reason="key_unreadable", **decide)
+    if not fence.proves_release(proof, row, container=container, purchase=record_id, owner=owner,
+                                attempt=attempt, token=token):
+        if row is None:
+            return await _record(rail, business_ref, principal, stage=FENCE_VANISHED, **decide)
+        return await _record(rail, business_ref, principal, stage=FENCE_MISMATCH,
+                             found=fence.provenance(row) or "malformed", **decide)
+    # The fence stands. Whether this producer may still say so is for the claim as it is now, read
+    # after the key: one taken over while the key was read is no longer this producer's, and its
+    # proof is not vouched for.
+    try:
+        doc = await ledger.read(business_ref, principal.user_id)
+    except Exception:  # noqa: BLE001 - not read, so nothing is vouched for
+        logger.warning("fence producer: the payment record could not be read", exc_info=True)
+        return _uncertain("record_unreadable", token, found=PROVEN)
+    refused = _authority_refusal(rail, doc, principal, where, attempt=attempt, token=token, stage=PROVEN,
+                                 proof=proof)
+    if refused:
+        return {**refused, "found": PROVEN}
+    return {"stage": PROVEN, "token": token, "proof": proof}
+
+
+async def _unknown(
+    rail: VisaSandboxProvider, business_ref: str, principal: PaymentPrincipal, *, where: Where,
+    attempt: int, token: str, expect: str, reason: str, expect_proof: Any = None, **extra: Any,
+) -> dict[str, Any]:
+    """An outcome that is not known, reported with the token to resume under, but only while the
+    claim is still this producer's: read again after the await that left it unknown, a claim that
+    was taken over or moved is refused instead, so no token is handed back for authority already
+    gone. A record that cannot be read leaves the outcome unknown, as it was."""
+    try:
+        doc = await ledger.read(business_ref, principal.user_id)
+    except Exception:  # noqa: BLE001 - not read: still unknown, and nothing is decided on it
+        logger.warning("fence producer: the payment record could not be read", exc_info=True)
+        return _uncertain(reason, token, **extra)
+    refused = _authority_refusal(rail, doc, principal, where, attempt=attempt, token=token, stage=expect,
+                                 proof=expect_proof)
+    if refused:
+        return {**refused, "found": reason}
+    return _uncertain(reason, token, **extra)
 
 
 async def _record(
-    rail: VisaSandboxProvider, business_ref: str, principal: PaymentPrincipal, *,
-    attempt: int, token: str, stage: str, **found: Any,
+    rail: VisaSandboxProvider, business_ref: str, principal: PaymentPrincipal, *, where: Where,
+    attempt: int, token: str, expect: str, stage: str, expect_proof: Any = None, identity: Any = None,
+    **found: Any,
 ) -> dict[str, Any]:
     """Record ``stage`` under this producer's claim, conditional on the version read, and report
-    it. A claim that changed since records nothing; a record that cannot be read or written leaves
-    the stage to be found again by a later call."""
+    it.
+
+    The payment record is read again first, after the await that found the stage: nothing is
+    recorded unless it is still one this producer may act on and the claim is still its own, at
+    the stage this call began from (``expect``). A claim that changed records nothing, and a
+    stage another call already moved on is never written over. A record that cannot be read or
+    written leaves the stage to be found again by a later call.
+
+    A row at the key that is not a fence is decided here, against the record as it is now: this
+    payment's own order or booking (``purchase_on_file``), another genuine one
+    (``purchase_conflict``), or a row that is not a genuine purchase at all
+    (``occupant_unrecognized``), which is never recorded as a purchase and names none."""
     for _ in range(_ROUNDS):
         try:
             doc = await ledger.read(business_ref, principal.user_id)
         except Exception:  # noqa: BLE001 - not read, so not recorded
             logger.warning("fence producer: the payment record could not be read", exc_info=True)
             return _uncertain("record_unreadable", token, found=stage)
-        if not _holds(doc, principal, attempt=attempt, token=token):
-            return _refused("claim_changed", found=stage)
-        resolved = stage
-        if stage == _PURCHASE:
-            resolved = PURCHASE_ON_FILE if _paid_for(doc, found["purchase"]) else PURCHASE_CONFLICT
+        refused = _authority_refusal(rail, doc, principal, where, attempt=attempt, token=token, stage=expect,
+                                     proof=expect_proof)
+        if refused:
+            return {**refused, "found": stage}
+        resolved, detail = stage, dict(found)
+        if stage == _OCCUPIED:
+            if identity is None:
+                resolved = OCCUPANT_UNRECOGNIZED
+            else:
+                resolved = PURCHASE_ON_FILE if _paid_for(doc, identity, where, attempt) else PURCHASE_CONFLICT
+                detail["purchase"] = {"confirmationId": identity["confirmationId"], "reference": identity["reference"]}
         held = _held(doc)
-        ended = {**held, "fence": {**(held.get("fence") or {}), **found, "stage": resolved, "at": rail._clock()}}
+        ended = {**held, "fence": {**_staged(doc), **detail, "stage": resolved, "at": rail._clock()}}
         if resolved == PURCHASE_ON_FILE:
             ended.update(state="recorded", recordedAt=rail._clock(), recordedBy=token)
         try:
@@ -329,7 +454,7 @@ async def _record(
         except Exception:  # noqa: BLE001 - the stage may or may not be stored
             logger.warning("fence producer: the stage's write did not answer", exc_info=True)
             return _uncertain("record_unrecorded", token, found=resolved)
-        result: dict[str, Any] = {"stage": resolved, **found}
+        result: dict[str, Any] = {"stage": resolved, **detail}
         if resolved == PROVEN:
             result["token"] = token
         return result
