@@ -1,6 +1,6 @@
 # Visa prerequisites: what is verified, what is built, and what is still needed
 
-Status at **2026-10-24 09:28 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
+Status at **2026-10-24 10:08 UTC**. This records the prerequisite checks for the Visa Intelligent Commerce
 (VIC) integration through Visa's hosted MCP server, what is built, and what the live sandbox checks observed.
 Nothing here claims a Visa MCP result: no request has reached Visa's MCP server yet.
 
@@ -21,8 +21,8 @@ both applications):
   back as it says; a payment on the Visa rail that proceeds only when the store answers that its order or
   booking key is empty, and is otherwise refused before anything is redeemed, recorded, read from the vault
   or sent; an offline fence producer, reachable from nowhere in the application, that refuses a durable
-  store, decides only on authority it still holds, records only a genuine purchase as one, and gives no
-  claim back; an
+  store, decides only on authority it still holds, records a purchase as the payment's only when every
+  binding ties it to that payment record and attempt, and gives no claim back; an
   owned, manual recovery that writes the order or booking an authorized payment paid for; manual delivery of
   an owed outcome report that provably never left, with a read-only, owner-scoped report status — a bounded
   list of attempts, and counts over every attempt; and, in the web UI, a pause over any payment the server
@@ -298,13 +298,25 @@ these paths has run against Visa.
   its own claim by a conditional write. Its own fence, read back with its full provenance at a version, is
   `proven`, and the proof derived from that row is kept. A row at the key is this payment's own order or
   booking only when it is a genuine one — confirmed, at exactly that key and owner, naming its reference, the
-  cart or trip it was bought for and the approval — and names exactly what this payment's record kept: the
-  same approval, and the same reference and cart or trip where the record keeps them, paid on a rail that
-  keeps payment records, through this record and at this attempt where the row names them. Only that is
-  recorded as written: the reversal is then refused for good and the money stays held. Another genuine
-  purchase (`purchase_conflict`), a row that is not a genuine purchase at all (`occupant_unrecognized`, which
-  names no purchase and makes no receipt), a fence with other provenance or a malformed one, or a fence that
-  vanished after it was created, ends the attempt's fencing with the money held. A lost reply, a key that
+  cart or trip it was bought for and the approval — and every binding ties it to this payment record and
+  attempt. Each binding is read from the row and from the payment record, the authority, and must be present
+  on both sides and equal: the approval (the row's `confirmationId`; the record's kept `confirmationId`, else its
+  `holdId`); the reference, and the cart or trip (the row's; those the record kept for this attempt, which every
+  checkout and booking keeps before anything is sent); the rail (the row's `payment.provider`, with
+  `payment.simulated` false; the record's `provider`); the payment record (the row's `payment.references.ledger`; the
+  record's `id`); the attempt (the row's `payment.references.attempt`; the attempt the claim is for); and the
+  payment's state (the row's `payment.status`, which must be `authorized`, as every writer here writes it on an
+  order or booking; the record's own state is required to be authorized before every stage). An absent value
+  binds nothing, on either side: it is never a wildcard. No earlier form is accepted — a row whose writer named
+  no payment record or attempt, a record that kept no reference or cart or trip, and a row whose payment says
+  only that it was not simulated all fail to prove this attempt's purchase. Nor is a row's description of its
+  payment reconciled from the record: no writer here describes an order's payment as anything but
+  authorized, so a row that does is not provably one of theirs. Only a bound row is recorded as written: the
+  reversal is then refused for good and the money stays held. A genuine purchase that is not bound — it names
+  something else, or does not name enough — is `purchase_conflict`, with the bindings it lacked or contradicted kept
+  on the claim for follow-up. A row that is not a genuine purchase at all is `occupant_unrecognized`, which names
+  no purchase and makes no receipt. These, a fence with other provenance or a malformed one, and a fence that
+  vanished after it was created, all end the attempt's fencing with the money held. A lost reply, a key that
   cannot be read, a write that does not answer, or nothing at the key leaves the call `uncertain`: it returns
   its token, and whatever claim and stage were stored stay for `resume`.
   `resume` continues only under the same token, claim, attempt and key, and re-sends the same
@@ -755,6 +767,20 @@ flagged; it now builds the row the writers insert, and the tests using it assert
 The accepted app test that asserted the best-effort behaviour — a key that cannot be read before paying lets
 the payment go ahead — now asserts the refusal, in both applications.
 
+**Correction (2026-10-24, 10:08 UTC).** The review at 09:23 UTC verified both of those corrections and the
+check before paying, and found the claim above — "records only a genuine, exactly matching purchase" — too
+broad. `563e8a1` compared the row's payment record and attempt only where the row named them, so an absent
+reference matched anything: a correctly keyed, confirmed row naming the payment's approval, reference and cart
+or trip, whose payment said only that it was not simulated, was recorded as this payment's purchase. The
+reference and the cart or trip were likewise compared only where the record kept them. `a6ce4e6` binds the row to
+the payment record and attempt explicitly, as described above: every binding present on both sides and
+equal, and an absent value never a wildcard. The review's five variants — a payment saying only that it was
+not simulated, one naming no payment record, one naming no attempt, one naming an unrelated rail, and one
+described as of unknown outcome — are all conflicts now, with the money held and nothing recorded; the review allowed either reconciling such a stale description from the record or
+refusing it, and this build refuses it. The accepted test of a late insert that is this payment's own now
+authorizes with the record a real checkout or booking keeps — the minimal one it used kept no reference or
+cart or trip, which no longer binds — and asserts what it did before.
+
 ## Releasing an authorization after an ambiguous write
 
 **The compatibility half and an offline producer are built; neither releases anything.** What this build does
@@ -919,8 +945,11 @@ the statement:
   records, the check before paying refuses a key it cannot read or that holds anything; only a fence that lands
   between that check and the insert is met after the authorization, and its money then stays held until
   followed up. The readers of orders and bookings still take any row at the key that is not a fence as an order
-  or booking; only the producer requires a genuine purchase, and nothing in the application writes another
-  kind of row there. The producer's takeovers, races and lost replies are placed by the tests at fixed points
+  or booking; only the producer requires a genuine purchase bound to its payment record and attempt, and
+  nothing in the application writes another kind of row there. That binding was checked against rows built
+  by the tests and against the rows this application's own checkout or booking and recovery wrote, in tests
+  that let their inserts land with every reply lost; no row written by a build from before the references is
+  ever recorded as a purchase, so such a purchase is followed up by hand. The producer's takeovers, races and lost replies are placed by the tests at fixed points
   of one process — before, during and after its reads and conditional writes — not explored over every
   interleaving.
 - **A stopped process.** The purchase and consent are stored before anything is sent, and a finalization claim

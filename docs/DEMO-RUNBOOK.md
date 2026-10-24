@@ -33,7 +33,7 @@ detail is in the [appendix](#appendix-engineering-detail).
 > S1–S4 and T1, T3–T4 were observed in a browser with the corrected payment-rail wording on
 > the first corrected build (`018fd8d`). The next build (`e04b251`) was checked only through
 > **Trust controls → Explain**, with no journey. The corrections committed after it
-> (`1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023`, `d15125e`, `f2427e5`, `11ffe70`, `a683b67`, `4d0ad78`, `14fca8e` and `563e8a1`, which add manual payment
+> (`1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023`, `d15125e`, `f2427e5`, `11ffe70`, `a683b67`, `4d0ad78`, `14fca8e`, `563e8a1` and `a6ce4e6`, which add manual payment
 > follow-up controls, the report status, the payment pause, the hold reference, keep a withdrawn
 > approval withdrawn, keep held a payment whose order a build from before claims may still write, and
 > recognise and protect a fence at an order's or booking's key, add an offline fence producer nothing in the application calls, and, on the Visa rail, pay only on an order or booking key known to be empty) are tested offline and not deployed; `e04b251` remains the last verified publication.
@@ -368,8 +368,8 @@ verified.
 ### Deployed 2026-10-23 corrected build, current
 
 **Committed, not deployed: `1a25adc`, `9dfa484`, `ed316ef`, `4f18f13`, `e289023`, `d15125e`,
-`f2427e5`, `11ffe70`, `a683b67`, `4d0ad78`, `14fca8e` and `563e8a1`.** The corrections for the 19:08Z,
-20:56Z, 22:34Z, 00:29Z, 02:26Z, 05:07Z and 08:20Z reviews, Codex's 03:35Z and 04:36Z hourly reviews, and the
+`f2427e5`, `11ffe70`, `a683b67`, `4d0ad78`, `14fca8e`, `563e8a1` and `a6ce4e6`.** The corrections for the
+19:08Z, 20:56Z, 22:34Z, 00:29Z, 02:26Z, 05:07Z, 08:20Z and 09:23Z reviews, Codex's 03:35Z and 04:36Z hourly reviews, and the
 06:08Z, 07:13Z and 08:20Z reviews' next tasks (docs/13) — with the payment pause, the report status and manual payment follow-up controls in both web UIs,
 evidence ordered across receipts and payment records, a bounded report history with counts over every
 attempt, the approval card's hold reference, an approval that stays closed once withdrawn or used, a reversal
@@ -378,10 +378,10 @@ compatibility (a record holding an order's or booking's key for good is never sh
 deleted; nothing in the application creates one), an offline producer of such a record that only tests
 call, and, on the Visa rail, a payment that proceeds only when the store answers that its order or booking
 key is empty — are
-committed and tested offline: full suites on `563e8a1` Shopping 1,789 passed, 5 failed, 3 skipped and Travel 1,701 passed, 5 failed, 2 skipped, the five failures in each being the known baseline
+committed and tested offline: full suites on `a6ce4e6` Shopping 1,805 passed, 5 failed, 3 skipped and Travel 1,717 passed, 5 failed, 2 skipped, the five failures in each being the known baseline
 below, so neither suite is green; web checks Shopping 167 + 128, Travel 194 + 128, which are Node +
 happy-dom DOM tests against a scripted server, not a browser. The web code is unchanged since
-`e289023`: local builds of `563e8a1` produce the same bundles, `index-yRwxsLFQ.js` (Shopping,
+`e289023`: local builds of `a6ce4e6` produce the same bundles, `index-yRwxsLFQ.js` (Shopping,
 SHA-256 `7ba1baa7…ce13`) and `index-De6v3dxm.js` (Travel, SHA-256 `153b3662…50c6`). They are not
 deployed, and deployment is not the only work left: docs/13 lists the open engineering item by
 item, and none of the new behaviour has been observed in a real browser. Two existing-target
@@ -404,6 +404,7 @@ refuses Cosmos DB; its other change is to the in-memory store, used only where `
 tests and local runs; the API's container app sets it), and affects only a row rewritten never to expire.
 `563e8a1` changes nothing on the simulated rail: its check before paying runs only on the Visa rail, the
 one that keeps payment records, and its producer corrections run only where a test calls the producer.
+`a6ce4e6` changes only the offline producer, which nothing in the application calls.
 Four things change on every
 rail, the simulated one included:
 
@@ -433,7 +434,7 @@ conversation**; S1 (or T1) reaches the approval card and places the order (or bo
 before, and a reload then shows the receipt and no approval card; and, in Shopping, **Not now** at
 the approval, then a reload, shows no approval card.
 
-To deploy `563e8a1` on a genuine decision — existing targets only, as the Caldova admin
+To deploy `a6ce4e6` on a genuine decision — existing targets only, as the Caldova admin
 through the isolated Azure CLI profile, nothing provisioned — run, in `shopping-concierge`,
 `azd deploy ac-shopping-api -e shopping-caldova --no-prompt` and
 `azd deploy shopping-agent -e shopping-caldova --no-prompt`; and, in `travel-concierge`,
