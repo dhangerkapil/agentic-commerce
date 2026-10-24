@@ -40,10 +40,13 @@ The rules, each of which closes a way to pay twice or to lose a payment:
   and a claim is refused once any reversal step exists. Both decisions are conditional
   writes on this one record. A claim is given back only by the writer that made it, never
   by one that took it over from a writer that may still be inserting, and only on proof
-  that no order exists and none can still be written: an insert that raised and was then
-  read absent may still be applied, so it leaves the claim ``uncertain`` and the money
-  held. Where no finalization says the order is absent, the reversal reads the order or
-  booking itself first.
+  that no order exists and none can still be written — proof of a kind this build produces,
+  of which there is none yet: an insert that raised and was then read absent may still be
+  applied, so it leaves the claim ``uncertain`` and the money held. Where no finalization
+  says the order is absent, the reversal reads the order or booking itself first, and it is
+  refused outright for a purchase any of whose attempts was made before writers took claims
+  — one without the stamp its creating write puts on it (``writerFence``) — because this
+  record cannot exclude such a writer.
 """
 
 from __future__ import annotations
@@ -93,6 +96,16 @@ REPORT_INPUT_FIELDS = frozenset({
 })
 #: Where an earlier attempt's outcome report is kept once the purchase is attempted again.
 EARLIER_REPORTS = "earlierReports"
+#: The protocol under which an attempt's order or booking is written: only by a writer that
+#: first takes a finalization claim on this record — a conditional write here, which a reversal
+#: step on this record excludes, and which excludes that step in turn.
+WRITER_PROTOCOL = "claim-before-insert/1"
+#: Where an attempt's stamp of :data:`WRITER_PROTOCOL` is kept. Written by the write that
+#: creates the attempt (:func:`claim`), before anything is sent, so it belongs to exactly that
+#: attempt and exists before any writer of it can. Nothing else writes it: not a finalization
+#: claim, a release, a read, a reconciliation, a restart or the passing of time. Per attempt,
+#: so it moves into ``history`` with the attempt.
+WRITER_FENCE = "writerFence"
 
 
 def report_inputs(**fields: Any) -> dict[str, str]:
@@ -163,6 +176,52 @@ def money_may_be_held(doc: dict[str, Any] | None) -> bool:
     return False
 
 
+def _writer_fence(attempt: int, claim_id: str) -> dict[str, Any]:
+    """The stamp the write creating attempt ``attempt`` puts on it: see :data:`WRITER_FENCE`."""
+    return {"protocol": WRITER_PROTOCOL, "attempt": int(attempt), "claimId": claim_id}
+
+
+def _whole(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def unfenced_writers(doc: dict[str, Any]) -> str:
+    """Why a writer of this purchase's order or booking might not be excluded by this record,
+    or ``""`` when every one is.
+
+    Every attempt — the current one, and each in ``history`` from the first — must carry the
+    stamp its own creating write made (:data:`WRITER_FENCE`, for :data:`WRITER_PROTOCOL`, naming
+    that attempt and its claim). Then every writer that could still land the order or booking
+    takes a finalization claim on this record before inserting, and a reversal step written
+    here excludes it. An attempt without one was made by a build from before that protocol,
+    whose writers insert without a claim; one of them may still be outstanding however long ago
+    it started, and nothing written afterwards — a read that found nothing, a claim taken now, a
+    release, a restart — can show that it is not. Earlier attempts count because the order or
+    booking id is the purchase's own, the same for every attempt.
+
+    ``current_attempt``, ``earlier_attempt`` or ``history_incomplete``.
+    """
+    def stamped(entry: dict[str, Any]) -> bool:
+        fence = entry.get(WRITER_FENCE)
+        attempt = _whole(entry.get("attempt") or 1)
+        return (isinstance(fence, dict) and fence.get("protocol") == WRITER_PROTOCOL
+                and attempt is not None and attempt >= 1 and _whole(fence.get("attempt")) == attempt
+                and bool(entry.get("claimId")) and fence.get("claimId") == entry.get("claimId"))
+
+    if not stamped(doc):
+        return "current_attempt"
+    history = [entry for entry in doc.get("history") or [] if isinstance(entry, dict)]
+    attempt = _whole(doc.get("attempt") or 1) or 0
+    if sorted(_whole(entry.get("attempt") or 1) or 0 for entry in history) != list(range(1, attempt)):
+        return "history_incomplete"
+    if not all(stamped(entry) for entry in history):
+        return "earlier_attempt"
+    return ""
+
+
 def _now() -> float:
     return time.time()
 
@@ -229,6 +288,7 @@ async def claim(
         "updatedAt": now,
         "claimId": claim_id,
         "writeId": claim_id,
+        WRITER_FENCE: _writer_fence(1, claim_id),
     }
     if recovery is not None:
         doc["recovery"] = recovery
@@ -276,11 +336,12 @@ async def claim(
     carried = _carried_report(existing, now)
     if carried is not None:
         reopened[EARLIER_REPORTS] = list(reopened.get(EARLIER_REPORTS) or []) + [carried]
+    attempt = int(existing.get("attempt") or 1) + 1
     reopened.update({
         "state": DISPATCHING, "exposure": "NONE", "steps": [],
-        "attempt": int(existing.get("attempt") or 1) + 1,
+        "attempt": attempt,
         "purchase": purchase, "provider": provider, "owner": principal.owner(),
-        "updatedAt": now, "claimId": claim_id,
+        "updatedAt": now, "claimId": claim_id, WRITER_FENCE: _writer_fence(attempt, claim_id),
     })
     # Per-attempt facts belong to the attempt they describe, which ``history`` now holds; a
     # new attempt that kept them would read an earlier transaction id or report as its own.

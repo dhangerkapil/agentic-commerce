@@ -672,15 +672,16 @@ def test_a_recovery_whose_inserts_fail_never_releases_the_authorization(client, 
 
 def test_a_legacy_booking_without_finalization_keeps_its_authorization_from_being_reversed(client, rail):
     """The 20:56Z review's P1: a booking written before finalization claims existed has none,
-    and the reversal used to release its authorization. The booking row itself is read first."""
+    and the reversal used to release its authorization. The booking row itself is read first.
+    The record is shaped as such a build wrote it: no claim, and no stamp on its attempt."""
     itinerary_id, hold_id, total = _quote(client)
     _visa_ready(rail, hold_id, total)
     _agree()
     assert _confirm(itinerary_id, hold_id).get("booking_status") == "confirmed"
     business_ref = booking.booking_document_id(itinerary_id)
     record = asyncio.run(ledger.read(business_ref, USER))
-    record.pop("finalization")
-    asyncio.run(store.upsert("payments", {k: v for k, v in record.items() if not k.startswith("_")}))
+    asyncio.run(store.upsert("payments", {k: v for k, v in record.items()
+                                          if not k.startswith("_") and k not in ("finalization", ledger.WRITER_FENCE)}))
     rail.bind(user=USER, session=SESSION)
     sent = len(rail.processor.requests)
     assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "order_recorded"}
@@ -699,8 +700,8 @@ def test_a_booking_row_that_cannot_be_read_keeps_its_authorization(client, rail,
     assert _confirm(itinerary_id, hold_id).get("booking_status") == "confirmed"
     business_ref = booking.booking_document_id(itinerary_id)
     record = asyncio.run(ledger.read(business_ref, USER))
-    record.pop("finalization")
-    asyncio.run(store.upsert("payments", {k: v for k, v in record.items() if not k.startswith("_")}))
+    asyncio.run(store.upsert("payments", {k: v for k, v in record.items()
+                                          if not k.startswith("_") and k not in ("finalization", ledger.WRITER_FENCE)}))
     real_read = store.read
 
     async def unreadable(container, item_id, user_id=None):
@@ -711,6 +712,53 @@ def test_a_booking_row_that_cannot_be_read_keeps_its_authorization(client, rail,
     monkeypatch.setattr(store, "read", unreadable)
     rail.bind(user=USER, session=SESSION)
     assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "business_record_unverified"}
+
+
+def test_a_legacy_payment_whose_booking_lands_after_an_absent_read_keeps_its_authorization(client, rail, monkeypatch):
+    """The 05:07Z review, in travel: a payment made by a build from before booking writers took
+    claims — its attempt unstamped, its booking not yet on file when the reversal looked. That
+    build's writer never claims, so the booking can land after the read; here it does. The
+    reversal is refused before the processor's credentials are read or anything is sent, the
+    payment record is untouched, and the booking that landed is the one the held payment paid
+    for: recovery finds it and writes nothing twice."""
+    itinerary_id, hold_id, result = _unrecorded(client, rail, monkeypatch)
+    _refused(result, "booking_record_unknown")
+    business_ref = booking.booking_document_id(itinerary_id)
+    record = asyncio.run(ledger.read(business_ref, USER))
+    asyncio.run(store.upsert("payments", {k: v for k, v in record.items()
+                                          if not k.startswith("_") and k not in ("finalization", ledger.WRITER_FENCE)}))
+    before = asyncio.run(ledger.read(business_ref, USER))
+    late = {**record["recovery"], "payment": {"provider": "visa_sandbox", "simulated": False, "status": "authorized"}}
+    real_read = store.read
+    landed: dict = {}
+
+    async def old_writer_lands_after_the_read(container, item_id, user_id=None):
+        row = await real_read(container, item_id, user_id)
+        if container == "bookings" and item_id == business_ref and not landed:
+            landed["created"] = await store.create("bookings", late)
+        return row
+
+    reads: list[int] = []
+    real_credentials = rail.provider._processor_credentials
+
+    async def counted():
+        reads.append(1)
+        return await real_credentials()
+
+    monkeypatch.setattr(store, "read", old_writer_lands_after_the_read)
+    monkeypatch.setattr(rail.provider, "_processor_credentials", counted)
+    rail.bind(user=USER, session=SESSION)
+    sent = len(rail.processor.requests)
+    assert asyncio.run(rail.provider.reverse(business_ref)) == {
+        "reversed": False, "reason": "legacy_writer_unfenced", "unfenced": "current_attempt"}
+    assert landed == {"created": True} and reads == [] and len(rail.processor.requests) == sent
+    after = asyncio.run(ledger.read(business_ref, USER))
+    assert after["_etag"] == before["_etag"] and (after["state"], after["exposure"]) == ("authorized", "HELD")
+    recovered = asyncio.run(booking.recover_booking(itinerary_id))
+    assert (recovered["recovered"], recovered["state"]) == (False, "committed")
+    assert recovered["booking"]["payment"]["status"] == "authorized"
+    assert asyncio.run(rail.provider.reverse(business_ref)) == {"reversed": False, "reason": "order_recorded"}
+    assert len(_bookings()) == 1 and len(rail.processor.requests) == sent and reads == []
 
 
 @pytest.mark.parametrize(("ledger_state", "steps", "status", "state"), [
