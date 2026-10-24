@@ -18,7 +18,9 @@ This module is the compatibility half, and nothing in it writes to the store:
   never expires (``ttl`` :data:`NEVER_EXPIRES`): a key that became empty would admit the
   delayed create the fence was there to stop;
 - a release proof is relied on only when the fence it names is still there, at that version,
-  for that claim (:func:`proves_release`) — never on its kind alone.
+  for that claim (:func:`proves_release`) — never on its kind alone;
+- an attempt is named exactly (:func:`attempt_number`): never rounded, truncated or read leniently,
+  so a proof or fence naming 1.5 fences no attempt.
 
 The producer that creates a fence is the ``fence_producer`` module: offline-only, and reachable
 from nowhere in the application. It derives a proof from what the store returns and gives no claim
@@ -29,6 +31,7 @@ A later attempt's writer that finds a fence refuses instead.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Iterable
 
 #: The typed discriminator. Only a fence carries this field, with this value.
@@ -43,15 +46,40 @@ LINEAGE = "fenceLineage"
 NEVER_EXPIRES = -1
 #: The one kind of release proof a fence gives.
 PROOF_KIND = "fenced_key"
+#: An attempt's number written as text: canonical decimal — ASCII digits, no sign, space, separator or
+#: leading zero.
+_ATTEMPT_TEXT = re.compile(r"[1-9][0-9]*")
 
 
-def _whole(value: Any) -> int | None:
-    if isinstance(value, bool):
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
+def attempt_number(value: Any) -> int | None:
+    """``value`` as the number of a payment attempt, or ``None`` when it names none.
+
+    The one rule for an attempt's identity wherever one is compared with another: a fence's and a
+    release proof's against the claim they are checked for (:func:`provenance`, :func:`proves_release`),
+    a finalization claim's and its caller's against the payment record's current attempt and the
+    producer's (``provider``, ``fence_producer``), and the stamp each attempt carries
+    (``ledger.unfenced_writers``).
+
+    Attempts are numbered from 1, and a number is written in one of three forms: an ``int`` — a
+    ``bool`` is not one; a ``float`` whose value is whole and finite, as a JSON number may come back
+    (1.0 names 1, exactly); or the int's canonical decimal text, as the payment references write it
+    ("1", "12"). Nothing else names an attempt, and nothing is rounded, truncated or read
+    leniently: a fractional float (1.5), NaN and infinity, text such as "1.5", "1.0", "01", " 1",
+    "+1" or "1_0", digits of another script, zero, negatives, ``None`` and every other type give
+    ``None``, as does text longer than the interpreter will convert. Two values name the same
+    attempt only when they are the same number. This never raises.
+    """
+    if type(value) is int:
+        return value if value >= 1 else None
+    if type(value) is float:
+        # Whole and finite only: NaN and infinity have no whole value, and 1.5 is never truncated to 1.
+        return int(value) if value.is_integer() and value >= 1 else None
+    if type(value) is str and _ATTEMPT_TEXT.fullmatch(value):
+        try:
+            return int(value)
+        except ValueError:  # more digits than the interpreter converts: names none
+            return None
+    return None
 
 
 def is_fence(row: Any) -> bool:
@@ -83,9 +111,9 @@ def provenance(row: Any) -> dict[str, Any] | None:
     """What a fence fences, when its provenance is complete and agrees with the row it is on.
 
     ``container``; ``purchase``, the business reference and so the row's own id; ``owner``, the
-    row's partition; ``attempt``, the payment attempt fenced, from 1; and ``token``, the
-    finalization claim the fence was created under. ``None`` for anything else, a malformed
-    fence included.
+    row's partition; ``attempt``, the payment attempt fenced, from 1, read by :func:`attempt_number`;
+    and ``token``, the finalization claim the fence was created under. ``None`` for anything
+    else, a malformed fence included — one naming 1.5, or no attempt, among them.
     """
     if not is_fence(row) or row.get(RECORD_TYPE) != FENCE_TYPE:
         return None
@@ -93,8 +121,8 @@ def provenance(row: Any) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
     found = {name: str(raw.get(name) or "") for name in ("container", "purchase", "owner", "token")}
-    attempt = _whole(raw.get("attempt"))
-    if attempt is None or attempt < 1 or not all(found.values()):
+    attempt = attempt_number(raw.get("attempt"))
+    if attempt is None or not all(found.values()):
         return None
     if found["purchase"] != str(row.get("id") or "") or found["owner"] != str(row.get("userId") or ""):
         return None
@@ -109,11 +137,16 @@ def fence_document(
     What the producer creates, insert-if-absent, under the finalization claim ``token``; nothing
     in the application calls it. It carries no order or booking field,
     so nothing reading one can take it for a purchase; no top-level timestamp, so no query
-    window is ordered by it; and ``ttl`` :data:`NEVER_EXPIRES`, so it never expires.
+    window is ordered by it; and ``ttl`` :data:`NEVER_EXPIRES`, so it never expires. ``attempt`` must
+    name an attempt (:func:`attempt_number`); anything else is refused with :class:`ValueError`, never
+    rounded into one.
     """
+    number = attempt_number(attempt)
+    if number is None:
+        raise ValueError(f"a fence names an attempt number, not {attempt!r}")
     return {
         "id": purchase, "userId": owner, RECORD_TYPE: FENCE_TYPE,
-        FENCE: {"container": container, "purchase": purchase, "owner": owner, "attempt": int(attempt),
+        FENCE: {"container": container, "purchase": purchase, "owner": owner, "attempt": number,
                 "token": token, "createdAt": created_at},
         "ttl": NEVER_EXPIRES,
     }
@@ -140,7 +173,9 @@ def proves_release(
     It must be a fence of :data:`PROOF_KIND`'s kind that never expires, at exactly this
     container, key and owner, fencing this attempt under this token, at the version the proof
     names. A proof whose fence is gone, changed, replaced, may expire, or is anyone else's proves
-    nothing.
+    nothing. The attempt expected, the proof's and the fence's are each read by
+    :func:`attempt_number` and must be the same number: one that names no attempt — 1.5 for 1, say —
+    proves nothing, rather than being rounded into the attempt it is checked against.
     """
     if not isinstance(proof, dict) or proof.get("kind") != PROOF_KIND:
         return False
@@ -148,11 +183,11 @@ def proves_release(
     if found is None or row.get("ttl") != NEVER_EXPIRES:
         return False
     want = {"container": str(container or ""), "purchase": str(purchase or ""), "owner": str(owner or ""),
-            "token": str(token or ""), "attempt": _whole(attempt)}
-    if not all(want[name] for name in ("container", "purchase", "owner", "token")) or not want["attempt"]:
+            "token": str(token or ""), "attempt": attempt_number(attempt)}
+    if not all(want[name] for name in ("container", "purchase", "owner", "token")) or want["attempt"] is None:
         return False
     named = {"container": str(proof.get("container") or ""), "purchase": str(proof.get("id") or ""),
              "owner": str(proof.get("owner") or ""), "token": str(proof.get("token") or ""),
-             "attempt": _whole(proof.get("attempt"))}
+             "attempt": attempt_number(proof.get("attempt"))}
     etag = str(proof.get("etag") or "")
     return named == want and found == want and bool(etag) and str(row.get("_etag") or "") == etag

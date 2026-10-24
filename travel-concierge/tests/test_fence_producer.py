@@ -14,13 +14,19 @@ Where a test opens it, for that test only, it is to give the producer's claim ba
 nothing back: no proof, another kind, a proof naming anything else, a fence gone, changed, able to
 expire, someone else's or unreadable, a claim or record that changed while the fence was read, and a
 write whose reply was lost. A claim given back is a local record: the authorization stays held, and
-nothing is reversed, read from the vault or sent.
+nothing is reversed, read from the vault or sent. Every attempt is named exactly (the 11:21Z review):
+an int or its canonical decimal text, never a rounded or leniently read value, wherever a proof, a
+fence, a claim, a record or a caller names one — and a reversal invoked after a release, here only to
+show it refused, reads each exactly too.
 """
 
 from __future__ import annotations
 
 import copy
+import decimal
+import fractions
 import socket
+import sys
 
 import pytest
 
@@ -1354,6 +1360,409 @@ async def test_a_release_whose_write_does_not_answer_is_unrecorded_and_found_or_
     assert await _key() == fenced
     _held_money(settled)
     assert reads == [] and restarted_reads == [] and rail.sent() == sent and restarted.sent() == (0, 0)
+
+
+# --------------------------------------------------------------------------------
+# An attempt is named exactly (the 11:21Z review)
+# --------------------------------------------------------------------------------
+
+#: A field left out altogether.
+_ABSENT = type("Absent", (), {"__repr__": lambda self: "<absent>"})()
+
+
+def _put(container: dict, name: str, value) -> None:
+    """``value`` at ``name`` in ``container``, or no ``name`` at all for :data:`_ABSENT`."""
+    if value is _ABSENT:
+        container.pop(name, None)
+    else:
+        container[name] = value
+
+
+def _shown(values) -> list[str]:
+    return [ascii(v) for v in values]
+
+
+#: The contract: what names an attempt, and which. An int (never a bool), a whole and finite float — as
+#: a JSON number may come back — or the int's canonical decimal text.
+_ATTEMPT_NUMBERS = [(1, 1), (2, 2), (12, 12), (10 ** 20, 10 ** 20), (1.0, 1), (2.0, 2), (1e18, 10 ** 18),
+                    ("1", 1), ("2", 2), ("12", 12), ("100000000000000000000", 10 ** 20)]
+#: What names none: never rounded, truncated or read leniently into an attempt.
+_NO_ATTEMPT = [0, -1, True, False, 1.5, 0.5, 1.0000001, 0.0, -0.0, -1.0, float("nan"), float("inf"),
+               float("-inf"), "0", "00", "01", "-1", "+1", " 1", "1 ", "1\n", "1.0", "1.5", "1e0", "1_0", "0x1",
+               "\u0661", "\u00b9", "", "one", None, b"1", [1], (1,), {"attempt": 1}, decimal.Decimal(1),
+               fractions.Fraction(1), complex(1, 0), _ABSENT]
+
+
+@pytest.mark.parametrize(("value", "number"), _ATTEMPT_NUMBERS, ids=_shown(v for v, _ in _ATTEMPT_NUMBERS))
+def test_an_attempt_is_named_by_an_int_a_whole_float_or_its_canonical_decimal_text(value, number):
+    """The supported forms: a positive int; a float whose value is whole and finite, as a JSON number
+    may come back — 1.0 is exactly 1; and the int's canonical decimal text, as the payment references
+    write it. Each names exactly its own number, as a plain int."""
+    found = fence.attempt_number(value)
+    assert found == number and type(found) is int
+
+
+@pytest.mark.parametrize("value", _NO_ATTEMPT, ids=_shown(_NO_ATTEMPT))
+def test_anything_else_names_no_attempt_and_is_never_rounded_into_one(value):
+    """Everything else names none — and no value makes the rule raise: a bool, a fractional float (1.5
+    is never truncated to 1), NaN and infinity, zero and negatives, text that is not canonical decimal
+    (a sign, a space, a separator, a leading zero, an exponent, a decimal point, another script's
+    digits), None, and every other type."""
+    assert fence.attempt_number(value) is None
+
+
+def test_text_longer_than_the_interpreter_converts_names_no_attempt_rather_than_raising():
+    """Canonical text the interpreter refuses to convert — more digits than its limit — names no
+    attempt; the rule never raises. Below the limit, it names its number."""
+    limit = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(640)
+    try:
+        assert fence.attempt_number("9" * 700) is None
+        assert fence.attempt_number("9" * 600) == int("9" * 600)
+    finally:
+        sys.set_int_max_str_digits(limit)
+
+
+@pytest.mark.parametrize("value", [1.5, float("nan"), True, "1.5", "01", 0, None],
+                         ids=_shown([1.5, float("nan"), True, "1.5", "01", 0, None]))
+def test_a_fence_is_built_only_for_an_attempt_named_exactly(value):
+    """The fence document names its attempt exactly: built for 1 or "1", it names the int 1; asked for
+    anything that names no attempt, it is refused rather than rounded into one."""
+    shaped = {"container": CONTAINER, "purchase": BUSINESS_REF, "owner": USER, "token": "tok", "created_at": 1.0}
+    assert fence.fence_document(attempt="1", **shaped)[fence.FENCE]["attempt"] == 1
+    with pytest.raises(ValueError):
+        fence.fence_document(attempt=value, **shaped)
+
+
+#: The attempt a proof, or the stored fence, names for the claim on attempt 1 — and whether it names that one.
+_AS_ONE = [(1, True), ("1", True), (1.0, True), (1.5, False), (True, False), ("1.5", False), ("01", False),
+           (float("nan"), False), (float("inf"), False), (0, False), (None, False), ("one", False),
+           (_ABSENT, False), (2, False)]
+
+
+@pytest.mark.parametrize(("value", "names_it"), _AS_ONE, ids=_shown(v for v, _ in _AS_ONE))
+@pytest.mark.parametrize("where", ["the proof", "the stored fence"])
+async def test_a_claim_is_given_back_only_on_a_proof_and_fence_naming_its_attempt_exactly(
+    rail, monkeypatch, where, value, names_it,
+):
+    """The 11:21Z review: a proof naming attempt 1.5 — or the stored fence naming it, with the proof at
+    that fence's version — was taken for attempt 1, and the claim was given back. Every attempt is now
+    read exactly. Only attempt 1 — as an int, a whole float or its text — gives the claim on attempt 1
+    back; anything else, 1.5 and True among them, gives nothing back and ends the claim uncertain. Either
+    way the fence stays as it was, the money stays held, and nothing is read from the vault or sent."""
+    _open_gate(monkeypatch)
+    made, writer = await _proven(rail)
+    proof = copy.deepcopy(made["proof"])
+    if where == "the proof":
+        _put(proof, "attempt", value)
+    else:
+        row = _bare(await _key())
+        _put(row[fence.FENCE], "attempt", value)
+        await store.upsert(CONTAINER, row)
+        proof["etag"] = (await _key())["_etag"]
+    before = await _key()
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    result = await _give_back(rail, made, proof=proof)
+    held = await _held()
+    if names_it:
+        assert result == {"state": "released"}
+        assert (held["state"], held["releaseProof"], held["tookOver"]["token"]) == ("released", proof, writer)
+    else:
+        assert result == {"state": "uncertain", "reason": "release_unproven"}
+        assert (held["state"], held["absentKept"], "releaseProof" in held) == ("uncertain", "release_unproven", False)
+    assert await _key() == before
+    _held_money(await ledger.read(BUSINESS_REF, USER))
+    assert reads == [] and rail.sent() == sent
+
+
+#: The record's current attempt, or the claim's own, as written there; and what giving the claim back says.
+_FIELD = [("1", "names it"), (1.0, "names it"), (1.5, "none"), (True, "none"), ("1.5", "none"), (float("nan"), "none"),
+          (0, "none"), (None, "none"), (_ABSENT, "none"), (2, "another")]
+
+
+@pytest.mark.parametrize(("value", "names"), _FIELD, ids=_shown(v for v, _ in _FIELD))
+@pytest.mark.parametrize("field", ["the record's attempt", "the claim's attempt"])
+async def test_a_record_or_claim_whose_attempt_is_not_exactly_the_proofs_gives_nothing_back(
+    rail, monkeypatch, field, value, names,
+):
+    """The exact proof, its fence standing — but the payment record's current attempt, or the claim's own,
+    is written otherwise. Neither is rounded into the proof's attempt, nor taken as 1 when it is missing.
+    A record naming no attempt is refused before anything is written; a claim naming none is not given
+    back, and ends uncertain, saying why. Another attempt is refused as before. Attempt 1's text, or a whole
+    float, gives the claim back. The fence stays, the money stays held, and nothing is read from the vault
+    or sent."""
+    _open_gate(monkeypatch)
+    made, writer = await _proven(rail)
+    doc = await ledger.read(BUSINESS_REF, USER)
+    if field == "the record's attempt":
+        bare = _bare(doc)
+        _put(bare, "attempt", value)
+        await store.upsert(ledger.CONTAINER, bare)
+    else:
+        claim = copy.deepcopy(doc["finalization"])
+        _put(claim, "attempt", value)
+        await ledger.transition(doc, finalization=claim)
+    before = await ledger.read(BUSINESS_REF, USER)
+    fenced = await _key()
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    result = await _give_back(rail, made)
+    now = await ledger.read(BUSINESS_REF, USER)
+    if names == "names it":
+        assert result == {"state": "released"}
+        assert now["finalization"]["releaseProof"] == made["proof"]
+    elif field == "the record's attempt":
+        assert result == ({"state": "refused", "reason": "record_attempt_invalid"} if names == "none"
+                          else {"state": "attempt_changed", "attempt": 2})
+        assert now["_etag"] == before["_etag"], "nothing is written"
+    else:
+        reason = "claim_attempt_invalid" if names == "none" else "attempt_changed"
+        assert result == {"state": "uncertain", "reason": reason}
+        assert (now["finalization"]["state"], now["finalization"]["absentKept"], "releaseProof" in now["finalization"]) == (
+            "uncertain", reason, False)
+    assert await _key() == fenced
+    _held_money(now)
+    assert reads == [] and rail.sent() == sent
+
+
+_CALLER = [1.5, True, "1.5", "01", float("nan"), 0, "one"]
+
+
+@pytest.mark.parametrize("value", _CALLER, ids=_shown(_CALLER))
+@pytest.mark.parametrize("outcome", ["absent", "uncertain", "recorded"])
+async def test_a_caller_naming_no_attempt_exactly_changes_nothing_whatever_it_reports(rail, monkeypatch, outcome, value):
+    """The claim's holder names the attempt it was paid by as something that names none. Whatever it
+    reports — absent with the exact proof, uncertain or recorded — nothing is written, and it is told so;
+    the value is never rounded into the record's attempt, and the call never raises."""
+    _open_gate(monkeypatch)
+    made, writer = await _proven(rail)
+    before = await ledger.read(BUSINESS_REF, USER)
+    fenced = await _key()
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    result = await rail.provider.finish_finalization(
+        BUSINESS_REF, made["token"], outcome=outcome, attempt=value, proof=made["proof"] if outcome == "absent" else None)
+    assert result == {"state": "refused", "reason": "attempt_invalid"}
+    now = await ledger.read(BUSINESS_REF, USER)
+    assert now["_etag"] == before["_etag"] and now["finalization"]["state"] == "inserting"
+    assert await _key() == fenced
+    _held_money(now)
+    assert reads == [] and rail.sent() == sent
+
+
+_CLAIMING = [("the caller's attempt", 1.5), ("the caller's attempt", True), ("the caller's attempt", "1.5"),
+             ("the caller's attempt", 0), ("the record's attempt", 1.5), ("the record's attempt", True),
+             ("the record's attempt", None), ("the record's attempt", _ABSENT), ("a held claim's attempt", 1.5),
+             ("a held claim's attempt", True), ("a held claim's attempt", None), ("a held claim's attempt", _ABSENT)]
+
+
+@pytest.mark.parametrize(("case", "value"), _CLAIMING, ids=[f"{c}-{ascii(v)}" for c, v in _CLAIMING])
+async def test_a_claim_is_taken_only_for_an_attempt_named_exactly(rail, case, value):
+    """Taking a claim binds it to an attempt: the caller's, the record's current one, and the attempt of
+    any claim already held are read exactly. One that names no attempt is refused, and nothing is written —
+    a malformed record or claim is never claimed afresh, or taken over, as attempt 1."""
+    await _authorized(rail)
+    attempt = 1
+    if case == "the caller's attempt":
+        attempt = value
+    elif case == "the record's attempt":
+        bare = _bare(await ledger.read(BUSINESS_REF, USER))
+        _put(bare, "attempt", value)
+        await store.upsert(ledger.CONTAINER, bare)
+    else:
+        await _uncertain_writer(rail)
+        doc = await ledger.read(BUSINESS_REF, USER)
+        claim = copy.deepcopy(doc["finalization"])
+        _put(claim, "attempt", value)
+        await ledger.transition(doc, finalization=claim)
+    before = await ledger.read(BUSINESS_REF, USER)
+    result = await rail.provider.claim_finalization(BUSINESS_REF, attempt=attempt, by="recovery")
+    assert result == {"state": "refused", "reason": {
+        "the caller's attempt": "attempt_invalid", "the record's attempt": "record_attempt_invalid",
+        "a held claim's attempt": "claim_attempt_invalid"}[case]}
+    assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == before["_etag"]
+    assert await _key() is None
+
+
+@pytest.mark.parametrize(("change", "read_back"), [
+    ("the proof naming its attempt as True", False), ("the proof naming it as text", False),
+    ("the claim's attempt rewritten as 1.5", False), ("the proof naming it as 1.0", True),
+])
+async def test_a_release_is_read_back_only_on_the_same_proof_naming_its_attempt_exactly(
+    rail, monkeypatch, change, read_back,
+):
+    """Reading back a release whose answer was lost needs the proof it was given on, field for field,
+    naming the attempt exactly, and a claim whose attempt is exactly the record's. Equality alone is not
+    exact — True equals 1 — so a proof naming the attempt as True, or as text where it was given an int,
+    or a claim whose attempt names none, is not that release: it is answered superseded, and nothing is
+    written. 1.0 is the same number, and reads it back. The exact proof still reads it back. Readback is
+    not a fresh proof, and moves no money."""
+    _open_gate(monkeypatch)
+    made, writer = await _proven(rail)
+    assert await _give_back(rail, made) == {"state": "released"}
+    proof = copy.deepcopy(made["proof"])
+    if change.startswith("the proof"):
+        proof["attempt"] = {"the proof naming its attempt as True": True, "the proof naming it as 1.0": 1.0,
+                            "the proof naming it as text": "1"}[change]
+    else:
+        doc = await ledger.read(BUSINESS_REF, USER)
+        await ledger.transition(doc, finalization={**doc["finalization"], "attempt": 1.5})
+    before = await ledger.read(BUSINESS_REF, USER)
+    sent = rail.sent()
+    assert await _give_back(rail, made, proof=proof) == ({"state": "released"} if read_back else {"state": "superseded"})
+    assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == before["_etag"]
+    if change.startswith("the proof"):
+        assert await _give_back(rail, made) == {"state": "released"}
+    assert rail.sent() == sent
+
+
+_PRODUCER_NAMES = [1.5, -1, True, "1.5", "01", float("nan"), 0, None, "one"]
+
+
+@pytest.mark.parametrize("value", _PRODUCER_NAMES, ids=_shown(_PRODUCER_NAMES))
+async def test_the_producer_is_refused_an_attempt_not_named_exactly_before_it_reads_or_writes(rail, monkeypatch, value):
+    """Starting or resuming the producer for something that names no attempt is refused before it reads
+    the record or the key, takes a claim or creates anything — never rounded into attempt 1."""
+    await _authorized(rail)
+    writer = await _uncertain_writer(rail)
+    before = await ledger.read(BUSINESS_REF, USER)
+    real_read = store.read
+    reads: list = []
+
+    async def counted(container, item_id, user_id=None):
+        reads.append(container)
+        return await real_read(container, item_id, user_id)
+
+    monkeypatch.setattr(store, "read", counted)
+    started = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=value, take_over=writer)
+    resumed = await fence_producer.resume(rail.provider, BUSINESS_REF, attempt=value, token=writer)
+    monkeypatch.setattr(store, "read", real_read)
+    assert started == resumed == {"stage": "refused", "reason": "attempt_invalid"}
+    assert reads == []
+    assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == before["_etag"] and await _key() is None
+
+
+_PRODUCER_FIELDS = [1.5, True, "1.5", None, _ABSENT]
+
+
+@pytest.mark.parametrize("value", _PRODUCER_FIELDS, ids=_shown(_PRODUCER_FIELDS))
+@pytest.mark.parametrize("field", ["the record's attempt", "the writer's claim's attempt"])
+async def test_the_producer_takes_no_claim_on_a_record_or_claim_whose_attempt_is_not_exact(rail, field, value):
+    """The producer, told to take over the writer's claim for attempt 1, finds the record's attempt — or
+    that claim's — written as something that names no attempt. It refuses, saying which, and takes no
+    claim and creates no fence: such a record or claim is not attempt 1's to fence."""
+    await _authorized(rail)
+    writer = await _uncertain_writer(rail)
+    doc = await ledger.read(BUSINESS_REF, USER)
+    if field == "the record's attempt":
+        bare = _bare(doc)
+        _put(bare, "attempt", value)
+        await store.upsert(ledger.CONTAINER, bare)
+    else:
+        claim = copy.deepcopy(doc["finalization"])
+        _put(claim, "attempt", value)
+        await ledger.transition(doc, finalization=claim)
+    before = await ledger.read(BUSINESS_REF, USER)
+    sent = rail.sent()
+    result = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1, take_over=writer)
+    assert result == {"stage": "refused", "reason": {
+        "the record's attempt": "record_attempt_invalid", "the writer's claim's attempt": "claim_attempt_invalid"}[field]}
+    assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == before["_etag"] and await _key() is None
+    assert rail.sent() == sent
+
+
+@pytest.mark.parametrize("change", ["the record's attempt", "the claim's attempt"])
+async def test_an_attempt_rewritten_while_the_key_is_read_is_never_vouched_for(rail, monkeypatch, change):
+    """While the producer reads its fence back, the record's attempt, or its own claim's, is rewritten as
+    1.5. Read again after that await, neither is rounded back into attempt 1: the producer refuses, and
+    records nothing after the change. The fence it made stays."""
+    await _authorized(rail)
+    real_read = store.read
+    changed: dict = {}
+
+    async def rewritten_during_the_read(container, item_id, user_id=None):
+        row = await real_read(container, item_id, user_id)
+        if container == CONTAINER and item_id == BUSINESS_REF and not changed:
+            doc = await ledger.read(BUSINESS_REF, USER)
+            moved = ({"attempt": 1.5} if change == "the record's attempt"
+                     else {"finalization": {**doc["finalization"], "attempt": 1.5}})
+            changed["record"] = await ledger.transition(doc, **moved)
+        return row
+
+    monkeypatch.setattr(store, "read", rewritten_during_the_read)
+    result = await fence_producer.start(rail.provider, BUSINESS_REF, attempt=1)
+    monkeypatch.setattr(store, "read", real_read)
+    assert result == {"stage": "refused", "found": "proven", "reason": {
+        "the record's attempt": "record_attempt_invalid", "the claim's attempt": "claim_changed"}[change]}
+    assert (await ledger.read(BUSINESS_REF, USER))["_etag"] == changed["record"]["_etag"]
+    assert fence.is_fence(await _key())
+
+
+_REVERSAL_VALUES = [1.5, True, "1.5"]
+
+
+@pytest.mark.parametrize("value", _REVERSAL_VALUES, ids=_shown(_REVERSAL_VALUES))
+@pytest.mark.parametrize("change", ["the claim's attempt", "the record's attempt", "the kept proof's attempt",
+                                    "the fence's attempt, the kept proof at its version"])
+async def test_a_reversal_after_a_release_is_refused_when_an_attempt_is_not_exact(rail, monkeypatch, change, value):
+    """A claim given back on the producer's exact proof, with the gate opened for this test only; then the
+    claim's attempt, the record's, the kept proof's or the fence's is rewritten as something that names no
+    attempt. The reversal reads each exactly and refuses before anything is read from the vault, written
+    or sent: none is rounded into attempt 1, and the conversion never raises."""
+    _open_gate(monkeypatch)
+    made, writer = await _proven(rail)
+    assert await _give_back(rail, made) == {"state": "released"}
+    doc = await ledger.read(BUSINESS_REF, USER)
+    held = copy.deepcopy(doc["finalization"])
+    if change == "the claim's attempt":
+        await ledger.transition(doc, finalization={**held, "attempt": value})
+    elif change == "the record's attempt":
+        await ledger.transition(doc, attempt=value)
+    elif change == "the kept proof's attempt":
+        await ledger.transition(doc, finalization={**held, "releaseProof": {**held["releaseProof"], "attempt": value}})
+    else:
+        row = _bare(await _key())
+        row[fence.FENCE]["attempt"] = value
+        await store.upsert(CONTAINER, row)
+        kept = {**held["releaseProof"], "etag": (await _key())["_etag"]}
+        await ledger.transition(doc, finalization={**held, "releaseProof": kept})
+    before = await ledger.read(BUSINESS_REF, USER)
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    assert await rail.provider.reverse(BUSINESS_REF) == {"reversed": False, "reason": {
+        "the claim's attempt": "claim_attempt_invalid", "the record's attempt": "record_attempt_invalid",
+        "the kept proof's attempt": "release_unproven",
+        "the fence's attempt, the kept proof at its version": "release_unproven"}[change]}
+    now = await ledger.read(BUSINESS_REF, USER)
+    assert now["_etag"] == before["_etag"]
+    _held_money(now)
+    assert reads == [] and rail.sent() == sent
+
+
+async def test_an_attempt_written_as_its_text_names_it_wherever_it_is_compared(rail, monkeypatch):
+    """The supported text form, end to end: a writer claims naming "1"; the producer, started and resumed
+    for "1", takes that claim over and fences attempt 1, its proof naming 1; and the claim is given back
+    on a proof naming "1", the caller naming "1". The money stays held; nothing is read or sent."""
+    _open_gate(monkeypatch)
+    await _authorized(rail)
+    claim = await rail.provider.claim_finalization(BUSINESS_REF, attempt="1", by="checkout")
+    assert (claim["state"], claim["attempt"]) == ("claimed", 1)
+    assert (await rail.provider.finish_finalization(BUSINESS_REF, claim["token"], outcome="uncertain",
+                                                    attempt="1"))["state"] == "uncertain"
+    made = await fence_producer.start(rail.provider, BUSINESS_REF, attempt="1", take_over=claim["token"])
+    assert made["stage"] == "proven"
+    assert fence.provenance(await _key())["attempt"] == 1 and made["proof"]["attempt"] == 1
+    assert await fence_producer.resume(rail.provider, BUSINESS_REF, attempt="1", token=made["token"]) == {
+        "stage": "proven", "token": made["token"], "proof": made["proof"]}
+    reads = _credential_reads(rail, monkeypatch)
+    sent = rail.sent()
+    text_proof = {**made["proof"], "attempt": "1"}
+    assert await _give_back(rail, made, attempt="1", proof=text_proof) == {"state": "released"}
+    held = await _held()
+    assert (held["releaseProof"], held["tookOver"]["token"]) == (text_proof, claim["token"])
+    _held_money(await ledger.read(BUSINESS_REF, USER))
+    assert reads == [] and rail.sent() == sent
 
 
 # --------------------------------------------------------------------------------

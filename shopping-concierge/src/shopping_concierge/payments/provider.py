@@ -1611,7 +1611,11 @@ class VisaSandboxProvider:
         held: such a writer may still land the order, and nothing this build can do yet proves
         that it will not (docs/13, "Releasing an authorization after an ambiguous write"). A
         fence at the purchase's key is relied on only by the release whose verified proof names
-        it; any other is refused as ``business_record_fenced``, and the money stays held.
+        it; any other is refused as ``business_record_fenced``, and the money stays held. A held
+        claim whose attempt, or whose record's attempt, does not name an attempt exactly
+        (:func:`.fence.attempt_number`) may be this attempt's, so it refuses the reversal too
+        (``claim_attempt_invalid``, ``record_attempt_invalid``), before the processor's credentials
+        are read and before anything is written or sent.
         """
         principal = self._principal()
         doc = await ledger.read(business_ref, principal.user_id)
@@ -1626,18 +1630,27 @@ class VisaSandboxProvider:
         # while a claim to write it is held, or once it is written, the money stays held. The
         # step below is written conditional on this version, so a claim landing after this
         # read makes the reversal refuse instead of overtaking it. A claim for this attempt in
-        # a state this build does not know is taken as one still writing.
+        # a state this build does not know is taken as one still writing. Which attempt a claim
+        # is for is read exactly, as is the record's: a claim, or a record, naming no attempt —
+        # 1.5, say — may be this attempt's, so it is refused as such, never rounded into one.
         held = doc.get("finalization") if isinstance(doc.get("finalization"), dict) else {}
-        this_attempt = bool(held) and int(held.get("attempt") or 0) == int(doc.get("attempt") or 1)
+        current = claimed = None
+        if held:
+            current, claimed = fence.attempt_number(doc.get("attempt")), fence.attempt_number(held.get("attempt"))
+            if current is None:
+                return {"reversed": False, "reason": "record_attempt_invalid"}
+            if claimed is None:
+                return {"reversed": False, "reason": "claim_attempt_invalid"}
+        this_attempt = bool(held) and claimed == current
         if this_attempt and held.get("state") != "released":
             return {"reversed": False, "reason": "order_recorded" if held.get("state") == "recorded"
                     else "order_being_recorded"}
         # A claim given back says the order is absent and can no longer be written only with a
-        # proof of a kind this build produces (``RELEASE_PROOFS``), borne out by the fence it names,
-        # read back now. One given back without — by an earlier build, or asserted by hand — says
-        # only what its writer saw, and that writer's insert may still land.
+        # proof of a kind this build accepts (``RELEASE_PROOFS``), borne out by the fence it names,
+        # read back now for exactly this attempt. One given back without — by an earlier build, or
+        # asserted by hand — says only what its writer saw, and that writer's insert may still land.
         if this_attempt and not await self._release_proof_holds(
-            doc, attempt=held.get("attempt"), token=str(held.get("token") or ""), proof=held.get("releaseProof"),
+            doc, attempt=current, token=str(held.get("token") or ""), proof=held.get("releaseProof"),
         ):
             return {"reversed": False, "reason": "release_unproven"}
         # Otherwise no claim for this attempt says anything: none was taken — its writer stopped
@@ -1731,10 +1744,11 @@ class VisaSandboxProvider:
         """Whether ``proof`` shows, now, that this purchase's order or booking is absent and can no
         longer be written.
 
-        Of a kind this build produces (:data:`RELEASE_PROOFS`), and borne out by the fence it
-        names, read back at the purchase's key: its durable identity, owner, attempt, this claim's
-        token and its version (:func:`.fence.proves_release`). A fence that cannot be read proves
-        nothing. With :data:`RELEASE_PROOFS` empty, as in this build, nothing is proven.
+        Of a kind this build accepts (:data:`RELEASE_PROOFS`), and borne out by the fence it
+        names, read back at the purchase's key: its durable identity, owner, attempt — the same
+        number as ``attempt``, each read exactly — this claim's token and its version
+        (:func:`.fence.proves_release`). A fence that cannot be read proves nothing. With
+        :data:`RELEASE_PROOFS` empty, as in this build, nothing is proven.
         """
         return await self._release_proof_state(doc, attempt=attempt, token=token, proof=proof) == "proven"
 
@@ -1821,23 +1835,36 @@ class VisaSandboxProvider:
         than waited on; the earlier writer can then still record that the order was written, but
         can no longer give the claim back, and the writer that took it over can give it back only
         on a proof whose fence stops them both (see :meth:`finish_finalization`). ``attempt``
-        binds the claim to the attempt the caller was paid by. Returns ``claimed`` with a
-        token, or ``refused`` with the reason; nothing is sent either way.
+        binds the claim to the attempt the caller was paid by. It, the record's current attempt and
+        any claim's are read exactly (:func:`.fence.attempt_number`), never rounded: one that names no
+        attempt is refused — ``attempt_invalid``, ``record_attempt_invalid`` or
+        ``claim_attempt_invalid`` — and nothing is written. Returns ``claimed`` with a token, or
+        ``refused`` with the reason; nothing is sent either way.
         """
         principal = self._principal()
+        named: int | None = None
+        if attempt is not None:
+            named = fence.attempt_number(attempt)
+            if named is None:
+                return {"state": "refused", "reason": "attempt_invalid"}
         for _ in range(self._FINALIZE_ROUNDS):
             doc = await ledger.read(business_ref, principal.user_id)
             if not doc or not same_owner(doc.get("owner"), principal, same_session=False):
                 return {"state": "refused", "reason": "not_found"}
-            current = int(doc.get("attempt") or 1)
-            if attempt is not None and int(attempt) != current:
+            current = fence.attempt_number(doc.get("attempt"))
+            if current is None:
+                return {"state": "refused", "reason": "record_attempt_invalid"}
+            if named is not None and named != current:
                 return {"state": "refused", "reason": "attempt_changed", "attempt": current}
             if doc.get("state") != ledger.AUTHORIZED:
                 return {"state": "refused", "reason": "not_authorized", "ledgerState": doc.get("state")}
             if self._reversal_unsettled(doc):
                 return {"state": "refused", "reason": "reversal_unresolved"}
             held = doc.get("finalization") if isinstance(doc.get("finalization"), dict) else {}
-            if held.get("state") == "recorded" and int(held.get("attempt") or 0) == current:
+            claimed = fence.attempt_number(held.get("attempt"))
+            if held and claimed is None:
+                return {"state": "refused", "reason": "claim_attempt_invalid"}
+            if held.get("state") == "recorded" and claimed == current:
                 return {"state": "claimed", "token": str(held.get("token") or ""), "attempt": current, "recorded": True}
             token = uuid.uuid4().hex
             claim: dict[str, Any] = {
@@ -1867,7 +1894,11 @@ class VisaSandboxProvider:
         holder, by its token, releases it or marks it uncertain; a holder that was taken over
         changes nothing. ``attempt`` is the attempt the claim was made for: nothing is written
         once the record has moved to another attempt, or while one is under way, whose own writes
-        this one would otherwise make fail.
+        this one would otherwise make fail. It, the record's current attempt and the claim's are
+        read exactly (:func:`.fence.attempt_number`), never rounded into one another: an ``attempt``, or a
+        record, naming no attempt is refused before anything is written (``attempt_invalid``,
+        ``record_attempt_invalid``), and a claim whose own attempt names none is not given back
+        (``claim_attempt_invalid``).
 
         ``proof`` is that durable proof: of a kind :data:`RELEASE_PROOFS` accepts, and borne out
         by the fence it names, read back now for this claim (:meth:`_release_proof_holds`) — this
@@ -1889,22 +1920,38 @@ class VisaSandboxProvider:
         claim taken over, or a record moved on, while the fence was being read releases nothing:
         the record is read again and the decision made afresh. A write whose answer is lost is
         reported ``unrecorded``, never as the state it meant to write; if it landed, calling
-        again with the same token and proof finds the release it made.
+        again with the same token and proof finds the release it made. That answer reads back the
+        earlier local release — the same proof, field for field, naming this attempt exactly — and
+        is not a fresh proof: the fence is not read again, nothing is written and no money moves,
+        and a reversal checks the proof again for itself.
 
         A claim given back is a local record, not money: the authorization stays authorized and
         held, and the fence stays as it is. Nothing here reads a credential or sends anything."""
         principal = self._principal()
+        named: int | None = None
+        if attempt is not None:
+            named = fence.attempt_number(attempt)
+            if named is None:
+                if outcome == "recorded":
+                    logger.error("payments: an order exists for %s, but the attempt named for it names none",
+                                 business_ref)
+                return {"state": "refused", "reason": "attempt_invalid"}
         for _ in range(self._FINALIZE_ROUNDS):
             doc = await ledger.read(business_ref, principal.user_id)
             if not doc or not same_owner(doc.get("owner"), principal, same_session=False):
                 return {"state": "refused", "reason": "not_found"}
-            current = int(doc.get("attempt") or 1)
-            if doc.get("state") == ledger.DISPATCHING or (attempt is not None and int(attempt) != current):
+            current = fence.attempt_number(doc.get("attempt"))
+            if current is None:
+                if outcome == "recorded":
+                    logger.error("payments: an order exists for %s, whose record names no attempt", business_ref)
+                return {"state": "refused", "reason": "record_attempt_invalid"}
+            if doc.get("state") == ledger.DISPATCHING or (named is not None and named != current):
                 if outcome == "recorded":
                     logger.error("payments: an order exists for attempt %s of %s, whose record is now attempt %s (%s)",
                                  attempt, business_ref, current, doc.get("state"))
                 return {"state": "attempt_changed", "attempt": current}
             held = doc.get("finalization") if isinstance(doc.get("finalization"), dict) else {}
+            claimed = fence.attempt_number(held.get("attempt"))
             kept = ""
             if outcome == "recorded":
                 if held.get("state") == "recorded":
@@ -1916,9 +1963,11 @@ class VisaSandboxProvider:
             else:
                 if (outcome == "absent" and release_proven(proof) and held.get("state") == "released"
                         and held.get("token") == token and held.get("releaseProof") == proof
-                        and int(held.get("attempt") or 0) == current):
+                        and claimed == current and fence.attempt_number(proof.get("attempt")) == current):
                     # An earlier call under this token gave the claim back on exactly this proof, and
-                    # its answer was lost: this is that release, read back. Nothing more is written.
+                    # its answer was lost: this is that release, read back — not a fresh proof, and no
+                    # money moves. Nothing more is written. Equality alone is not exact (True equals 1),
+                    # so the proof must also name this attempt exactly.
                     return {"state": "released"}
                 if held.get("token") != token or held.get("state") != "inserting":
                     return {"state": "superseded"}
@@ -1947,14 +1996,18 @@ class VisaSandboxProvider:
     ) -> str:
         """Why the claim ``token`` holds may not be given back now on ``proof``, or ``""``. The
         record must still be authorized, with no reversal under way; the claim must be for this
-        attempt; and ``proof`` must hold (:meth:`_release_proof_holds`) — ``fence_unreadable`` when
-        its fence could not be read, which decides nothing. Whether the claim took over another changes
-        nothing: the fence the proof names stops every writer of the key."""
+        attempt, named exactly (``claim_attempt_invalid`` when it names none); and ``proof`` must
+        hold (:meth:`_release_proof_holds`) — ``fence_unreadable`` when its fence could not be read,
+        which decides nothing. Whether the claim took over another changes nothing: the fence the
+        proof names stops every writer of the key."""
         if doc.get("state") != ledger.AUTHORIZED:
             return "not_authorized"
         if self._reversal_unsettled(doc):
             return "reversal_unresolved"
-        if int(held.get("attempt") or 0) != attempt:
+        claimed = fence.attempt_number(held.get("attempt"))
+        if claimed is None:
+            return "claim_attempt_invalid"
+        if claimed != attempt:
             return "attempt_changed"
         proven = await self._release_proof_state(doc, attempt=attempt, token=token, proof=proof)
         if proven == "unreadable":

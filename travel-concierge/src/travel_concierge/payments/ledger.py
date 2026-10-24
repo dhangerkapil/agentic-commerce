@@ -38,11 +38,11 @@ The rules, each of which closes a way to pay twice or to lose a payment:
   ``finalization`` records the claim to write the order or booking for the exact
   authorized attempt. A reversal is refused while a claim is held or the record is written,
   and a claim is refused once any reversal step exists. Both decisions are conditional
-  writes on this one record. A claim is given back only by the writer that made it, never
-  by one that took it over from a writer that may still be inserting, and only on proof
-  that no order exists and none can still be written — proof of a kind this build produces,
-  of which there is none yet: an insert that raised and was then read absent may still be
-  applied, so it leaves the claim ``uncertain`` and the money held. Where no finalization
+  writes on this one record. A claim — taken over or not — is given back only by its holder,
+  and only on proof that no order exists and none can still be written: a fence at the
+  order's own key, read back for exactly this claim and attempt, of a kind this build accepts,
+  and it accepts none. An insert that raised and was then read absent may still be applied, so
+  it leaves the claim ``uncertain`` and the money held. Where no finalization
   says the order is absent, the reversal reads the order or booking itself first, and it is
   refused outright for a purchase any of whose attempts was made before writers took claims
   — one without the stamp its creating write puts on it (``writerFence``) — because this
@@ -61,6 +61,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .. import store
+from .fence import attempt_number
 from .principal import PaymentPrincipal, same_owner
 
 CONTAINER = "payments"
@@ -181,13 +182,6 @@ def _writer_fence(attempt: int, claim_id: str) -> dict[str, Any]:
     return {"protocol": WRITER_PROTOCOL, "attempt": int(attempt), "claimId": claim_id}
 
 
-def _whole(value: Any) -> int | None:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def unfenced_writers(doc: dict[str, Any]) -> str:
     """Why a writer of this purchase's order or booking might not be excluded by this record,
     or ``""`` when every one is.
@@ -200,22 +194,24 @@ def unfenced_writers(doc: dict[str, Any]) -> str:
     whose writers insert without a claim; one of them may still be outstanding however long ago
     it started, and nothing written afterwards — a read that found nothing, a claim taken now, a
     release, a restart — can show that it is not. Earlier attempts count because the order or
-    booking id is the purchase's own, the same for every attempt.
+    booking id is the purchase's own, the same for every attempt. Each attempt, and the attempt
+    each stamp names, is read exactly (:func:`.fence.attempt_number`): a stamp or an attempt naming
+    1.5, or none, vouches for no attempt, rather than being rounded into one.
 
     ``current_attempt``, ``earlier_attempt`` or ``history_incomplete``.
     """
     def stamped(entry: dict[str, Any]) -> bool:
         fence = entry.get(WRITER_FENCE)
-        attempt = _whole(entry.get("attempt") or 1)
+        attempt = attempt_number(entry.get("attempt"))
         return (isinstance(fence, dict) and fence.get("protocol") == WRITER_PROTOCOL
-                and attempt is not None and attempt >= 1 and _whole(fence.get("attempt")) == attempt
+                and attempt is not None and attempt_number(fence.get("attempt")) == attempt
                 and bool(entry.get("claimId")) and fence.get("claimId") == entry.get("claimId"))
 
     if not stamped(doc):
         return "current_attempt"
     history = [entry for entry in doc.get("history") or [] if isinstance(entry, dict)]
-    attempt = _whole(doc.get("attempt") or 1) or 0
-    if sorted(_whole(entry.get("attempt") or 1) or 0 for entry in history) != list(range(1, attempt)):
+    attempt = attempt_number(doc.get("attempt")) or 0
+    if sorted(attempt_number(entry.get("attempt")) or 0 for entry in history) != list(range(1, attempt)):
         return "history_incomplete"
     if not all(stamped(entry) for entry in history):
         return "earlier_attempt"
