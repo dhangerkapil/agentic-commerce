@@ -61,7 +61,8 @@ export interface PaymentRail {
 }
 
 /** How one placed purchase was paid, as stored with it. Absent on purchases placed before the rail existed. */
-export interface PurchasePayment {
+/** How a purchase was paid, and — when its payment record was read — the reports it owes Visa. */
+export interface PurchasePayment extends ReportStatus {
   provider: string
   simulated: boolean
   /**
@@ -75,14 +76,51 @@ export interface PurchasePayment {
   exposure?: string
   /** What the purchase recorded, when the payment's own record now says something else. */
   recorded_status?: string
+  /** The cart this purchase was for: what the manual payment routes are asked about. */
+  reference?: string
+  /**
+   * Set by the browser, never by the server: when this page asked for the read that brought
+   * this, on its own sequence (`followup.nextSeq`). Orders it against turns and answers.
+   */
+  seenAt?: number
+}
+
+/** One attempt's outcome report to Visa, as its owner may see it. Never its contents. */
+export interface ReportEntry {
+  attempt: number
+  /** The purchase's current attempt; otherwise an earlier one, whose report was carried. */
+  current: boolean
+  /** `pending`, `in_progress`, `uncertain`, `blocked`, `reported` or `none`. */
+  status: string
+  /** Why it is not deliverable by hand now, when it is not. */
+  reason?: string
+}
+
+/**
+ * What the server says of the outcome reports a purchase owes Visa: independent of what
+ * the money did. Absent where the server keeps no payment record, or did not say.
+ */
+export interface ReportStatus {
+  /** The most actionable status of any attempt's report (see `ReportEntry.status`). */
+  report?: string
+  reports?: ReportEntry[]
+  /** How many are owed, provably never sent, and deliverable by hand now. */
+  reports_owed?: number
+  report_reason?: string
+  /** `not_implemented`: a reversal Visa is owed a report of, which this build cannot make. */
+  reversal_report?: string
 }
 
 /** A payment the server holds a record of for this conversation's purchase, with no purchase written for it. */
-export interface RestoredPayment {
+export interface RestoredPayment extends ReportStatus {
   state: string
   provider?: string
   attempt?: number | null
   exposure?: string
+  /** The cart this purchase is for. */
+  reference?: string
+  /** Set by the browser: see `PurchasePayment.seenAt`. */
+  seenAt?: number
 }
 
 /**
@@ -380,6 +418,11 @@ export interface TurnResult {
   restored?: true
   /** Set by the browser: when this payload reached the page, which a hold's countdown starts from. */
   received_at?: number
+  /**
+   * Set by the browser: where this payload falls on the page's own sequence (`followup.nextSeq`),
+   * so a payment record read after it can be told apart from one read before.
+   */
+  seq?: number
 }
 
 /**

@@ -41,7 +41,8 @@ Rules this package keeps, and why they are not optional:
   "nothing held".
 * **An owed report is delivered by hand, once, and only when it provably never left.**
   Anything whose delivery is uncertain is kept as it is, never sent again, and a retry of
-  the purchase never drops an earlier attempt's report.
+  the purchase never drops an earlier attempt's report. Its owner can see each attempt's
+  report status (:func:`report_status`) — never its inputs — whatever the money did.
 * **Sessions are closed explicitly.** Every MCP session the server issued an id for ends
   with an HTTP ``DELETE``, even one whose initialize never finished, and "closed" is said
   only when the DELETE was acknowledged; otherwise the close is recorded as unconfirmed.
@@ -66,6 +67,7 @@ from .provider import (
     get_provider,
     intake_assurance,
     keeps_records,
+    report_status,
     reset_provider,
     run_to_completion,
     shutdown,
@@ -87,6 +89,7 @@ __all__ = [
     "observe",
     "payment_settings",
     "probe",
+    "report_status",
     "reset_provider",
     "run_to_completion",
     "shutdown",

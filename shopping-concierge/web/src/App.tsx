@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as api from './api'
 import type { ActivityEvent, Config, FeedbackReceipt, Message, Order, Product, TurnResult } from './types'
 import type { AuthFailure, Interrupted } from './auth'
@@ -21,7 +21,10 @@ import { CartPanel } from './components/CartPanel'
 import { ProductStrip } from './components/ProductStrip'
 import { ConfirmationGate, MandateBanner, OrderBanner, OrderPlaced, holdDeadline } from './components/Transaction'
 import { InstructionCancel, PaymentFollowUp } from './components/PaymentFollowUp'
-import { followUpFor, settlesFollowUp, type FollowUp } from './followup'
+import {
+  PAUSE, PAUSE_RESET, WORDS, followUpFor, mergePayment, nextSeq, pauses, purchaseOf, reportOf, settlesFollowUp,
+  showsReport, type FollowUp,
+} from './followup'
 import type { RestoredPayment } from './types'
 import { RunDetails } from './components/RunDetails'
 import { KpiDrawer } from './components/KpiDrawer'
@@ -38,6 +41,10 @@ const RESTORE_WAIT_MS = 10_000
 
 /** The server could not confirm whether an order went through. */
 const UNCONFIRMED_REPLY = "We couldn't confirm whether the order went through. Don't confirm again — check its status first."
+
+/** Why *New conversation* waits for the saved state to be read back. */
+const RESTORE_PENDING = "This conversation's saved state is still being read. Starting over before it answers could "
+  + 'hide a payment that needs follow-up.'
 
 type Pane = 'chat' | 'shop' | 'agents'
 
@@ -84,6 +91,16 @@ export default function App() {
    * the approval or receipt the restore is about to bring back.
    */
   const [settled, setSettled] = useState<string | null>(null)
+  /**
+   * The session whose saved state has actually been read back — answered, or new with nothing
+   * to read. `settled` also moves when the wait gives up; this does not. Until it matches
+   * `session`, starting over is refused: the read still out may be the only thing that says
+   * a payment for this conversation is held, and its answer is dropped once the page moves on.
+   */
+  const [restoredFor, setRestoredFor] = useState<string | null>(null)
+  /** The same, current at once, for the guards that run before the next render. */
+  const restoringNow = useRef(true)
+  useLayoutEffect(() => { restoringNow.current = restoredFor !== session }, [restoredFor, session])
   /** Ids this page made itself, which have nothing on the server to restore. */
   const fresh = useRef(new Set<string>())
 
@@ -104,9 +121,11 @@ export default function App() {
   const [last, setLast] = useState<TurnResult | null>(null)
   /**
    * A payment the server holds a record of for this conversation's cart, with no order
-   * written for it, as the last session read reported. Server state, so a reload or a new
-   * tab on this conversation reads the same thing; this page only forgets it when the
-   * conversation changes, and then reads the new one's.
+   * written for it, as the newest session read reported it — with the cart it is for and
+   * when that read was asked for. Server state, so a reload or a new tab on this
+   * conversation reads the same thing. A later read that carries no record keeps it, because
+   * absence settles nothing; this page forgets it only when the conversation changes, and
+   * then reads the new one's. See `followup.mergePayment`.
    */
   const [restoredPayment, setRestoredPayment] = useState<RestoredPayment | null>(null)
   /**
@@ -115,6 +134,11 @@ export default function App() {
    * hide the recovery control and put Check out back over a payment that is still held.
    */
   const [turnFollowUp, setTurnFollowUp] = useState<FollowUp | null>(null)
+  /**
+   * When this page last asked to send each purchase's owed report (`nextSeq`), by
+   * `<session>:<cart>`. Sending is offered again only on a record read after that.
+   */
+  const [reportAsked, setReportAsked] = useState<Record<string, number>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [kpiOpen, setKpiOpen] = useState(false)
@@ -189,9 +213,27 @@ export default function App() {
   const inFlight = useRef<{ confirming: boolean; accepted: boolean; target: string } | null>(null)
 
   /**
+   * Manual payment follow-up, on a rail that keeps payment records. Worked out here, ahead of
+   * every callback that sends, because a payment held or possibly held with no order written
+   * for it pauses all of them — however the page learned of it: a turn's refusal, or only the
+   * server's record, with no browser record at all.
+   */
+  const followUp = config
+    ? followUpFor({
+        rail: config.payments, calls: last?.tool_calls, callsAt: last?.seq ?? 0,
+        purchase: last?.cart?.cart_id ?? '', order: last?.order, payment: restoredPayment,
+      }) ?? stillOpen(turnFollowUp, last)
+    : null
+  const paymentPause = pauses(followUp) ? PAUSE[followUp!.kind as keyof typeof PAUSE] : ''
+  /** The same, current at once, for the guards that run before the next render. */
+  const paymentPauseNow = useRef('')
+  useLayoutEffect(() => { paymentPauseNow.current = paymentPause }, [paymentPause])
+
+  /**
    * Why nothing may start over now, or `''`: read at the moment of asking, from the page's
    * own copy of an unresolved approval, the stored record (including one that cannot be
-   * read), the outcome, and an approval still on its way.
+   * read), the outcome, an approval still on its way, a saved state not yet read back, and a
+   * payment that pauses the conversation.
    */
   const startOverBlocker = useCallback((): string => {
     const stored = recovery.loadPending(sessionStorage, api.userId())
@@ -200,7 +242,7 @@ export default function App() {
       pending: pending.current ?? (stored.kind === 'mine' ? stored.pending : null),
       unreadable: recordUnreadable.current || stored.kind === 'unreadable',
       approvalInFlight: !!inFlight.current?.confirming,
-    })
+    }) || (restoringNow.current ? RESTORE_PENDING : '') || (paymentPauseNow.current ? PAUSE_RESET : '')
   }, [])
 
   // ---- boot ---------------------------------------------------------------------
@@ -289,27 +331,47 @@ export default function App() {
   // The products matter as much as the cart: "add the second one" is meaningless if the
   // list it referred to vanished with the page.
   // Activity can outlive those commerce records, so restore it independently.
+  /**
+   * Take one session read's account of the payment, asked for at `issued`: merged into what
+   * the page knows (`followup.mergePayment`), never simply replacing it. A follow-up learned
+   * from a turn ends only on a record of its own purchase that holds nothing, or a receipt
+   * for that purchase: a read about another cart, or with no record at all, ends nothing.
+   */
+  const adoptPayment = useCallback((s: api.SessionState, issued: number) => {
+    setRestoredPayment((known) => mergePayment(known, s, issued))
+    setTurnFollowUp((t) => {
+      if (!t) return t
+      const purchase = purchaseOf(s)
+      if (t.purchase && purchase && t.purchase !== purchase) return t
+      if (s.order?.confirmed) return null
+      const about = s.payment?.reference || purchase
+      return settlesFollowUp(s.payment) && (!t.purchase || !about || about === t.purchase) ? null : t
+    })
+  }, [])
+
   useEffect(() => {
     if (!config) return
     setRestoredPayment(null)
     setTurnFollowUp(null)
     if (fresh.current.has(session)) {
       setSettled(session)
+      setRestoredFor(session)
       return
     }
     let live = true
     // A read that never answers must not leave the page locked behind "Restoring…". A late
     // answer still merges, and only into what is still empty.
     const giveUp = window.setTimeout(() => { if (live) setSettled(session) }, RESTORE_WAIT_MS)
+    const issued = nextSeq()
     api.getSession(session)
       .then((s) => {
         if (!live) return
         setActivity(s.activity ?? [])
         setHistory(s.activity ?? [])
         setActivityNotice(s.activity_notice ?? '')
-        setRestoredPayment(s.payment ?? null)
+        adoptPayment(s, issued)
         const pending = s.pending_confirmation?.awaiting_user_confirmation ? s.pending_confirmation : null
-        const order = s.order?.confirmed ? s.order : null
+        const order = s.order?.confirmed ? stampOrder(s.order, issued) : null
         if (!s.cart && !s.products?.length && !pending && !order) return
         // `metrics: null` and `restored`, rather than a block of zeros. Nothing here
         // was measured — there was no turn — and a zero duration beside a zero token
@@ -336,47 +398,55 @@ export default function App() {
       })
       .finally(() => {
         window.clearTimeout(giveUp)
-        if (live) setSettled(session)
+        if (live) {
+          setSettled(session)
+          setRestoredFor(session)
+        }
       })
     return () => { live = false; window.clearTimeout(giveUp) }
-  }, [config, session, recover])
+  }, [config, session, recover, adoptPayment])
 
   /**
-   * Read this conversation's payment record again from the server, after a turn refused
-   * on a payment or after a follow-up action answered. Read-only. An order that is now on
-   * file is merged into what is shown and settles the follow-up; a payment record that
-   * holds nothing settles it too; an unread or absent record settles nothing.
+   * Read this conversation's payment record again from the server, after a turn that reached
+   * the confirm step on a real rail, or after a follow-up action answered, or when asked.
+   * Read-only. What it brings is merged by `adoptPayment`: an order now on file for the same
+   * purchase is shown and settles the follow-up; a record that holds nothing settles it too;
+   * an unread or absent record settles nothing; and an answer for a conversation this page
+   * has left is dropped.
    */
   const sessionNow = useRef(session)
   useEffect(() => { sessionNow.current = session }, [session])
   const refreshPayment = useCallback(async (id: string) => {
+    const issued = nextSeq()
     try {
       const s = await api.getSession(id)
       if (s.session_id !== id || sessionNow.current !== id) return
-      setRestoredPayment(s.payment ?? null)
+      adoptPayment(s, issued)
       if (s.order?.confirmed) {
-        const order = s.order
-        setLast((p) => (p ? { ...p, cart: s.cart ?? p.cart, order } : p))
-        setTurnFollowUp(null)
-      } else if (settlesFollowUp(s.payment)) {
-        setTurnFollowUp(null)
+        const order = stampOrder(s.order, issued)
+        setLast((p) => (p && !olderThan(p, issued) ? { ...p, cart: s.cart ?? p.cart, order } : p))
       }
     } catch {
       // Not read: nothing is settled by it, and what the page already shows stands.
     }
-  }, [])
+  }, [adoptPayment])
 
-  // A turn that refused on a payment leaves a follow-up that outlives the turn; a turn that
-  // brought a receipt ends it. Keyed on the turn, not on every change to what is shown.
+  // A turn that reached the confirm step on a real rail is followed by one read of the
+  // payment's record — what it holds, and the reports it owes Visa, which a decline can owe
+  // too. A refusal that leaves a payment needing follow-up outlives the turn; a receipt for
+  // its own purchase ends it. Keyed on the turn, not on every change to what is shown.
   useEffect(() => {
     if (!config || !last || last.restored) return
-    const fromTurn = followUpFor({ rail: config.payments, calls: last.tool_calls, order: last.order })
+    const purchase = last.cart?.cart_id ?? ''
+    const fromTurn = followUpFor({ rail: config.payments, calls: last.tool_calls, purchase, order: last.order })
+    const reachedConfirm = config.payments?.simulated === false && !last.order?.confirmed
+      && (last.tool_calls ?? []).some((c) => c.name === WORDS.commit)
     if (fromTurn) {
       setTurnFollowUp(fromTurn)
-      void refreshPayment(sessionNow.current)
     } else if (last.order?.confirmed) {
-      setTurnFollowUp(null)
+      setTurnFollowUp((t) => (t?.purchase && purchase && t.purchase !== purchase ? t : null))
     }
+    if (fromTurn || reachedConfirm) void refreshPayment(sessionNow.current)
   }, [last?.received_at, last?.turn_id])
 
   // Ratings already given in this session, so the controls come back marked. Separate
@@ -488,19 +558,21 @@ export default function App() {
       // *for this session*, and a terminal conclusion is the one thing here that unlocks
       // the conversation. `recovery.conclude` narrows it further, to the cart the hold
       // covered and the turn that approved it.
+      const issued = nextSeq()
       const s = await api.getSession(id)
       const mine = s.session_id === id
       const ordered = mine && recovery.conclude(sent, s) === 'ordered'
-      const record = ordered && s.order?.confirmed ? s.order : null
-      if (mine) setRestoredPayment(s.payment ?? null)
+      const record = ordered && s.order?.confirmed ? stampOrder(s.order, issued) : null
+      if (mine) adoptPayment(s, issued)
       setLast((p) => (p ? {
         ...p,
         // Same predicate, both uses. It used to govern only `ordered`, and the asymmetry
         // was the defect: the panel renders from here, so a record that was not good
-        // enough to conclude from was still good enough to show.
-        cart: mine ? (s.cart ?? p.cart) : p.cart,
+        // enough to conclude from was still good enough to show. A read asked for before
+        // what is already shown is never merged over it.
+        cart: mine && !olderThan(p, issued) ? (s.cart ?? p.cart) : p.cart,
         pending_confirmation: ordered ? null : p.pending_confirmation,
-        order: record ?? p.order,
+        order: record && !olderThan(p, issued) ? record : p.order,
       } : p))
       setOutcome(ordered ? 'ordered' : 'undetermined', id)
     } catch (err) {
@@ -511,7 +583,7 @@ export default function App() {
       setOutcome('unreadable', id)
       setOutcomeDetail(f.message)
     }
-  }, [recover, setOutcome])
+  }, [recover, setOutcome, adoptPayment])
 
   /**
    * One turn, sent to `target`. What may be sent at all is decided by its two callers,
@@ -587,7 +659,8 @@ export default function App() {
         setHistory((h) => [...h, e])
       },
       onDone: (r) => {
-        const got: TurnResult = { ...r, received_at: Date.now() }
+        const at = nextSeq()
+        const got: TurnResult = { ...r, order: stampOrder(r.order, at), received_at: Date.now(), seq: at }
         setLast(got)
         setMessages((m) => m.map((msg) =>
           msg.id === `a-${turnKey}`
@@ -711,8 +784,9 @@ export default function App() {
     // request; this is the third and most ordinary one — type the sentence and press
     // Send. Every caller of `send` passes through here, which is why the refusal lives
     // in the function and not on the controls. The composer is disabled too, so for
-    // anyone using a mouse this is a backstop rather than the thing they meet.
-    if (unsettled) return
+    // anyone using a mouse this is a backstop rather than the thing they meet. A payment held,
+    // or possibly held, with no order written for it pauses sending the same way.
+    if (unsettled || paymentPauseNow.current) return
     // Locked means the next request is already known to fail. Sending it anyway would
     // spend a round trip to arrive back at the sentence the gate is there to say, and
     // would leave a dead turn in the transcript on the way. Re-open the explanation
@@ -1034,15 +1108,21 @@ export default function App() {
   // turn never replaced it — so without this the block that has just admitted it does
   // not know whether the order was placed would sit above a one-click Place order for
   // the same cart. It also silences the composer's "answer above" hint, which would
-  // otherwise point at a control that is no longer there.
-  const awaiting = !outcome && !!last?.pending_confirmation?.awaiting_user_confirmation
-  // Manual payment follow-up, on a rail that keeps payment records. Shown beside whatever
-  // else says the outcome is unresolved, never in place of it, and it lifts no lock.
-  const followUp = config
-    ? followUpFor({ rail: config.payments, calls: last?.tool_calls, order: last?.order, payment: restoredPayment })
-      ?? (last?.order?.confirmed ? null : turnFollowUp)
-    : null
+  // otherwise point at a control that is no longer there. A payment that pauses the
+  // conversation withholds the approval too: confirming over it would only be refused.
+  const awaiting = !outcome && !paymentPause && !!last?.pending_confirmation?.awaiting_user_confirmation
   const visaRail = config?.payments?.provider === 'visa_sandbox' && config.payments.simulated === false
+  // What the follow-up is about: the purchase its evidence named, else this conversation's
+  // receipt or recorded payment. Every request it makes names exactly this cart, and the
+  // report status it shows is this purchase's own — never another cart's.
+  const receiptPayment = last?.order?.confirmed && last.order.payment?.simulated === false ? last.order.payment : null
+  const receiptRef = receiptPayment ? receiptPayment.reference || last?.cart?.cart_id || '' : ''
+  const subject = followUp?.purchase || receiptRef || restoredPayment?.reference || last?.cart?.cart_id || ''
+  const report = reportOf(receiptPayment && receiptRef === subject
+    ? receiptPayment
+    : restoredPayment && (!restoredPayment.reference || restoredPayment.reference === subject) ? restoredPayment : null)
+  const askedKey = `${session}:${subject}`
+  const reportAskedAt = reportAsked[askedKey] ?? 0
 
   /**
    * Why the shop's own buttons — Add to cart, Check out — cannot send right now.
@@ -1059,11 +1139,13 @@ export default function App() {
         ? outcome === 'record_unreadable'
           ? "Paused until this tab's approval record can be read."
           : 'Paused until we know what happened to your last confirmation.'
-        : awaiting
-          ? 'Answer the pending approval first.'
-          : gate
-            ? 'Sign in again to change this cart.'
-            : ''
+        : paymentPause
+          ? 'Paused until this payment is settled.'
+          : awaiting
+            ? 'Answer the pending approval first.'
+            : gate
+              ? 'Sign in again to change this cart.'
+              : ''
 
   const draft = cart?.cart_status === 'draft' && cart.line_count > 0
   const inCart: Record<string, number> = {}
@@ -1125,7 +1207,7 @@ export default function App() {
         onDetails={() => setDetailsOpen(true)}
         resetBlocked={recovery.resetBlocker({
           outcome, pending: null, unreadable: recordUnreadable.current, approvalInFlight: false,
-        })}
+        }) || (restoredFor !== session ? RESTORE_PENDING : '') || (paymentPause ? PAUSE_RESET : '')}
         onReset={reset}
       />
 
@@ -1155,7 +1237,7 @@ export default function App() {
             <div className="spacer" />
             {awaiting ? (
               <span className="state-chip is-pend"><span className="state-dot" aria-hidden="true" />Awaiting your approval</span>
-            ) : unsettled ? (
+            ) : unsettled || paymentPause ? (
               <span className="state-chip is-pend"><span className="state-dot" aria-hidden="true" />Paused</span>
             ) : busy ? (
               <span className="state-chip is-live"><span className="state-dot" aria-hidden="true" />Working</span>
@@ -1169,9 +1251,10 @@ export default function App() {
             agentsByTurn={agentsByTurn}
             rubric={config.feedback ?? []}
             rated={rated}
-            starters={unsettled ? [] : config.suggestions ?? []}
+            starters={unsettled || paymentPause ? [] : config.suggestions ?? []}
             restoring={!ready}
-            trustTest={ready && !awaiting && !unsettled ? config.trust_test : undefined}
+            trustTest={ready && restoredFor === session && !awaiting && !unsettled && !paymentPause
+              ? config.trust_test : undefined}
             onStart={send}
             onTrustTest={runTrustTest}
             onRate={rate}
@@ -1211,13 +1294,20 @@ export default function App() {
               />
             )}
 
-            {followUp && (
+            {(followUp || showsReport(report, reportAskedAt)) && (
               <PaymentFollowUp
-                key={`${session}:${followUp.kind}:${followUp.source}`}
+                key={askedKey}
                 followUp={followUp}
+                report={report}
                 sessionId={session}
-                reference={last?.cart?.cart_id ?? ''}
+                reference={subject}
+                reportAskedAt={reportAskedAt}
+                onReportAsked={() => {
+                  const at = nextSeq()
+                  setReportAsked((m) => ({ ...m, [askedKey]: at }))
+                }}
                 onAnswered={() => { void refreshPayment(session) }}
+                onCheck={() => refreshPayment(session)}
               />
             )}
 
@@ -1231,8 +1321,9 @@ export default function App() {
             <Composer
               busy={busy}
               awaitingConfirmation={awaiting}
-              locked={unsettled}
+              locked={unsettled || !!paymentPause}
               unreadable={outcome === 'record_unreadable'}
+              pause={unsettled ? '' : paymentPause}
               restoring={!ready}
               onSend={send}
               onStop={stop}
@@ -1408,8 +1499,39 @@ function Tabs({
   )
 }
 
+/** A receipt as this page learned it at `seq`, its payment stamped with when (see `followup.nextSeq`). */
+function stampOrder(order: Order | null | undefined, seq: number): Order | null {
+  if (!order) return null
+  return order.payment ? { ...order, payment: { ...order.payment, seenAt: seq } } : order
+}
+
+/**
+ * Whether a session read asked for at `issued` is older than what the page already shows: a
+ * turn that arrived after it was asked, or a receipt read after it. Its cart and receipt are
+ * then not merged, so overlapping reads are decided by when they were asked, not by which
+ * answer arrives last.
+ */
+function olderThan(shown: TurnResult, issued: number): boolean {
+  return issued < (shown.seq ?? 0) || issued < (shown.order?.payment?.seenAt ?? 0)
+}
+
+/** A follow-up learned from a turn, until a receipt for its own purchase ends it. */
+function stillOpen(followUp: FollowUp | null, last: TurnResult | null): FollowUp | null {
+  if (!followUp || !last?.order?.confirmed) return followUp
+  const receipt = last.cart?.cart_id ?? ''
+  return followUp.purchase && receipt && receipt !== followUp.purchase ? followUp : null
+}
+
 /** What to say on reconnect, based on what actually came back. */
 function resumeText(s: api.SessionState): string {
+  // Never an invitation to check out over a payment that pauses the conversation.
+  if (!s.order?.confirmed && s.payment && ['authorized', 'unknown', 'dispatching'].includes(s.payment.state)) {
+    return s.payment.state === 'authorized'
+      ? 'Welcome back — a payment for this cart is held and its order is not recorded yet, so this '
+        + "conversation is paused. The follow-up below records the order from the payment's own record, without paying again."
+      : 'Welcome back — a payment for this cart may be holding money and its outcome is not known, so this '
+        + "conversation is paused until it is settled from the processor's records. Nothing here pays again."
+  }
   if (s.cart && s.cart.line_count > 0 && s.cart.cart_status === 'draft') {
     return (
       `Welcome back — your cart still has ${s.cart.item_count} ` +

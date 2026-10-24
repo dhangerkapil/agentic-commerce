@@ -16,6 +16,7 @@ import inspect
 import json
 import re
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -881,3 +882,85 @@ def test_a_claim_the_payment_record_cannot_answer_is_never_described_as_a_releas
     recovered = asyncio.run(checkout.recover_order(cart_id))
     assert (recovered["recovered"], recovered["state"]) == (True, "committed")
     assert len(_orders()) == 1 and [r["path"] for r in rail.processor.requests] == ["/pts/v2/payments"]
+
+
+# --------------------------------------------------------------------------------
+# What a page reads of the reports a purchase owes Visa: whatever the money did, whether
+# or not the order exists, for its owner only, and never what a report is built from
+# --------------------------------------------------------------------------------
+
+def _reports_never_leave(rail) -> None:
+    """Visa's confirmations refuses at authentication: every report provably never left."""
+    rail.mcp.handlers["confirmations"] = lambda request, body: httpx.Response(401)
+
+
+def _not_shown(record: dict, shown: dict) -> None:
+    text = json.dumps(shown)
+    inputs = record["reportInputs"]
+    for value in (inputs["instructionId"], inputs["transactionReferenceId"], inputs.get("authorizationCode", "-"),
+                  record.get("processorTransactionId") or "-"):
+        if value != "-":
+            assert value not in text, value
+    assert "reportInputs" not in text and "steps" not in text
+
+
+def test_an_ordinary_paid_receipt_shows_the_report_it_still_owes_visa(client, rail):
+    """The 22:34Z review's F3: an authorized receipt gave the page no way to learn that its
+    report to Visa was still owed."""
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    _reports_never_leave(rail)
+    _agree()
+    assert _confirm(cart_id, hold_id).get("order_status") == "confirmed"
+    paid = asyncio.run(outcome.session_commerce(SESSION, USER))["order"]["payment"]
+    assert (paid["status"], paid["exposure"], paid["reference"]) == ("authorized", "HELD", cart_id)
+    assert (paid["report"], paid["reports_owed"]) == ("pending", 1)
+    assert paid["reports"] == [{"attempt": 1, "current": True, "status": "pending"}]
+    # The same through the route a page reads; another shopper reading the same ids sees nothing.
+    mine = client.get(f"/api/session/{SESSION}", headers={CLIENT_USER_HEADER: USER}).json()
+    assert mine["order"]["payment"]["report"] == "pending"
+    _not_shown(asyncio.run(ledger.read(checkout.order_document_id(cart_id), USER)), mine["order"]["payment"])
+    theirs = client.get(f"/api/session/{SESSION}", headers={CLIENT_USER_HEADER: "someone-else"}).json()
+    assert theirs.get("order") is None and "payment" not in theirs
+
+
+def test_a_declined_purchase_shows_the_report_it_owes_visa_and_holds_nothing(client, rail):
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    rail.processor.mode = "decline"
+    _reports_never_leave(rail)
+    _agree()
+    _refused(_confirm(cart_id, hold_id), "payment_declined")
+    restored = asyncio.run(outcome.session_commerce(SESSION, USER))
+    payment = restored["payment"]
+    assert restored["order"] is None
+    assert (payment["state"], payment["reference"], payment["report"], payment["reports_owed"]) == (
+        "declined", cart_id, "pending", 1)
+    _not_shown(asyncio.run(ledger.read(checkout.order_document_id(cart_id), USER)), payment)
+    assert "payment" not in asyncio.run(outcome.session_commerce(SESSION, "someone-else"))
+    store.set_current_user("someone-else")
+    assert asyncio.run(outcome.payment_state(cart_id)) is None
+
+
+def test_a_receipt_after_a_declined_attempt_still_shows_that_attempts_owed_report(client, rail):
+    """Historical debt: the decline's report is carried across the retry and stays visible
+    beside the paid attempt's own, each named by attempt."""
+    cart_id, hold_id, total = _quote(client)
+    _visa_ready(rail, hold_id, total)
+    received = rail.mcp.handlers["confirmations"]
+    rail.processor.mode = "decline"
+    _reports_never_leave(rail)
+    _agree()
+    _refused(_confirm(cart_id, hold_id), "payment_declined")
+    rail.processor.mode = "approve"
+    rail.mcp.handlers["confirmations"] = received
+    assert _chat(client, "check out")["pending_confirmation"]["awaiting_user_confirmation"] is True
+    (again,) = [h for h in asyncio.run(store.query("confirmations", USER, limit=10)) if h.get("status") == "pending"]
+    _visa_ready(rail, again["id"], total)
+    _agree("turn-yes-2")
+    assert _confirm(cart_id, again["id"]).get("order_status") == "confirmed"
+    paid = asyncio.run(outcome.session_commerce(SESSION, USER))["order"]["payment"]
+    assert paid["status"] == "authorized"
+    assert paid["reports"] == [{"attempt": 1, "current": False, "status": "pending"},
+                               {"attempt": 2, "current": True, "status": "reported"}]
+    assert (paid["report"], paid["reports_owed"]) == ("pending", 1)

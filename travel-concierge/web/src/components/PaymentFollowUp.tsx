@@ -2,17 +2,22 @@
  * Manual payment follow-up: the controls for the three server routes that act on a payment
  * after the fact. See `followup.ts` for what each route does and what its answers mean.
  *
- * Shown only alongside the account of what is unresolved, never instead of it. Each action
- * is one click and one request; a control is disabled while its request is out and removed
- * once its answer settles the question. Nothing here confirms, approves or pays, and no
- * answer lifts the paused conversation: only the stored booking does that.
+ * Shown for a payment held or possibly held with nothing written for it — beside whatever
+ * else says the outcome is unresolved, never instead of it — and for an outcome report the
+ * purchase still owes Visa, whatever the money did. Each action is one click and one
+ * request, disabled while any request is out. Recording is withdrawn once its answer
+ * settles it; sending a report is offered only while the server's own record, read after
+ * the last attempt, says a report is owed and provably never sent. Reading the record again
+ * is always available and sends nothing. Nothing here confirms, approves or pays, and no
+ * answer lifts the paused conversation: only the server's record of the purchase does that.
  */
 
 import { useRef, useState } from 'react'
 import * as api from '../api'
 import {
-  ACTION_LABEL, NO_CEREMONY, WORDS, actionsFor, cancelAnswer, recoverAnswer, reportAnswer,
-  type Action, type Ceremony, type FollowUp,
+  ACTION_LABEL, CHECK_LABEL, NO_CEREMONY, WORDS, cancelAnswer, offersReport, pauses, recoverAnswer,
+  recoverUnanswered, reportAnswer, reportUnanswered,
+  type Action, type Ceremony, type FollowUp, type ReportView,
 } from '../followup'
 
 const TITLE: Record<FollowUp['kind'], string> = {
@@ -30,6 +35,38 @@ const TEXT: Record<FollowUp['kind'], string> = {
     + 'It needs follow-up; nothing here sends anything.',
 }
 
+/** The title of a follow-up about an outcome report alone, with no money to follow up. */
+function reportTitle(report: ReportView | null): string {
+  if (report?.status === 'uncertain' || (report?.uncertain ?? 0) > 0) return 'Outcome report — delivery uncertain'
+  if (report?.status === 'in_progress') return 'Outcome report being delivered'
+  if (report?.reversal && !['pending', 'blocked'].includes(report.status)) return 'Reversal not reported to Visa'
+  return 'Outcome report owed to Visa'
+}
+
+/** What the server's record says of this purchase's outcome reports, in sentences. */
+function reportLines(report: ReportView | null): string[] {
+  if (!report) return []
+  const lines: string[] = []
+  if (report.status === 'pending') {
+    lines.push(report.owed > 1
+      ? `${report.owed} outcome reports are owed to Visa and have provably never been sent; each request sends the oldest.`
+      : 'An outcome report is owed to Visa and has provably never been sent.')
+  }
+  if (report.status === 'in_progress') {
+    lines.push("A delivery of this purchase's outcome report has not recorded its answer yet. Nothing is sent twice; check again shortly.")
+  }
+  if (report.status === 'blocked') {
+    lines.push(`An outcome report is owed but cannot be sent from here now (${(report.reason || 'not deliverable').replace(/_/g, ' ')}).`)
+  }
+  if (report.status === 'uncertain' || report.uncertain > 0) {
+    lines.push("A report of this payment's outcome may already have reached Visa. It is never sent again, so whether Visa has it stays unknown.")
+  }
+  if (report.reversal) {
+    lines.push("The authorization was reversed, and reporting a reversal to Visa isn't built in this deployment, so Visa has not been told.")
+  }
+  return lines
+}
+
 /** The manual requests, injectable so the checks can see exactly what would be sent. */
 export interface FollowUpRoutes {
   maintenance: typeof api.paymentMaintenance
@@ -39,59 +76,101 @@ export interface FollowUpRoutes {
 const ROUTES: FollowUpRoutes = { maintenance: api.paymentMaintenance, cancel: api.cancelInstruction }
 
 export function PaymentFollowUp({
-  followUp, sessionId, reference, routes = ROUTES, onAnswered,
+  followUp, report, sessionId, reference, reportAskedAt = 0, routes = ROUTES, onReportAsked, onAnswered, onCheck,
 }: {
-  followUp: FollowUp
+  /** The money: held or possibly held with nothing written, or a receipt whose payment is not held. */
+  followUp: FollowUp | null
+  /** The outcome reports this purchase owes Visa, as the server's record last said. */
+  report: ReportView | null
   sessionId: string
-  /** The itinerary this conversation's purchase is for. */
+  /** The purchase — this conversation's itinerary — every request here is about, exactly. */
   reference: string
+  /** When this page last asked to send this purchase's report (`nextSeq`); 0 for never. */
+  reportAskedAt?: number
   routes?: FollowUpRoutes
-  /** Called after each answer, so the page can read the server's record again. */
+  /** Called once a report request has its answer, or has failed to get one, before `onAnswered`. */
+  onReportAsked?: () => void
+  /** Called after each request, so the page can read the server's record again. */
   onAnswered?: () => void
+  /** Read the server's record again. Read-only. */
+  onCheck?: () => Promise<void> | void
 }) {
-  const [busy, setBusy] = useState<Action | ''>('')
-  const [settled, setSettled] = useState<Action[]>([])
-  const [said, setSaid] = useState<Array<{ action: Action; text: string }>>([])
+  const [busy, setBusy] = useState<Action | 'check' | ''>('')
+  const [recorded, setRecorded] = useState(false)
+  const [said, setSaid] = useState<string[]>([])
   // The guard against a second request is a ref, not the state above: two clicks in one
   // tick both read the state as it was before either set it.
   const inFlight = useRef(false)
-  const offered = actionsFor(followUp.kind).filter((a) => !settled.includes(a))
+  const offered: Action[] = [
+    ...(pauses(followUp) && !recorded ? ['recover' as const] : []),
+    ...(offersReport(followUp, report, reportAskedAt) ? ['report' as const] : []),
+  ]
 
   async function run(action: Action): Promise<void> {
-    if (inFlight.current || settled.includes(action)) return
+    if (inFlight.current || (action === 'recover' && recorded)) return
     inFlight.current = true
     setBusy(action)
     try {
       const reply = await routes.maintenance(action, sessionId, reference)
-      const answer = action === 'recover' ? recoverAnswer(reply.status, reply.body) : reportAnswer(reply.status, reply.body)
-      setSaid((s) => [...s, { action, text: answer.text }])
-      if (answer.done) setSettled((s) => [...s, action])
-      onAnswered?.()
+      if (action === 'recover') {
+        const answer = recoverAnswer(reply.status, reply.body)
+        setSaid((s) => [...s, answer.text])
+        if (answer.done) setRecorded(true)
+      } else {
+        setSaid((s) => [...s, reportAnswer(reply.status, reply.body).text])
+      }
     } catch (err) {
       const f = api.failureOf(err)
-      setSaid((s) => [...s, { action, text: `The request did not get an answer (${f.code || f.status}). Nothing new was sent by this page.` }])
+      setSaid((s) => [...s, action === 'report' ? reportUnanswered(f) : recoverUnanswered(f)])
+    } finally {
+      // Before the read that follows, so only a read asked for after this answer can offer
+      // the report again.
+      if (action === 'report') onReportAsked?.()
+      inFlight.current = false
+      setBusy('')
+      onAnswered?.()
+    }
+  }
+
+  async function check(): Promise<void> {
+    if (inFlight.current || !onCheck) return
+    inFlight.current = true
+    setBusy('check')
+    try {
+      await onCheck()
     } finally {
       inFlight.current = false
       setBusy('')
     }
   }
 
+  const lines = reportLines(report)
   return (
-    <section className="gate gate-card" aria-labelledby="payment-follow-up-title" data-follow-up={followUp.kind}>
-      <h3 id="payment-follow-up-title"><span aria-hidden="true">⛨</span> {TITLE[followUp.kind]}</h3>
-      <p>{TEXT[followUp.kind]}</p>
-      {offered.length > 0 && (
-        <div className="gate-actions">
-          {offered.map((action) => (
-            <button key={action} className="btn" disabled={!!busy} onClick={() => { void run(action) }}>
-              {busy === action ? 'Asking…' : ACTION_LABEL[action]}
-            </button>
-          ))}
-        </div>
-      )}
+    <section
+      className="gate gate-card"
+      aria-labelledby="payment-follow-up-title"
+      data-follow-up={followUp?.kind ?? 'report'}
+    >
+      <h3 id="payment-follow-up-title">
+        <span aria-hidden="true">⛨</span> {followUp ? TITLE[followUp.kind] : reportTitle(report)}
+      </h3>
+      {followUp && <p>{TEXT[followUp.kind]}</p>}
+      {lines.map((line) => <p key={line} className="auth-gate-meta">{line}</p>)}
+      <div className="gate-actions">
+        {offered.map((action) => (
+          <button key={action} className="btn" disabled={!!busy} onClick={() => { void run(action) }}>
+            {busy === action ? 'Asking…' : ACTION_LABEL[action]}
+          </button>
+        ))}
+        {onCheck && (
+          <button className="btn btn-quiet" disabled={!!busy} onClick={() => { void check() }}>
+            {busy === 'check' ? 'Reading…' : CHECK_LABEL}
+          </button>
+        )}
+      </div>
       {said.length > 0 && (
         <ul className="auth-gate-meta" role="status" aria-live="polite">
-          {said.map((s, i) => <li key={i}>{s.text}</li>)}
+          {said.map((text, i) => <li key={i}>{text}</li>)}
         </ul>
       )}
       <p className="auth-gate-meta">

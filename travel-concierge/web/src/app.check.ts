@@ -560,6 +560,7 @@ const VISA_CONFIG: Config = {
 }
 const RECORD = 'Record the booking from the payment record'
 const REPORT = 'Send the owed outcome report to Visa'
+const CHECK = 'Check the status again'
 const paymentCalls = (route: string) => sent('POST', `/api/payments/${route}`)
 const noApproval = (p: Page) => !buttons(p).some((b) => /^(Approve|Approve booking|Book this trip|Prepare again)$/.test((b.textContent ?? '').trim()))
 
@@ -630,47 +631,352 @@ const noApproval = (p: Page) => !buttons(p).some((b) => /^(Approve|Approve booki
 }
 
 {
-  // The code review's sequence: the approval turn is refused with the payment held and its
-  // booking unrecorded; the next turn is an ordinary question, with no refusal of its own.
-  // The follow-up outlives it, and the booking request stays withheld, because nothing has
-  // settled the payment — the server's record of it reads back as absent, and absence
-  // settles nothing.
+  // The code review's sequence, under the pause the 22:34Z review asked for: the approval turn
+  // is refused with the payment held and its booking unrecorded. Nothing can be typed, sent or
+  // started over, and reading the server's record again — which says nothing of the payment —
+  // settles nothing: the follow-up, its recording control and the pause all stay.
   newTab()
   config = VISA_CONFIG
   const S = 's-sticky0001'
   sessionStorage.setItem(SESSION_KEY, S)
   onSession = () => json(200, state({ itinerary: trip('draft'), pending_confirmation: hold(false) }, S))
-  let turn = 0
-  onTurn = (body) => {
-    turn += 1
-    const id = `turn-sticky${turn}`
-    return sse([
-      ['accepted', { session_id: body.session_id, turn_id: id }],
-      ['done', result({
-        reply: turn === 1
-          ? 'The payment was authorized and is held, but the booking could not be recorded yet.'
-          : 'Your earlier payment is still being followed up.',
-        session_id: body.session_id, turn_id: id, itinerary: trip('draft'),
-        tool_calls: turn === 1 ? [{
-          name: 'confirm_booking', capability: 'bookings', status: 'error', duration_ms: 5, arguments: {}, summary: '',
-          error_code: 'booking_record_unknown',
-        }] : [],
-      })],
-    ])
-  }
+  onTurn = (body) => sse([
+    ['accepted', { session_id: body.session_id, turn_id: 'turn-sticky1' }],
+    ['done', result({
+      reply: 'The payment was authorized and is held, but the booking could not be recorded yet.',
+      session_id: body.session_id, turn_id: 'turn-sticky1', itinerary: trip('draft'),
+      tool_calls: [{
+        name: 'confirm_booking', capability: 'bookings', status: 'error', duration_ms: 5, arguments: {}, summary: '',
+        error_code: 'booking_record_unknown',
+      }],
+    })],
+  ])
   const page = await open()
   await click(button(page, 'Approve booking'))
   onSession = () => json(200, state({ itinerary: trip('draft') }, S))
   await settle()
   expect('sticky: the refused approval shows the held payment and withholds the booking request',
     shows(page, 'Payment held — booking not recorded yet') && !button(page, 'Book this trip') && turnsSent().length === 1)
+  expect('sticky: and pauses the conversation: nothing can be typed or started over',
+    !!page.el.querySelector('textarea')?.disabled && !!resetButton(page)?.disabled
+    && shows(page, 'Paused: a payment for this booking is held'))
   await type(page, 'what happened to my booking?')
   await click(button(page, 'Send'))
-  expect('sticky: after an ordinary turn the follow-up is still shown, with its recording control',
-    turnsSent().length === 2 && shows(page, 'Payment held — booking not recorded yet') && !!button(page, RECORD))
-  expect('sticky: and the booking request is still withheld over the held payment', !button(page, 'Book this trip'))
+  await click(resetButton(page))
+  expect('sticky: no message goes out over it, and New conversation deletes nothing',
+    turnsSent().length === 1 && sent('DELETE', '/api/session/').length === 0 && sessionStorage.getItem(SESSION_KEY) === S)
+  const reads = sent('GET', '/api/session/').length
+  await click(button(page, CHECK))
+  expect('sticky: reading the record again, with nothing about the payment in it, settles nothing',
+    sent('GET', '/api/session/').length === reads + 1 && shows(page, 'Payment held — booking not recorded yet')
+    && !!button(page, RECORD) && !button(page, 'Book this trip') && !!page.el.querySelector('textarea')?.disabled)
   await page.close()
   onTurn = () => json(500, { error: 'unexpected turn' })
+}
+
+for (const [paymentState, exposure] of [['authorized', 'HELD'], ['unknown', 'POSSIBLE']] as const) {
+  // The 22:34Z review's F1: the server holds a payment for this trip — held, or possibly held —
+  // with no booking written, and this tab has no record of any approval. The conversation
+  // pauses all the same: nothing is typed, sent, started over, booked or approved, and only the
+  // follow-up's own requests about exactly this purchase, and a read of its record, remain.
+  newTab()
+  config = VISA_CONFIG
+  const S = `s-pause-${paymentState}`
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({
+    itinerary: trip('draft'), pending_confirmation: hold(false),
+    payment: { state: paymentState, exposure, reference: TRIP },
+  }, S))
+  onPayment = () => json(409, { recovered: false, state: 'unknown', exposure: 'POSSIBLE' })
+  const page = await open()
+  expect(`pause (${paymentState}): with no browser record, nothing can be typed, started over, booked or approved`,
+    !!page.el.querySelector('textarea')?.disabled && !!resetButton(page)?.disabled
+    && !button(page, 'Book this trip') && noApproval(page) && record() === null)
+  await click(resetButton(page))
+  expect(`pause (${paymentState}): New conversation deletes nothing and keeps this conversation; nothing is sent`,
+    sent('DELETE', '/api/session/').length === 0 && sessionStorage.getItem(SESSION_KEY) === S && turnsSent().length === 0)
+  await click(button(page, RECORD))
+  const asked = paymentCalls('recover')
+  const body = asked.length ? JSON.parse(asked[0].body) as Record<string, unknown> : {}
+  expect(`pause (${paymentState}): recording stays available, about exactly this conversation and its trip`,
+    asked.length === 1 && body.session_id === S && body.reference === TRIP && asked[0].user === USER)
+  expect(`pause (${paymentState}): an answer that settles nothing lifts nothing`,
+    !!page.el.querySelector('textarea')?.disabled && !!resetButton(page)?.disabled && !button(page, 'Book this trip'))
+  await page.close()
+}
+
+{
+  // The same pause on an empty conversation: no suggested request and no trust test is
+  // offered over a payment held with nothing written for it.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-pause-empty'
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({ payment: { state: 'authorized', exposure: 'HELD', reference: TRIP } }, S))
+  const page = await open()
+  expect('pause: no suggested request or trust test is offered over it',
+    !page.el.querySelector('button.starter') && !page.el.querySelector('button.trust-test')
+    && shows(page, 'Payment held — booking not recorded yet'))
+  await page.close()
+}
+
+{
+  // The other side of F1: a completed booking whose payment is held as it should be is never
+  // paused. F3: its receipt still owes Visa the outcome report, which is offered — one request,
+  // about exactly this conversation and its trip — and withdrawn once the record reads it sent.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-owed-receipt'
+  sessionStorage.setItem(SESSION_KEY, S)
+  const paid = (report: string) => state({
+    itinerary: trip('booked'),
+    booking: {
+      ...booking('AC-OWED01', 'turn-owed1'),
+      payment: {
+        provider: 'visa_sandbox', simulated: false, status: 'authorized', exposure: 'HELD', reference: TRIP,
+        report, reports: [{ attempt: 1, current: true, status: report }], reports_owed: report === 'pending' ? 1 : 0,
+      },
+    },
+  }, S)
+  onSession = () => json(200, paid('pending'))
+  onPayment = () => {
+    onSession = () => json(200, paid('reported'))
+    return json(200, { delivered: true, report: 'reported', attempt: 1, remaining: 0 })
+  }
+  const page = await open()
+  expect('owed report: a paid booking is not paused, and offers the report it still owes Visa',
+    !page.el.querySelector('textarea')?.disabled && !resetButton(page)?.disabled && !!button(page, REPORT)
+    && shows(page, 'Outcome report owed to Visa') && !button(page, RECORD))
+  await click(button(page, REPORT))
+  const asked = paymentCalls('report')
+  const body = asked.length ? JSON.parse(asked[0].body) as Record<string, unknown> : {}
+  expect('owed report: one request, naming exactly this conversation and its trip',
+    asked.length === 1 && body.session_id === S && body.reference === TRIP && asked[0].user === USER)
+  expect('owed report: once the record reads it sent, it is no longer offered; nothing else was sent',
+    !button(page, REPORT) && turnsSent().length === 0)
+  await page.close()
+}
+
+{
+  // F3 for a decline: it holds nothing, so the booking request stays open — and the decline's
+  // report, still owed to Visa, is offered beside it.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-owed-decline'
+  sessionStorage.setItem(SESSION_KEY, S)
+  onSession = () => json(200, state({
+    itinerary: trip('draft'),
+    payment: { state: 'declined', exposure: 'NOT_AUTHORIZED', reference: TRIP, report: 'pending', reports_owed: 1 },
+  }, S))
+  const page = await open()
+  expect('owed report: a decline offers its owed report, and holds nothing back: Book this trip stays',
+    !!button(page, REPORT) && !!button(page, 'Book this trip') && !page.el.querySelector('textarea')?.disabled
+    && !button(page, RECORD))
+  await page.close()
+}
+
+{
+  // F2: the route's own post-attempt envelope — delivered false, report_unknown, no reason — is
+  // uncertainty, not non-delivery. The record read after it says the report may have reached
+  // Visa, so it is never offered again.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-report-doubt'
+  sessionStorage.setItem(SESSION_KEY, S)
+  let shown = 'pending'
+  onSession = () => json(200, state({
+    itinerary: trip('draft'),
+    payment: { state: 'declined', exposure: 'NOT_AUTHORIZED', reference: TRIP, report: shown, reports_owed: shown === 'pending' ? 1 : 0 },
+  }, S))
+  onPayment = () => {
+    shown = 'uncertain'
+    return json(409, { delivered: false, report: 'report_unknown', attempt: 1, remaining: 0 })
+  }
+  const page = await open()
+  await click(button(page, REPORT))
+  const said = page.el.querySelector('[data-follow-up] [role=status]')?.textContent ?? ''
+  expect('report doubt: no reason and report_unknown is told as possibly delivered, never as unsent',
+    said.includes('may have reached Visa') && !/not sent|nothing (new )?was sent/i.test(said), said)
+  expect('report doubt: it is never offered again, and the record read after says why',
+    !button(page, REPORT) && shows(page, 'may already have reached Visa') && paymentCalls('report').length === 1)
+  await page.close()
+}
+
+for (const after of ['pending', 'absent']) {
+  // F2: a lost answer is uncertain as well — never "nothing was sent". Only a record read after
+  // it can offer the report again: one that says the report never left (the request never got
+  // there) does; one that says nothing about it does not.
+  newTab()
+  config = VISA_CONFIG
+  const S = `s-report-lost-${after}`
+  sessionStorage.setItem(SESSION_KEY, S)
+  let reads = 0
+  onSession = () => {
+    reads += 1
+    const report = reads === 1 || after === 'pending' ? { report: 'pending', reports_owed: 1 } : {}
+    return json(200, state({ itinerary: trip('draft'), payment: { state: 'authorized', exposure: 'HELD', reference: TRIP, ...report } }, S))
+  }
+  onPayment = () => { throw new TypeError('the answer was lost') }
+  const page = await open()
+  await click(button(page, REPORT))
+  const said = page.el.querySelector('[data-follow-up] [role=status]')?.textContent ?? ''
+  expect(`report lost (${after}): the page says delivery is not known, never that nothing was sent`,
+    said.includes('not known') && !/nothing (new )?was sent/i.test(said), said)
+  expect(`report lost (${after}): offered again only on a later record that says it never left`,
+    reads === 2 && !!button(page, REPORT) === (after === 'pending') && paymentCalls('report').length === 1)
+  await page.close()
+}
+
+{
+  // F5: a later read that carries no payment record keeps the one known: still held, still
+  // paused, and the booking request still withheld.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-absent-read'
+  sessionStorage.setItem(SESSION_KEY, S)
+  let reads = 0
+  onSession = () => {
+    reads += 1
+    return json(200, state(reads === 1
+      ? { itinerary: trip('draft'), payment: { state: 'authorized', exposure: 'HELD', reference: TRIP } }
+      : { itinerary: trip('draft') }, S))
+  }
+  const page = await open()
+  await click(button(page, CHECK))
+  expect('absent read: a record missing from a later read settles nothing',
+    reads === 2 && shows(page, 'Payment held — booking not recorded yet') && !button(page, 'Book this trip')
+    && !!page.el.querySelector('textarea')?.disabled)
+  await page.close()
+}
+
+for (const tripRead of [TRIP, 'trip-another1']) {
+  // F6: after a turn refused with the payment held, a record read later that says the payment
+  // was declined supersedes the refusal — for the same trip. For another trip it settles
+  // nothing here, and the pause stays.
+  newTab()
+  config = VISA_CONFIG
+  const S = `s-supersede-${tripRead}`
+  sessionStorage.setItem(SESSION_KEY, S)
+  let turnRan = false
+  onSession = () => json(200, state(turnRan
+    ? { itinerary: trip('draft', tripRead), payment: { state: 'declined', exposure: 'NOT_AUTHORIZED', reference: tripRead } }
+    : { itinerary: trip('draft'), pending_confirmation: hold(false) }, S))
+  onTurn = (body) => {
+    turnRan = true
+    return sse([
+      ['accepted', { session_id: body.session_id, turn_id: 'turn-supersede1' }],
+      ['done', result({
+        reply: 'The payment was authorized and is held, but the booking could not be recorded yet.',
+        session_id: body.session_id, turn_id: 'turn-supersede1', itinerary: trip('draft'),
+        tool_calls: [{
+          name: 'confirm_booking', capability: 'bookings', status: 'error', duration_ms: 5, arguments: {}, summary: '',
+          error_code: 'booking_record_unknown',
+        }],
+      })],
+    ])
+  }
+  const page = await open()
+  await click(button(page, 'Approve booking'))
+  const same = tripRead === TRIP
+  expect(same
+    ? 'supersede: a decline read after the refusal, for the same trip, settles it and lifts the pause'
+    : "supersede: another trip's decline settles nothing here, and the pause stays",
+  shows(page, 'Payment held — booking not recorded yet') !== same
+    && !!page.el.querySelector('textarea')?.disabled !== same && sent('GET', '/api/session/').length === 2)
+  await page.close()
+  onTurn = () => json(500, { error: 'unexpected turn' })
+}
+
+{
+  // The 22:34Z round's code review: while the saved state is still being read, the page does
+  // not yet know that a payment is held — so New conversation waits for the read. It sends no
+  // DELETE and keeps the conversation, and the held payment the read then reports pauses it.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-restoring1'
+  sessionStorage.setItem(SESSION_KEY, S)
+  let answer: (r: Response) => void = () => {}
+  onSession = () => new Promise<Response>((resolve) => { answer = resolve })
+  const page = await open()
+  expect('restoring: New conversation is unavailable until the saved state is read back', !!resetButton(page)?.disabled)
+  await click(resetButton(page))
+  expect('restoring: a reset asked for meanwhile sends nothing and keeps the conversation',
+    sent('DELETE', '/api/session/').length === 0 && sessionStorage.getItem(SESSION_KEY) === S)
+  await act(async () => {
+    answer(json(200, state({ itinerary: trip('draft'), payment: { state: 'authorized', exposure: 'HELD', reference: TRIP } }, S)))
+  })
+  await settle()
+  expect('restoring: the held payment the read reports then pauses the page',
+    shows(page, 'Payment held — booking not recorded yet') && !!resetButton(page)?.disabled
+    && !!page.el.querySelector('textarea')?.disabled)
+  await page.close()
+}
+
+{
+  // ...and after the page stops waiting for it, with the read still out: a message may be
+  // typed, as before, but New conversation and the trust test stay refused until the read
+  // answers — and its late answer still pauses the page.
+  newTab()
+  config = VISA_CONFIG
+  const S = 's-restoring2'
+  sessionStorage.setItem(SESSION_KEY, S)
+  let answer: (r: Response) => void = () => {}
+  onSession = () => new Promise<Response>((resolve) => { answer = resolve })
+  const page = await open()
+  await act(async () => { await new Promise((r) => setTimeout(r, 10_500)) })
+  await settle()
+  expect('give-up: once the page stops waiting, starting over is still refused while the read is out',
+    !page.el.querySelector('textarea')?.disabled && !!resetButton(page)?.disabled
+    && !page.el.querySelector('button.trust-test'))
+  await click(resetButton(page))
+  expect('give-up: a reset asked for then sends nothing and keeps the conversation',
+    sent('DELETE', '/api/session/').length === 0 && sessionStorage.getItem(SESSION_KEY) === S)
+  await act(async () => {
+    answer(json(200, state({ itinerary: trip('draft'), payment: { state: 'unknown', exposure: 'POSSIBLE', reference: TRIP } }, S)))
+  })
+  await settle()
+  expect('give-up: the late answer still reports the unresolved payment and pauses the page',
+    shows(page, 'Payment outcome unresolved') && !!page.el.querySelector('textarea')?.disabled)
+  await page.close()
+}
+
+for (const [newer, older] of [['unknown', 'authorized'], ['authorized', 'unverified']] as const) {
+  // The same review: overlapping reads are decided by when they were asked, not by which
+  // answer arrives last. The read after a report answer is held back; a status check asked
+  // later answers first; the older read, answering last, changes nothing it shows.
+  newTab()
+  config = VISA_CONFIG
+  const S = `s-late-${newer}`
+  sessionStorage.setItem(SESSION_KEY, S)
+  const receipt = (status: string) => state({
+    itinerary: trip('booked'),
+    booking: {
+      ...booking('AC-LATE01', 'turn-late1'),
+      payment: {
+        provider: 'visa_sandbox', simulated: false, status, exposure: status === 'authorized' ? 'HELD' : 'POSSIBLE',
+        reference: TRIP, report: 'pending', reports_owed: 1,
+      },
+    },
+  }, S)
+  let reads = 0
+  let first: (r: Response) => void = () => {}
+  onSession = () => {
+    reads += 1
+    if (reads === 1) return json(200, receipt('authorized'))
+    if (reads === 2) return new Promise<Response>((resolve) => { first = resolve })
+    return json(200, receipt(newer))
+  }
+  onPayment = () => json(409, { delivered: false, report: 'report_unknown', attempt: 1, remaining: 0 })
+  const page = await open()
+  await click(button(page, REPORT))
+  await click(button(page, CHECK))
+  const paused = () => !!page.el.querySelector('textarea')?.disabled
+  expect(`late read (${newer}, then ${older}): the newer read decides`, reads === 3 && paused() === (newer !== 'authorized'))
+  await act(async () => { first(json(200, receipt(older))) })
+  await settle()
+  expect(`late read (${newer}, then ${older}): the older read, answering last, changes nothing`,
+    paused() === (newer !== 'authorized'))
+  await page.close()
 }
 
 {

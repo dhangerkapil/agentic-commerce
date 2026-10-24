@@ -1,4 +1,4 @@
-import type { Order, PaymentRail, RestoredPayment, ToolCall } from './types'
+import type { Order, PaymentRail, PurchasePayment, RestoredPayment, ToolCall } from './types'
 
 /*
  * Manual follow-up for a payment that needs it, on a rail that keeps payment records.
@@ -12,10 +12,21 @@ import type { Order, PaymentRail, RestoredPayment, ToolCall } from './types'
  * these controls offers to; an unresolved payment stays described as one that may hold money
  * until the server's own record says otherwise.
  *
+ * What the page knows is ordered by when it learned it (`nextSeq`): a record read after a
+ * turn is newer evidence than that turn's refusal, a read that carries no record settles
+ * nothing, and a record about another purchase never takes the place of one still open.
+ *
  * Shopping's words; the Travel application has the same module with its own.
  */
 
 export const WORDS = { purchase: 'order', start: 'start a new checkout', commit: 'confirm_checkout' }
+
+let seq = 0
+/** A number that only grows: the order in which this page received turns, asked and read. */
+export function nextSeq(): number {
+  seq += 1
+  return seq
+}
 
 /**
  * What the money is known to be doing.
@@ -30,7 +41,31 @@ export interface FollowUp {
   kind: FollowUpKind
   /** Where this was learned: the turn's own refusal, a restored payment, or a receipt. */
   source: string
+  /** The purchase it is about — this conversation's cart — when the evidence named one. */
+  purchase?: string
 }
+
+/**
+ * Whether a follow-up pauses the conversation: a payment held, or possibly held, with no
+ * order written for it. Nothing may then be sent, started over or bought on this page —
+ * however the page learned of it, a browser record or none — until the server's own record
+ * settles it; reading that record and the follow-up's own requests stay available.
+ */
+export function pauses(followUp?: FollowUp | null): boolean {
+  return !!followUp && (followUp.kind === 'held' || followUp.kind === 'unresolved')
+}
+
+/** Why the conversation is paused, for the composer and the shop's buttons. */
+export const PAUSE: Record<'held' | 'unresolved', string> = {
+  held: `a payment for this ${WORDS.purchase} is held and the ${WORDS.purchase} is not recorded yet. `
+    + `Record it from the payment's own record, above; nothing here pays again.`,
+  unresolved: `a payment for this ${WORDS.purchase} may be holding money and its outcome is not known. `
+    + "It is settled from the processor's own records, never by paying again.",
+}
+
+/** Why *New conversation* is refused over such a payment. */
+export const PAUSE_RESET = `A payment for this conversation's ${WORDS.purchase} is held or unresolved. `
+  + 'A new conversation would not settle it, and would take its follow-up off this page.'
 
 /** The confirm step's refusals that leave a payment needing follow-up, and what each says of the money. */
 const REFUSALS: Record<string, FollowUpKind> = {
@@ -55,48 +90,150 @@ export function settlesFollowUp(payment?: RestoredPayment | null): boolean {
   return !!payment && ['declined', 'failed_safe', 'not_sent', 'reversed'].includes(payment.state)
 }
 
+/** What a payment record says of the money, for a purchase with nothing written for it. */
+function kindOf(payment?: RestoredPayment | null): FollowUpKind | null {
+  if (payment?.state === 'authorized') return 'held'
+  if (payment?.state === 'unknown' || payment?.state === 'dispatching') return 'unresolved'
+  return null
+}
+
+/** The purchase a session read or a turn is about: its cart. */
+export function purchaseOf(read: { cart?: { cart_id?: string } | null }): string {
+  return read.cart?.cart_id ?? ''
+}
+
+/**
+ * The page's record of this conversation's payment after one more read of the server, asked
+ * for at `seenAt`.
+ *
+ * A record the read carries takes the place of the one known: the newer read is the
+ * authority, whatever it says, a decline included. Not when it is older than the one known —
+ * an answer that arrives late is not newer evidence — and not when the one known is still
+ * held or possibly held for another purchase: a record about a different cart neither
+ * settles it nor takes its place. A read that carries no record settles nothing, because
+ * absence is not proof that nothing was paid; only a receipt for the same purchase ends it,
+ * and that receipt then speaks for its own payment.
+ */
+export function mergePayment(
+  known: RestoredPayment | null,
+  read: { cart?: { cart_id?: string } | null; order?: Order | null; payment?: RestoredPayment | null },
+  seenAt: number,
+): RestoredPayment | null {
+  if (known && (known.seenAt ?? 0) > seenAt) return known
+  const purchase = purchaseOf(read)
+  if (read.payment) {
+    const reference = read.payment.reference || purchase
+    if (known && kindOf(known) && known.reference && reference && reference !== known.reference) return known
+    return { ...read.payment, reference, seenAt }
+  }
+  if (read.order?.confirmed && known && purchase && (!known.reference || known.reference === purchase)) return null
+  return known
+}
+
 /**
  * Whether this conversation's purchase needs payment follow-up, and of what kind.
  *
- * Read from, in order: a receipt whose payment's own record says it is not the authorized
- * hold it recorded; the turn's own refusal, on a rail that is not simulated; a payment the
- * server holds a record of with no purchase written for it. `null` when none applies — and
- * always on the simulated rail, which takes no money.
+ * Read from, in order: a payment still held or possibly held for another purchase, which
+ * nothing about this one displaces; a receipt whose payment's own record says it is not the
+ * authorized hold it recorded; the turn's own refusal, on a rail that is not simulated —
+ * unless a record of the same purchase was read after that turn (`callsAt`), which is newer
+ * evidence and decides instead, settling it when it holds nothing; and otherwise a payment
+ * the server holds a record of with no purchase written for it. `null` when none applies.
  */
 export function followUpFor(input: {
   rail?: PaymentRail | null
   calls?: ToolCall[] | null
+  /** When the turn that carried `calls` reached this page (`nextSeq`); 0 when not known. */
+  callsAt?: number
+  /** The purchase the turn and its receipt are about: this conversation's cart. */
+  purchase?: string
   order?: Order | null
   payment?: RestoredPayment | null
 }): FollowUp | null {
+  const known = input.payment ?? null
+  const open = kindOf(known)
+  const samePurchase = !known?.reference || !input.purchase || known.reference === input.purchase
+  const recorded = (): FollowUp | null => (known && open
+    ? { kind: open, source: `payment:${known.state}`, purchase: known.reference || input.purchase || undefined }
+    : null)
+  if (open && !samePurchase) return recorded()
   const paid = input.order?.confirmed ? input.order.payment : undefined
   if (paid && paid.simulated === false && paid.status !== 'authorized') {
-    return { kind: paid.status === 'reversed' ? 'not_held' : 'unresolved', source: `receipt:${paid.status}` }
+    return {
+      kind: paid.status === 'reversed' ? 'not_held' : 'unresolved', source: `receipt:${paid.status}`,
+      purchase: input.purchase || undefined,
+    }
   }
   if (input.order?.confirmed) return null
   const realRail = !!input.rail && input.rail.simulated === false
   const refusal = [...(input.calls ?? [])].reverse().find((c) => c.name === WORDS.commit && !!c.error_code)
-  if (realRail && refusal && REFUSALS[refusal.error_code]) {
-    return { kind: REFUSALS[refusal.error_code], source: refusal.error_code }
-  }
-  const state = input.payment?.state
-  if (state === 'authorized') return { kind: 'held', source: 'payment:authorized' }
-  if (state === 'unknown' || state === 'dispatching') return { kind: 'unresolved', source: `payment:${state}` }
-  return null
+  const refused = realRail && refusal ? REFUSALS[refusal.error_code] : undefined
+  const newer = !!known && samePurchase && (known.seenAt ?? 0) > (input.callsAt ?? 0)
+  if (refused && !newer) return { kind: refused, source: refusal!.error_code, purchase: input.purchase || undefined }
+  return recorded()
 }
 
 export type Action = 'recover' | 'report'
 
-/** Which manual requests each kind offers. A payment that holds nothing is told, not acted on. */
-export function actionsFor(kind: FollowUpKind): Action[] {
-  if (kind === 'held') return ['recover', 'report']
-  if (kind === 'unresolved') return ['recover']
-  return []
-}
-
 export const ACTION_LABEL: Record<Action, string> = {
   recover: `Record the ${WORDS.purchase} from the payment record`,
   report: 'Send the owed outcome report to Visa',
+}
+
+/** The read-only control: the payment's record and its reports, read again. Sends nothing. */
+export const CHECK_LABEL = 'Check the status again'
+
+/** What the page shows of the outcome reports one purchase owes Visa. Never their contents. */
+export interface ReportView {
+  /** The server's summary: `pending`, `in_progress`, `uncertain`, `blocked`, `reported`, `none`; `''` unsaid. */
+  status: string
+  /** Owed, provably never sent, and deliverable by hand now. */
+  owed: number
+  /** Reports that may already have reached Visa, whatever the summary leads with. */
+  uncertain: number
+  /** Why an owed report cannot be sent by hand now, when one cannot. */
+  reason: string
+  /** A reversal's report is owed, which this build cannot make. */
+  reversal: boolean
+  /** When the read that brought it was asked for (`nextSeq`); 0 when not known. */
+  seenAt: number
+}
+
+/** The report status a payment record carries, or `null` with no record to read it from. */
+export function reportOf(payment?: (PurchasePayment | RestoredPayment) | null): ReportView | null {
+  if (!payment) return null
+  const entries = Array.isArray(payment.reports) ? payment.reports : []
+  return {
+    status: typeof payment.report === 'string' ? payment.report : '',
+    owed: Number(payment.reports_owed ?? entries.filter((e) => e.status === 'pending').length) || 0,
+    uncertain: entries.filter((e) => e.status === 'uncertain').length,
+    reason: typeof payment.report_reason === 'string' ? payment.report_reason : '',
+    reversal: payment.reversal_report === 'not_implemented',
+    seenAt: payment.seenAt ?? 0,
+  }
+}
+
+/**
+ * Whether to offer sending an owed report now, given when this page last asked to send one
+ * for this purchase (`askedAt`, 0 for never).
+ *
+ * On the server's word that a report is owed and provably never sent — read after this page
+ * last asked, so an answer that may have sent it, or that never came back, is never followed
+ * by another invitation until a later read says the report is still unsent. Or, on a held
+ * payment whose record says nothing about its report and before this page has asked at all,
+ * on the server's own check at the moment of sending, which refuses by name anything that is
+ * not deliverable. Either way the server decides again, on the exact record it then writes.
+ */
+export function offersReport(followUp: FollowUp | null, report: ReportView | null, askedAt: number): boolean {
+  if (report?.status === 'pending') return !askedAt || report.seenAt > askedAt
+  return !askedAt && followUp?.kind === 'held' && !report?.status
+}
+
+/** Whether a purchase's report status is worth a follow-up of its own, with nothing else to follow up. */
+export function showsReport(report: ReportView | null, askedAt: number): boolean {
+  if (report && (['pending', 'in_progress', 'uncertain', 'blocked'].includes(report.status)
+    || report.uncertain > 0 || report.reversal)) return true
+  return askedAt > 0 && !(report && ['reported', 'none'].includes(report.status))
 }
 
 /** What the server said, in a sentence, and whether asking again could change it. */
@@ -158,7 +295,11 @@ export function recoverAnswer(status: number, body: Body): Answer {
     const why = str(body.reason) || str(body.code) || 'refused'
     return { text: `Refused (${why.replace(/_/g, ' ')}). Nothing was written or sent.`, done: why !== 'contended' }
   }
-  return { text: `The server answered ${state || `HTTP ${status}`}. Nothing new was sent.`, done: false }
+  return {
+    text: `The server answered ${state || `HTTP ${status}`}, which does not say whether the ${what} was recorded. `
+      + 'Recording never pays or approves anything.',
+    done: false,
+  }
 }
 
 const REPORT_REASONS: Record<string, Answer> = {
@@ -173,7 +314,12 @@ const REPORT_REASONS: Record<string, Answer> = {
   payment_contract_not_pinned: { text: "Visa's report schema has not been observed and reviewed yet, so nothing was sent. The report stays owed.", done: true },
 }
 
-/** The owed-report route's answer: one report per click, at most once. */
+/**
+ * The owed-report route's answer, read by what it says happened to the report — not by
+ * whether it was delivered. `delivered: false` with a `reason` is the server stopping before
+ * it sent anything; without one, `report` says how the attempt ended, and only
+ * `not_reported` proves the report never left. Anything else may have reached Visa.
+ */
 export function reportAnswer(status: number, body: Body): Answer {
   if (body.delivered === true) {
     const remaining = Number(body.remaining ?? 0)
@@ -184,8 +330,55 @@ export function reportAnswer(status: number, body: Body): Answer {
     }
   }
   const reason = str(body.reason)
-  return REPORT_REASONS[reason]
-    ?? { text: `Not sent (${(reason || `HTTP ${status}`).replace(/_/g, ' ')}). Nothing new was sent.`, done: false }
+  if (reason) {
+    return REPORT_REASONS[reason]
+      ?? { text: `Not sent (${reason.replace(/_/g, ' ')}): the server stopped before sending anything.`, done: false }
+  }
+  const report = str(body.report)
+  if (report === 'not_reported') {
+    return { text: 'It was not delivered: the report never left, so it is still owed and can be sent later.', done: false }
+  }
+  if (report === 'report_unknown') {
+    return {
+      text: 'The report may have reached Visa: no answer to it said whether it arrived. It is never sent again, '
+        + 'so whether Visa has it stays unknown.',
+      done: true,
+    }
+  }
+  if (report === 'report_tool_error') {
+    return {
+      text: "Visa's tool answered the report with an error, so it may have recorded something. It is never sent "
+        + 'again, so whether Visa has it stays unknown.',
+      done: true,
+    }
+  }
+  return {
+    text: `The answer (${report ? report.replace(/_/g, ' ') : `HTTP ${status}`}) does not say whether the report `
+      + 'left, so it may have reached Visa. It is not offered again unless its status shows it is still unsent.',
+    done: true,
+  }
+}
+
+/** Refused before the route ran: an identity the server would not act for, or a malformed request. */
+const REFUSED_BEFORE_RUNNING = [401, 403, 422]
+
+/**
+ * A report request with no readable answer. Its request may have reached the server and the
+ * report may have left, so this is never told as "nothing was sent".
+ */
+export function reportUnanswered(failure: { status: number; code: string }): string {
+  const why = failure.code || `HTTP ${failure.status}`
+  if (REFUSED_BEFORE_RUNNING.includes(failure.status)) return `Refused before it ran (${why}); nothing was sent.`
+  return `No readable answer came back (${why}), so whether the report reached Visa is not known. `
+    + 'It is not offered again unless its status shows it is still unsent.'
+}
+
+/** A recovery request with no readable answer. Recording never pays, approves or sends to Visa. */
+export function recoverUnanswered(failure: { status: number; code: string }): string {
+  const why = failure.code || `HTTP ${failure.status}`
+  if (REFUSED_BEFORE_RUNNING.includes(failure.status)) return `Refused before it ran (${why}); nothing was written.`
+  return `No readable answer came back (${why}), so whether the ${WORDS.purchase} was recorded is not known. `
+    + 'Recording never pays or approves anything; check the status before doing anything else.'
 }
 
 /**

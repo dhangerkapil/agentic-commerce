@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as api from './api'
 import type { ActivityEvent, Booking, Config, FeedbackReceipt, Message, TurnResult } from './types'
 import type { AuthFailure, Interrupted } from './auth'
@@ -23,7 +23,10 @@ import {
   BookingBanner, BookingConfirmed, ConfirmationGate, MandateBanner, holdDeadline,
 } from './components/Transaction'
 import { InstructionCancel, PaymentFollowUp } from './components/PaymentFollowUp'
-import { followUpFor, settlesFollowUp, type FollowUp } from './followup'
+import {
+  PAUSE, PAUSE_RESET, WORDS, followUpFor, mergePayment, nextSeq, pauses, purchaseOf, reportOf, settlesFollowUp,
+  showsReport, type FollowUp,
+} from './followup'
 import type { RestoredPayment } from './types'
 import { RunDetails } from './components/RunDetails'
 import { KpiDrawer } from './components/KpiDrawer'
@@ -36,6 +39,10 @@ const RESTORE_WAIT_MS = 10_000
 
 /** The server could not confirm whether a booking went through. */
 const UNCONFIRMED_REPLY = "We couldn't confirm whether the booking went through. Don't confirm again — check its status first."
+
+/** Why *New conversation* waits for the saved state to be read back. */
+const RESTORE_PENDING = "This conversation's saved state is still being read. Starting over before it answers could "
+  + 'hide a payment that needs follow-up.'
 
 type Pane = 'chat' | 'trip' | 'agents'
 
@@ -82,6 +89,16 @@ export default function App() {
    * the approval or receipt the restore is about to bring back.
    */
   const [settled, setSettled] = useState<string | null>(null)
+  /**
+   * The session whose saved state has actually been read back — answered, or new with nothing
+   * to read. `settled` also moves when the wait gives up; this does not. Until it matches
+   * `session`, starting over is refused: the read still out may be the only thing that says
+   * a payment for this conversation is held, and its answer is dropped once the page moves on.
+   */
+  const [restoredFor, setRestoredFor] = useState<string | null>(null)
+  /** The same, current at once, for the guards that run before the next render. */
+  const restoringNow = useRef(true)
+  useLayoutEffect(() => { restoringNow.current = restoredFor !== session }, [restoredFor, session])
   /** Ids this page made itself, which have nothing on the server to restore. */
   const fresh = useRef(new Set<string>())
 
@@ -102,9 +119,11 @@ export default function App() {
   const [last, setLast] = useState<TurnResult | null>(null)
   /**
    * A payment the server holds a record of for this conversation's trip, with no booking
-   * written for it, as the last session read reported. Server state, so a reload or a new
-   * tab on this conversation reads the same thing; this page only forgets it when the
-   * conversation changes, and then reads the new one's.
+   * written for it, as the newest session read reported it — with the itinerary it is for
+   * and when that read was asked for. Server state, so a reload or a new tab on this
+   * conversation reads the same thing. A later read that carries no record keeps it,
+   * because absence settles nothing; this page forgets it only when the conversation
+   * changes, and then reads the new one's. See `followup.mergePayment`.
    */
   const [restoredPayment, setRestoredPayment] = useState<RestoredPayment | null>(null)
   /**
@@ -114,6 +133,11 @@ export default function App() {
    * still held.
    */
   const [turnFollowUp, setTurnFollowUp] = useState<FollowUp | null>(null)
+  /**
+   * When this page last asked to send each purchase's owed report (`nextSeq`), by
+   * `<session>:<itinerary>`. Sending is offered again only on a record read after that.
+   */
+  const [reportAsked, setReportAsked] = useState<Record<string, number>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [kpiOpen, setKpiOpen] = useState(false)
@@ -191,9 +215,27 @@ export default function App() {
   const inFlight = useRef<{ confirming: boolean; accepted: boolean; target: string } | null>(null)
 
   /**
+   * Manual payment follow-up, on a rail that keeps payment records. Worked out here, ahead of
+   * every callback that sends, because a payment held or possibly held with no booking
+   * written for it pauses all of them — however the page learned of it: a turn's refusal, or
+   * only the server's record, with no browser record at all.
+   */
+  const followUp = config
+    ? followUpFor({
+        rail: config.payments, calls: last?.tool_calls, callsAt: last?.seq ?? 0,
+        purchase: last?.itinerary?.itinerary_id ?? '', booking: last?.booking, payment: restoredPayment,
+      }) ?? stillOpen(turnFollowUp, last)
+    : null
+  const paymentPause = pauses(followUp) ? PAUSE[followUp!.kind as keyof typeof PAUSE] : ''
+  /** The same, current at once, for the guards that run before the next render. */
+  const paymentPauseNow = useRef('')
+  useLayoutEffect(() => { paymentPauseNow.current = paymentPause }, [paymentPause])
+
+  /**
    * Why nothing may start over now, or `''`: read at the moment of asking, from the page's
    * own copy of an unresolved approval, the stored record (including one that cannot be
-   * read), the outcome, and an approval still on its way.
+   * read), the outcome, an approval still on its way, a saved state not yet read back, and a
+   * payment that pauses the conversation.
    */
   const startOverBlocker = useCallback((): string => {
     const stored = recovery.loadPending(sessionStorage, api.userId())
@@ -202,7 +244,7 @@ export default function App() {
       pending: pending.current ?? (stored.kind === 'mine' ? stored.pending : null),
       unreadable: recordUnreadable.current || stored.kind === 'unreadable',
       approvalInFlight: !!inFlight.current?.confirming,
-    })
+    }) || (restoringNow.current ? RESTORE_PENDING : '') || (paymentPauseNow.current ? PAUSE_RESET : '')
   }, [])
 
   // ---- boot ---------------------------------------------------------------------
@@ -289,28 +331,50 @@ export default function App() {
   // is the itinerary, a pending approval or the receipt the server still holds, and the
   // session's activity, which is the state that matters.
   // Activity can exist without an itinerary, so restore it independently.
+  /**
+   * Take one session read's account of the payment, asked for at `issued`: merged into what
+   * the page knows (`followup.mergePayment`), never simply replacing it. A follow-up learned
+   * from a turn ends only on a record of its own purchase that holds nothing, or a receipt
+   * for that purchase: a read about another itinerary, or with no record at all, ends nothing.
+   */
+  const adoptPayment = useCallback((s: api.SessionState, issued: number) => {
+    setRestoredPayment((known) => mergePayment(known, s, issued))
+    setTurnFollowUp((t) => {
+      if (!t) return t
+      const purchase = purchaseOf(s)
+      if (t.purchase && purchase && t.purchase !== purchase) return t
+      if (s.booking?.confirmed) return null
+      const about = s.payment?.reference || purchase
+      return settlesFollowUp(s.payment) && (!t.purchase || !about || about === t.purchase) ? null : t
+    })
+  }, [])
+
   useEffect(() => {
     if (!config) return
     setRestoredPayment(null)
     setTurnFollowUp(null)
     if (fresh.current.has(session)) {
       setSettled(session)
+      setRestoredFor(session)
       return
     }
     let live = true
     // A read that never answers must not leave the page locked behind "Restoring…". A late
     // answer still merges, and only into what is still empty.
     const giveUp = window.setTimeout(() => { if (live) setSettled(session) }, RESTORE_WAIT_MS)
+    const issued = nextSeq()
     api.getSession(session)
       .then((s) => {
         if (!live) return
         setActivity(s.activity ?? [])
         setHistory(s.activity ?? [])
         setActivityNotice(s.activity_notice ?? '')
-        setRestoredPayment(s.payment ?? null)
+        adoptPayment(s, issued)
         const itinerary = s.itinerary
         const pending = s.pending_confirmation?.awaiting_user_confirmation ? s.pending_confirmation : null
-        const booking = s.booking?.confirmed ? s.booking : null
+        const booking = s.booking?.confirmed ? stampBooking(s.booking, issued) : null
+        // Never an invitation to carry on over a payment that pauses the conversation.
+        const paused = !booking && !!s.payment && ['authorized', 'unknown', 'dispatching'].includes(s.payment.state)
         if (!itinerary && !pending && !booking) return
         // `metrics: null` and `restored`, rather than a block of zeros. Nothing here
         // was measured — there was no turn — and a zero duration beside a zero token
@@ -326,7 +390,13 @@ export default function App() {
         setMessages((m) => m.length ? m : [{
           id: 'resume',
           role: 'concierge',
-          text: !itinerary
+          text: paused
+            ? s.payment!.state === 'authorized'
+              ? 'Welcome back — a payment for this trip is held and its booking is not recorded yet, so this '
+                + "conversation is paused. The follow-up below records the booking from the payment's own record, without paying again."
+              : 'Welcome back — a payment for this trip may be holding money and its outcome is not known, so this '
+                + "conversation is paused until it is settled from the processor's records. Nothing here pays again."
+            : !itinerary
             ? 'Welcome back — the approval or booking you left is shown alongside.'
             : itinerary.status === 'booked'
               ? `Welcome back — your trip to ${itinerary.destination ?? 'your destination'} is booked. ` +
@@ -347,47 +417,55 @@ export default function App() {
       })
       .finally(() => {
         window.clearTimeout(giveUp)
-        if (live) setSettled(session)
+        if (live) {
+          setSettled(session)
+          setRestoredFor(session)
+        }
       })
     return () => { live = false; window.clearTimeout(giveUp) }
-  }, [config, session, recover])
+  }, [config, session, recover, adoptPayment])
 
   /**
-   * Read this conversation's payment record again from the server, after a turn refused
-   * on a payment or after a follow-up action answered. Read-only. A booking that is now on
-   * file is merged into what is shown and settles the follow-up; a payment record that
-   * holds nothing settles it too; an unread or absent record settles nothing.
+   * Read this conversation's payment record again from the server, after a turn that reached
+   * the confirm step on a real rail, or after a follow-up action answered, or when asked.
+   * Read-only. What it brings is merged by `adoptPayment`: a booking now on file for the same
+   * purchase is shown and settles the follow-up; a record that holds nothing settles it too;
+   * an unread or absent record settles nothing; and an answer for a conversation this page
+   * has left is dropped.
    */
   const sessionNow = useRef(session)
   useEffect(() => { sessionNow.current = session }, [session])
   const refreshPayment = useCallback(async (id: string) => {
+    const issued = nextSeq()
     try {
       const s = await api.getSession(id)
       if (s.session_id !== id || sessionNow.current !== id) return
-      setRestoredPayment(s.payment ?? null)
+      adoptPayment(s, issued)
       if (s.booking?.confirmed) {
-        const booking = s.booking
-        setLast((p) => (p ? { ...p, itinerary: s.itinerary ?? p.itinerary, booking } : p))
-        setTurnFollowUp(null)
-      } else if (settlesFollowUp(s.payment)) {
-        setTurnFollowUp(null)
+        const booking = stampBooking(s.booking, issued)
+        setLast((p) => (p && !olderThan(p, issued) ? { ...p, itinerary: s.itinerary ?? p.itinerary, booking } : p))
       }
     } catch {
       // Not read: nothing is settled by it, and what the page already shows stands.
     }
-  }, [])
+  }, [adoptPayment])
 
-  // A turn that refused on a payment leaves a follow-up that outlives the turn; a turn that
-  // brought a receipt ends it. Keyed on the turn, not on every change to what is shown.
+  // A turn that reached the confirm step on a real rail is followed by one read of the
+  // payment's record — what it holds, and the reports it owes Visa, which a decline can owe
+  // too. A refusal that leaves a payment needing follow-up outlives the turn; a receipt for
+  // its own purchase ends it. Keyed on the turn, not on every change to what is shown.
   useEffect(() => {
     if (!config || !last || last.restored) return
-    const fromTurn = followUpFor({ rail: config.payments, calls: last.tool_calls, booking: last.booking })
+    const purchase = last.itinerary?.itinerary_id ?? ''
+    const fromTurn = followUpFor({ rail: config.payments, calls: last.tool_calls, purchase, booking: last.booking })
+    const reachedConfirm = config.payments?.simulated === false && !last.booking?.confirmed
+      && (last.tool_calls ?? []).some((c) => c.name === WORDS.commit)
     if (fromTurn) {
       setTurnFollowUp(fromTurn)
-      void refreshPayment(sessionNow.current)
     } else if (last.booking?.confirmed) {
-      setTurnFollowUp(null)
+      setTurnFollowUp((t) => (t?.purchase && purchase && t.purchase !== purchase ? t : null))
     }
+    if (fromTurn || reachedConfirm) void refreshPayment(sessionNow.current)
   }, [last?.received_at, last?.turn_id])
 
   // Ratings already given in this session, so the controls come back marked. Separate
@@ -495,19 +573,21 @@ export default function App() {
       // the conversation. Correlating that to the session is not the boundary's job.
       // `recovery.conclude` narrows it further, to the itinerary the hold covered and the
       // turn that approved it.
+      const issued = nextSeq()
       const s = await api.getSession(id)
       const mine = s.session_id === id
       const booked = mine && recovery.conclude(sent, s) === 'booked'
-      const record = booked && s.booking?.confirmed ? s.booking : null
-      if (mine) setRestoredPayment(s.payment ?? null)
+      const record = booked && s.booking?.confirmed ? stampBooking(s.booking, issued) : null
+      if (mine) adoptPayment(s, issued)
       setLast((p) => (p ? {
         ...p,
         // Same predicate, both uses. It used to govern only `booked`, and the asymmetry
         // was the defect: the panel renders from here, so a record that was not good
-        // enough to conclude from was still good enough to show.
-        itinerary: mine ? (s.itinerary ?? p.itinerary) : p.itinerary,
+        // enough to conclude from was still good enough to show. A read asked for before
+        // what is already shown is never merged over it.
+        itinerary: mine && !olderThan(p, issued) ? (s.itinerary ?? p.itinerary) : p.itinerary,
         pending_confirmation: booked ? null : p.pending_confirmation,
-        booking: record ?? p.booking,
+        booking: record && !olderThan(p, issued) ? record : p.booking,
       } : p))
       setOutcome(booked ? 'booked' : 'undetermined', id)
     } catch (err) {
@@ -518,7 +598,7 @@ export default function App() {
       setOutcome('unreadable', id)
       setOutcomeDetail(f.message)
     }
-  }, [recover, setOutcome])
+  }, [recover, setOutcome, adoptPayment])
 
   /**
    * One turn, sent to `target`. What may be sent at all is decided by its two callers,
@@ -594,7 +674,8 @@ export default function App() {
         setHistory((h) => [...h, e])
       },
       onDone: (r) => {
-        const got: TurnResult = { ...r, received_at: Date.now() }
+        const at = nextSeq()
+        const got: TurnResult = { ...r, booking: stampBooking(r.booking, at), received_at: Date.now(), seq: at }
         setLast(got)
         setMessages((m) => m.map((msg) =>
           msg.id === `a-${turnKey}`
@@ -718,8 +799,9 @@ export default function App() {
     // request; this is the third and most ordinary one — type the sentence and press
     // Send. Every caller of `send` passes through here, which is why the refusal lives
     // in the function and not on the controls. The composer is disabled too, so for
-    // anyone using a mouse this is a backstop rather than the thing they meet.
-    if (unsettled) return
+    // anyone using a mouse this is a backstop rather than the thing they meet. A payment held,
+    // or possibly held, with no booking written for it pauses sending the same way.
+    if (unsettled || paymentPauseNow.current) return
     // Locked means the next request is already known to fail. Sending it anyway would
     // spend a round trip to arrive back at the sentence the gate is there to say, and
     // would leave a dead turn in the transcript on the way. Re-open the explanation
@@ -1042,15 +1124,21 @@ export default function App() {
   // `outcome` as state at all. The pending confirmation is still in `last` — the failed
   // turn never replaced it — so without this the screen that has just admitted it does
   // not know whether the trip was booked would sit above a one-click Confirm for the
-  // same trip.
-  const awaiting = !outcome && !!last?.pending_confirmation?.awaiting_user_confirmation
-  // Manual payment follow-up, on a rail that keeps payment records. Shown beside whatever
-  // else says the outcome is unresolved, never in place of it, and it lifts no lock.
-  const followUp = config
-    ? followUpFor({ rail: config.payments, calls: last?.tool_calls, booking: last?.booking, payment: restoredPayment })
-      ?? (last?.booking?.confirmed ? null : turnFollowUp)
-    : null
+  // same trip. A payment that pauses the conversation withholds the approval too:
+  // confirming over it would only be refused.
+  const awaiting = !outcome && !paymentPause && !!last?.pending_confirmation?.awaiting_user_confirmation
   const visaRail = config?.payments?.provider === 'visa_sandbox' && config.payments.simulated === false
+  // What the follow-up is about: the purchase its evidence named, else this conversation's
+  // receipt or recorded payment. Every request it makes names exactly this itinerary, and
+  // the report status it shows is this purchase's own — never another itinerary's.
+  const receiptPayment = last?.booking?.confirmed && last.booking.payment?.simulated === false ? last.booking.payment : null
+  const receiptRef = receiptPayment ? receiptPayment.reference || last?.itinerary?.itinerary_id || '' : ''
+  const subject = followUp?.purchase || receiptRef || restoredPayment?.reference || last?.itinerary?.itinerary_id || ''
+  const report = reportOf(receiptPayment && receiptRef === subject
+    ? receiptPayment
+    : restoredPayment && (!restoredPayment.reference || restoredPayment.reference === subject) ? restoredPayment : null)
+  const askedKey = `${session}:${subject}`
+  const reportAskedAt = reportAsked[askedKey] ?? 0
 
   /**
    * Why the trip's own button — Book this trip — cannot send right now.
@@ -1067,11 +1155,13 @@ export default function App() {
         ? outcome === 'record_unreadable'
           ? "Paused until this tab's approval record can be read."
           : 'Paused until we know what happened to your last confirmation.'
-        : awaiting
-          ? 'Answer the pending approval first.'
-          : gate
-            ? 'Sign in again to change this trip.'
-            : ''
+        : paymentPause
+          ? 'Paused until this payment is settled.'
+          : awaiting
+            ? 'Answer the pending approval first.'
+            : gate
+              ? 'Sign in again to change this trip.'
+              : ''
 
   const draft = itinerary?.status === 'draft' && itinerary.item_count > 0
   const itemCount = draft ? itinerary!.item_count : 0
@@ -1119,7 +1209,7 @@ export default function App() {
         onDetails={() => setDetailsOpen(true)}
         resetBlocked={recovery.resetBlocker({
           outcome, pending: null, unreadable: recordUnreadable.current, approvalInFlight: false,
-        })}
+        }) || (restoredFor !== session ? RESTORE_PENDING : '') || (paymentPause ? PAUSE_RESET : '')}
         onReset={reset}
       />
 
@@ -1149,7 +1239,7 @@ export default function App() {
             <div className="spacer" />
             {awaiting ? (
               <span className="state-chip is-pend"><span className="state-dot" aria-hidden="true" />Awaiting your approval</span>
-            ) : unsettled ? (
+            ) : unsettled || paymentPause ? (
               <span className="state-chip is-pend"><span className="state-dot" aria-hidden="true" />Paused</span>
             ) : busy ? (
               <span className="state-chip is-live"><span className="state-dot" aria-hidden="true" />Working</span>
@@ -1163,9 +1253,10 @@ export default function App() {
             agentsByTurn={agentsByTurn}
             rubric={config.feedback ?? []}
             rated={rated}
-            starters={unsettled ? [] : config.suggestions ?? []}
+            starters={unsettled || paymentPause ? [] : config.suggestions ?? []}
             restoring={!ready}
-            trustTest={ready && !awaiting && !unsettled ? config.trust_test : undefined}
+            trustTest={ready && restoredFor === session && !awaiting && !unsettled && !paymentPause
+              ? config.trust_test : undefined}
             onStart={send}
             onTrustTest={runTrustTest}
             onRate={rate}
@@ -1206,13 +1297,20 @@ export default function App() {
               />
             )}
 
-            {followUp && (
+            {(followUp || showsReport(report, reportAskedAt)) && (
               <PaymentFollowUp
-                key={`${session}:${followUp.kind}:${followUp.source}`}
+                key={askedKey}
                 followUp={followUp}
+                report={report}
                 sessionId={session}
-                reference={itinerary?.itinerary_id ?? ''}
+                reference={subject}
+                reportAskedAt={reportAskedAt}
+                onReportAsked={() => {
+                  const at = nextSeq()
+                  setReportAsked((m) => ({ ...m, [askedKey]: at }))
+                }}
                 onAnswered={() => { void refreshPayment(session) }}
+                onCheck={() => refreshPayment(session)}
               />
             )}
 
@@ -1223,7 +1321,15 @@ export default function App() {
                 obvious one open: typing the same sentence here. `send` refuses it either
                 way, but a control that silently eats the message is its own kind of lie,
                 so the composer says why it is paused. */}
-            <Composer busy={busy} locked={unsettled} unreadable={outcome === 'record_unreadable'} restoring={!ready} onSend={send} onStop={stop} />
+            <Composer
+              busy={busy}
+              locked={unsettled || !!paymentPause}
+              unreadable={outcome === 'record_unreadable'}
+              pause={unsettled ? '' : paymentPause}
+              restoring={!ready}
+              onSend={send}
+              onStop={stop}
+            />
           </div>
         </section>
 
@@ -1337,6 +1443,29 @@ export default function App() {
       )}
     </div>
   )
+}
+
+/** A receipt as this page learned it at `seq`, its payment stamped with when (see `followup.nextSeq`). */
+function stampBooking(booking: Booking | null | undefined, seq: number): Booking | null {
+  if (!booking) return null
+  return booking.payment ? { ...booking, payment: { ...booking.payment, seenAt: seq } } : booking
+}
+
+/**
+ * Whether a session read asked for at `issued` is older than what the page already shows: a
+ * turn that arrived after it was asked, or a receipt read after it. Its itinerary and receipt
+ * are then not merged, so overlapping reads are decided by when they were asked, not by which
+ * answer arrives last.
+ */
+function olderThan(shown: TurnResult, issued: number): boolean {
+  return issued < (shown.seq ?? 0) || issued < (shown.booking?.payment?.seenAt ?? 0)
+}
+
+/** A follow-up learned from a turn, until a receipt for its own purchase ends it. */
+function stillOpen(followUp: FollowUp | null, last: TurnResult | null): FollowUp | null {
+  if (!followUp || !last?.booking?.confirmed) return followUp
+  const receipt = last.itinerary?.itinerary_id ?? ''
+  return followUp.purchase && receipt && receipt !== followUp.purchase ? followUp : null
 }
 
 /** The three columns as tabs, below 1024px. */

@@ -68,7 +68,9 @@ current attempt or one carried across a retry (``earlierReports``), a report is 
 under one shared acquisition taken by a write conditional on the exact version its actor
 holds; an actor overtaken by another write sends nothing. A report whose delivery is
 uncertain is never sent again, and nothing is sent until Visa's report schema is observed
-and pinned.
+and pinned. Its owner sees each attempt's report status — owed, in progress, uncertain,
+blocked, reported — through :func:`report_status`, the same eligibility decision read
+earlier, and never the report's inputs.
 """
 
 from __future__ import annotations
@@ -1696,25 +1698,8 @@ class VisaSandboxProvider:
 
     def _undeliverable(self, holder: dict[str, Any]) -> str:
         """Why one attempt's outcome report cannot be delivered by hand now, or ``""``.
-
-        ``holder`` is the purchase record for its current attempt, or an earlier attempt's
-        carried report: both carry the attempt's ``report``, report ``steps``, money
-        ``state`` and ``reportInputs``. A report acquired by an actor that never recorded a
-        step may be taken again (see :data:`ledger.REPORT_ACQUIRABLE`); one with any step that
-        may have reached Visa never is."""
-        if str(holder.get("report") or "") not in ledger.REPORT_ACQUIRABLE:
-            return "report_not_deliverable"
-        if any(s.get("op") == "report" and s.get("state") != "not_executed" for s in holder.get("steps") or []):
-            return "report_may_have_been_sent"
-        if holder.get("state") not in (ledger.AUTHORIZED, ledger.DECLINED):
-            return "outcome_not_reportable"
-        inputs = holder.get("reportInputs")
-        if (
-            not isinstance(inputs, dict) or set(inputs) - ledger.REPORT_INPUT_FIELDS
-            or not all(inputs.get(k) for k in self._REPORT_REQUIRED)
-        ):
-            return "report_inputs_missing"
-        return ""
+        See :func:`undeliverable`, which :func:`report_status` shares."""
+        return undeliverable(holder)
 
     async def deliver_owed_report(self, business_ref: str) -> dict[str, Any]:
         """Deliver an outcome report that is owed and provably never sent. Manual, never scheduled.
@@ -1786,6 +1771,133 @@ RECORD_KEEPING_RAILS = frozenset({VisaSandboxProvider.name})
 def keeps_records(rail_name: str) -> bool:
     """Whether a purchase paid on ``rail_name`` has a payment record to consult."""
     return rail_name in RECORD_KEEPING_RAILS
+
+
+def undeliverable(holder: dict[str, Any]) -> str:
+    """Why one attempt's outcome report cannot be delivered by hand now, or ``""``.
+
+    ``holder`` is the purchase record for its current attempt, or an earlier attempt's
+    carried report: both carry the attempt's ``report``, report ``steps``, money ``state``
+    and ``reportInputs``. A report acquired by an actor that never recorded a step may be
+    taken again (see :data:`ledger.REPORT_ACQUIRABLE`); one with any step that may have
+    reached Visa never is. :meth:`VisaSandboxProvider.deliver_owed_report` decides with this
+    on the exact version it is about to write, and :func:`report_status` shows its owner the
+    same decision, read earlier.
+    """
+    if str(holder.get("report") or "") not in ledger.REPORT_ACQUIRABLE:
+        return "report_not_deliverable"
+    if any(s.get("op") == "report" and s.get("state") != "not_executed" for s in holder.get("steps") or []):
+        return "report_may_have_been_sent"
+    if holder.get("state") not in (ledger.AUTHORIZED, ledger.DECLINED):
+        return "outcome_not_reportable"
+    inputs = holder.get("reportInputs")
+    if (
+        not isinstance(inputs, dict) or set(inputs) - ledger.REPORT_INPUT_FIELDS
+        or not all(inputs.get(k) for k in VisaSandboxProvider._REPORT_REQUIRED)
+    ):
+        return "report_inputs_missing"
+    return ""
+
+
+#: How long a report taken by a delivery that has not recorded its answer is shown as in
+#: progress, rather than offered: longer than one report call can take. Taking it is safe
+#: at any age — a delivery sends only after recording its step on the exact version it holds
+#: (see :data:`ledger.REPORT_ACQUIRABLE`) — so this only keeps a page from inviting a second
+#: delivery of a report whose first may still be under way.
+REPORT_IN_PROGRESS_S = 120.0
+#: At most this many attempts' reports are listed; the count of owed reports covers them all.
+REPORT_LIST_LIMIT = 10
+#: Public report statuses, most actionable first: one summary word for a purchase.
+#:
+#: ``pending``      owed, provably never sent, and deliverable by hand now;
+#: ``in_progress``  taken by a delivery that has not recorded its answer yet;
+#: ``uncertain``    may have reached Visa: never sent again;
+#: ``blocked``      owed and never sent, but not deliverable by hand now (``reason`` says why);
+#: ``reported``     delivered; ``none``  nothing owed.
+REPORT_STATUSES = ("pending", "in_progress", "uncertain", "blocked", "reported", "none")
+
+
+def _report_entry(holder: dict[str, Any], *, attempt_in_flight: bool, now: float) -> tuple[str, str]:
+    """One attempt's report as its owner may see it: ``(status, reason)``."""
+    raw = str(holder.get("report") or "")
+    if raw == "reported":
+        return "reported", ""
+    if raw in ("", "not_applicable"):
+        return "none", ""
+    if raw in ("report_unknown", "report_tool_error"):
+        return "uncertain", raw
+    if raw not in ledger.REPORT_ACQUIRABLE:
+        # A word this build does not write: it is not shown as safe to send.
+        return "uncertain", "report_state_unrecognised"
+    why = undeliverable(holder)
+    if why == "report_may_have_been_sent":
+        return "uncertain", why
+    if why:
+        return "blocked", why
+    if attempt_in_flight:
+        return "blocked", "attempt_in_progress"
+    if raw == "reporting":
+        taken = holder.get("reportAcquisition")
+        at = taken.get("at") if isinstance(taken, dict) else None
+        if not isinstance(at, (int, float)) or now - float(at) < REPORT_IN_PROGRESS_S:
+            return "in_progress", "report_in_progress"
+    return "pending", ""
+
+
+def report_status(doc: dict[str, Any] | None, *, now: float | None = None) -> dict[str, Any]:
+    """The outcome reports a purchase owes Visa, as its owner may see them. Read-only.
+
+    Independent of the money's state and of whether the order or booking exists: one entry
+    per attempt that has a report — earlier attempts' carried reports first, then the current
+    attempt's (``current``) — with its public status (:data:`REPORT_STATUSES`) and, where one
+    applies, why it is not deliverable by hand now. ``report`` is the most actionable status
+    of them all, and ``reports_owed`` counts the deliverable ones. Eligibility is the same
+    decision :meth:`VisaSandboxProvider.deliver_owed_report` makes (:func:`undeliverable`),
+    and that delivery makes it again on the exact version it writes: this projection
+    invites, it never permits. A reversal's report to Visa is a different operation that
+    this build cannot make; when one is owed it is named apart (``reversal_report``) and
+    never counted as an outcome report.
+
+    Never carries the report's inputs, the processor's codes, a credential, a step, an
+    acquisition or anything else from the record: only attempt numbers and the words above.
+    Empty for anything that is not a purchase record, and for a record it cannot read — a
+    malformed record says nothing about its reports, so nothing is claimed for it, and the
+    page that asked still gets the rest of what it asked for.
+    """
+    if not isinstance(doc, dict) or doc.get("kind", "purchase") != "purchase":
+        return {}
+    try:
+        return _report_projection(doc, time.time() if now is None else now)
+    except (TypeError, ValueError, AttributeError, KeyError):
+        logger.warning("payments: the report status of %s could not be read", doc.get("id"), exc_info=True)
+        return {}
+
+
+def _report_projection(doc: dict[str, Any], clock: float) -> dict[str, Any]:
+    in_flight = doc.get("state") == ledger.DISPATCHING
+    current = int(doc.get("attempt") or 1)
+    earlier = [e for e in doc.get(ledger.EARLIER_REPORTS) or [] if isinstance(e, dict)]
+    entries: list[dict[str, Any]] = []
+    for holder in [*earlier, doc]:
+        status, reason = _report_entry(holder, attempt_in_flight=in_flight, now=clock)
+        entry: dict[str, Any] = {"attempt": int(holder.get("attempt") or current), "current": holder is doc,
+                                 "status": status}
+        if reason:
+            entry["reason"] = reason
+        entries.append(entry)
+    seen = {e["status"] for e in entries}
+    projection: dict[str, Any] = {
+        "report": next((s for s in REPORT_STATUSES if s in seen), "none"),
+        "reports": entries if len(entries) <= REPORT_LIST_LIMIT else [*entries[:REPORT_LIST_LIMIT - 1], entries[-1]],
+        "reports_owed": sum(1 for e in entries if e["status"] == "pending"),
+    }
+    if projection["report"] == "blocked":
+        projection["report_reason"] = next(e["reason"] for e in entries if e["status"] == "blocked")
+    if any(isinstance(e, dict) and e.get("reversalReport") == "not_implemented"
+           for e in [*(doc.get("history") or []), doc]):
+        projection["reversal_report"] = "not_implemented"
+    return projection
+
 
 _T = TypeVar("_T")
 #: Payment steps running through :func:`run_to_completion`. Shutdown waits for them, within
