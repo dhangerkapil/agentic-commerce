@@ -1,5 +1,5 @@
 {
-  "duration_s": 447.63,
+  "duration_s": 434.5,
   "scenes": [
     {
       "id": "hook",
@@ -19,58 +19,53 @@
     {
       "id": "intro",
       "start_s": 69.3,
-      "duration_s": 28.11
+      "duration_s": 32.95
     },
     {
       "id": "shop",
-      "start_s": 97.4,
+      "start_s": 102.23,
       "duration_s": 67.72
     },
     {
       "id": "trust",
-      "start_s": 165.1,
+      "start_s": 169.93,
       "duration_s": 19.3
     },
     {
       "id": "gate",
-      "start_s": 184.4,
+      "start_s": 189.23,
       "duration_s": 30.06
     },
     {
       "id": "travel",
-      "start_s": 214.47,
+      "start_s": 219.3,
       "duration_s": 37.05
     },
     {
       "id": "decision",
-      "start_s": 251.53,
+      "start_s": 256.37,
       "duration_s": 31.62
     },
     {
       "id": "arch",
-      "start_s": 283.17,
-      "duration_s": 50.34
+      "start_s": 288.0,
+      "duration_s": 58.77
     },
     {
       "id": "money",
-      "start_s": 333.5,
+      "start_s": 346.77,
       "duration_s": 35.65
     },
     {
-      "id": "proof",
-      "start_s": 369.13,
-      "duration_s": 31.9
-    },
-    {
       "id": "fit",
-      "start_s": 401.03,
-      "duration_s": 31.89
+      "start_s": 382.4,
+      "duration_s": 37.4
     },
     {
       "id": "close",
-      "start_s": 432.93,
+      "start_s": 419.8,
       "duration_s": 14.69
     }
   ],
-  "captions": 112
+  "captions": 110
 }

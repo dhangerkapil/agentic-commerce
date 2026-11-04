@@ -2,7 +2,7 @@
   "title": "Trusted agentic commerce on Microsoft Foundry",
   "voice": "en-US-Andrew:DragonHDLatestNeural",
   "scene_gap": 0.6,
-  "film": ["hook", "questions", "title", "intro", "shop", "trust", "gate", "travel", "decision", "arch", "money", "proof", "fit", "close"],
+  "film": ["hook", "questions", "title", "intro", "shop", "trust", "gate", "travel", "decision", "arch", "money", "fit", "close"],
   "scenes": [
     {
       "id": "cold",
@@ -110,9 +110,9 @@
         },
         {
           "id": "i2",
-          "text": "Each is a coordinator with four specialists, built with Microsoft Agent Framework. GPT-5.4 plans and talks, Microsoft-Decision-1 scores the routing, the ranking and every step that changes something, and the server, not the model, enforces consent.",
-          "say": "Each is a coordinator with four specialists, built with Microsoft Agent Framework. || G P T five point four plans and talks, | Microsoft Decision One scores the routing, the ranking, and every step that changes something, | and the server, | not the model, | enforces consent.",
-          "visual": "Each app's team: a coordinator and four specialists; model chips GPT-5.4 and Microsoft-Decision-1; a server shield labelled 'consent, enforced'."
+          "text": "Each is a coordinator with four specialists, built with Microsoft Agent Framework. A large language model from Microsoft Foundry plans and talks, and moving to the latest one is a setting, not a rewrite. Microsoft-Decision-1 scores the routing, the ranking and every step that changes something, and the server, not the model, enforces consent.",
+          "say": "Each is a coordinator with four specialists, built with Microsoft Agent Framework. || A large language model from Microsoft Foundry plans and talks, | and moving to the latest one is a setting, not a rewrite. || Microsoft Decision One scores the routing, the ranking, and every step that changes something, | and the server, | not the model, | enforces consent.",
+          "visual": "Each app's team: a coordinator and four specialists; model chips 'Latest LLMs' and Microsoft-Decision-1; a server shield labelled 'consent, enforced'."
         }
       ]
     },
@@ -274,21 +274,21 @@
       "beats": [
         {
           "id": "a1",
-          "text": "Here's how it's built. Each app runs in Azure Container Apps, where a coordinator and four specialists, built with Microsoft Agent Framework, each hold only their own tools.",
-          "say": "Here's how it's built. || Each app runs in Azure Container Apps, | where a coordinator and four specialists, built with Microsoft Agent Framework, | each hold only their own tools.",
-          "visual": "The architecture diagram in full; the camera moves to the web app and the agent team."
+          "text": "Here's how it's built. Each app's agent team is deployed to Microsoft Foundry as a hosted agent, with its own agent identity in Microsoft Entra. Inside it, a coordinator and four specialists, built with Microsoft Agent Framework, each hold only their own tools.",
+          "say": "Here's how it's built. || Each app's agent team is deployed to Microsoft Foundry as a hosted agent, | with its own agent identity in Microsoft Entra. || Inside it, a coordinator and four specialists, built with Microsoft Agent Framework, | each hold only their own tools.",
+          "visual": "The architecture diagram in full; the camera moves into Microsoft Foundry, to the hosted agent team and its Entra agent identity."
         },
         {
           "id": "a2",
-          "text": "Microsoft Foundry provides the models, GPT-5.4 and Microsoft-Decision-1, with long-term memory in preview and tracing to Application Insights.",
-          "say": "Microsoft Foundry provides the models, | G P T five point four, and Microsoft Decision One, | with long-term memory, in preview, | and tracing to Application Insights.",
-          "visual": "The camera moves to Microsoft Foundry: the two models, memory and tracing."
+          "text": "Microsoft Foundry also provides the models, from the latest large language models to Microsoft-Decision-1, plus long-term memory and tracing to Application Insights.",
+          "say": "Microsoft Foundry also provides the models, | from the latest large language models | to Microsoft Decision One, | plus long-term memory, | and tracing to Application Insights.",
+          "visual": "The camera moves across Microsoft Foundry: the models, memory and tracing."
         },
         {
           "id": "a3",
-          "text": "The same team also runs as a Foundry hosted agent, with its own agent identity in Microsoft Entra.",
-          "visual": "The camera moves to the hosted agent and its Entra agent identity.",
-          "say": "The same team also runs as a Foundry hosted agent, | with its own agent identity | in Microsoft Entra."
+          "text": "The web app runs on Azure Container Apps. Its API runs the same team, so every step shows in the console as it happens.",
+          "visual": "The camera moves to the web app on Azure Container Apps, which runs the same agent team.",
+          "say": "The web app runs on Azure Container Apps. | Its API runs the same team, | so every step shows in the console as it happens."
         },
         {
           "id": "a4",
@@ -332,28 +332,6 @@
       ]
     },
     {
-      "id": "proof",
-      "kind": "scene",
-      "page": "proof.html",
-      "lead": 0.3,
-      "tail": 1,
-      "beats": [
-        {
-          "id": "p1",
-          "text": "And it's tested as if it handled real money: more than four thousand automated tests, fifteen rounds of adversarial code review by a separate reviewer, and thirty-one of thirty-one seeded defects caught.",
-          "say": "And it's tested as if it handled real money: | more than four thousand automated tests, | fifteen rounds of adversarial code review by a separate reviewer, | and thirty-one of thirty-one seeded defects caught.",
-          "visual": "Counters: 4,256 tests passed (10 known failures, none in checkout or payments), 15 rounds of adversarial code review by a separate reviewer (not a third-party audit), 31 of 31 seeded defects caught.",
-          "caption": "And it's tested as if it handled real money: more than 4,000 automated tests, 15 rounds of adversarial code review by a separate reviewer, and 31 of 31 seeded defects caught."
-        },
-        {
-          "id": "p2",
-          "text": "And we're clear about what's real. The catalogue and money are simulated, Foundry memory is in preview, and this build doesn't implement ACP, AP2 or UCP. A pilot adds your catalogue, your sign-in, your payment partner and the protocols you choose.",
-          "say": "And we're clear about what's real. || The catalogue and money are simulated, | Foundry memory is in preview, | and this build doesn't implement A C P, A P 2 or U C P. || A pilot adds your catalogue, your sign-in, your payment partner | and the protocols you choose.",
-          "visual": "Four status columns: live today, simulated on purpose, built and switched off, a pilot adds."
-        }
-      ]
-    },
-    {
       "id": "fit",
       "kind": "scene",
       "page": "fit.html",
@@ -368,9 +346,9 @@
         },
         {
           "id": "f2",
-          "text": "Start with an envisioning workshop: one journey and a baseline. Then a pilot measures task success, blocked unauthorized actions, latency and cost, so the decision rests on evidence.",
-          "say": "Start with an envisioning workshop: | one journey, and a baseline. || Then a pilot measures task success, | blocked unauthorized actions, | latency and cost, | so the decision rests on evidence.",
-          "visual": "The path: show, envision, PoC with a baseline, pilot; then four proposed pilot measures and 'a go or no-go decision, made on evidence'."
+          "text": "Start with an envisioning workshop: one journey and a baseline. Then a pilot connects your catalogue, your sign-in, your payment partner and the protocols you choose, and measures task success, blocked unauthorized actions, latency and cost, so the decision rests on evidence.",
+          "say": "Start with an envisioning workshop: | one journey, and a baseline. || Then a pilot connects your catalogue, your sign-in, your payment partner, | and the protocols you choose, | and measures task success, | blocked unauthorized actions, | latency and cost, | so the decision rests on evidence.",
+          "visual": "The path: show, envision, PoC with a baseline, pilot with your catalogue, sign-in, payment partner and protocols; then four proposed pilot measures and 'a go or no-go decision, made on evidence'."
         }
       ]
     },

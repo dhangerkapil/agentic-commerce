@@ -2,13 +2,12 @@
 0:37 The four questions every agent purchase raises
 1:00 Trusted agentic commerce on Microsoft Foundry
 1:09 Two concierges on Microsoft Foundry
-1:37 Live: Shopping, from one sentence to a confirmed order
-2:45 Live: try to trick the agent
-3:04 Enforced by the server, and tested
-3:34 Live: Travel, a whole trip behind the same gate
-4:11 Microsoft-Decision-1: numbers the server enforces
-4:43 How it's built: the architecture
-5:33 One payment attempt, with explicit recovery
-6:09 Tested as if it handled real money, and plain about status
-6:41 Where it fits, and how to start
-7:12 Close and call to action
+1:42 Live: Shopping, from one sentence to a confirmed order
+2:49 Live: try to trick the agent
+3:09 Enforced by the server, and tested
+3:39 Live: Travel, a whole trip behind the same gate
+4:16 Microsoft-Decision-1: numbers the server enforces
+4:48 How it's built: the architecture
+5:46 One payment attempt, with explicit recovery
+6:22 Where it fits, and how to start
+6:59 Close and call to action

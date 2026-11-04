@@ -136,7 +136,7 @@ SCENE_TITLES = {"cold": "Live: one request, one approved order", "title": "Trust
                 "shop": "Live: Shopping, from one sentence to a confirmed order", "trust": "Live: try to trick the agent", "gate": "Enforced by the server, and tested",
                 "travel": "Live: Travel, a whole trip behind the same gate", "decision": "Microsoft-Decision-1: numbers the server enforces",
                 "arch": "How it's built: the architecture", "money": "One payment attempt, with explicit recovery",
-                "proof": "Tested as if it handled real money, and plain about status", "fit": "Where it fits, and how to start",
+                "fit": "Where it fits, and how to start",
                 "close": "Close and call to action"}
 
 

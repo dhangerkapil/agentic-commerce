@@ -204,7 +204,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
       "Two working concierges, built on the same platform and the same trust layer: Shopping and Travel.",
       "Shopping starts from a sentence like 'a laptop for video editing under $2,000' and ends with a priced cart, checked out behind a consent gate [@cap-shop].",
       "Travel starts from one typed sentence: 'Five nights in Lisbon, 12 to 17 November 2026: a one-way flight from Barcelona on the 12th (my trip home is already booked), a central hotel and a few activities. One traveller, under $2,000, no red-eyes.' It ends with a priced itinerary and a day-by-day plan, booked behind the same gate [@cap-travel].",
-      "Each has a coordinator and four specialists [@orch-tests]. The agents run on GPT-5.4 [@models] and use Microsoft-Decision-1 to route, rank and check [@decision1]. Every screenshot in this deck is a real run of the deployed agents on Microsoft Foundry, captured on 3 and 4 November 2026 [@cap-shop,cap-travel]. The products, trips, prices and money are simulated: no merchant or supplier is contacted and no payment is taken.",
+      "Each has a coordinator and four specialists [@orch-tests], deployed to Microsoft Foundry as a hosted agent [@host-code]. The agents plan and talk with an LLM from Foundry Models; the chat model is a deployment setting, so moving to the latest LLM is a configuration change, followed by a re-run of the evaluations [@models,model-code]. They use Microsoft-Decision-1 to route, rank and check [@decision1]. Every screenshot in this deck is a real run of the deployed agents on Microsoft Foundry, captured on 3 and 4 November 2026 [@cap-shop,cap-travel]. The products, trips, prices and money are simulated: no merchant or supplier is contacted and no payment is taken.",
     ].join("\n\n");
     base(s, { eyebrow: "The solution", title: "Two concierges that plan, compare and buy", num: n + 1, notes });
     const a = await crop("shop-02-products", { left: 0.3745, top: 0.075, width: 0.619, height: 0.86 }, { maxW: 2400 });
@@ -218,10 +218,10 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     text(s, "Travel concierge", { x: rb.x, y, w: cw, h: 0.34, fontFace: SEMI, fontSize: 16, color: C.ink });
     text(s, "\u201CFive nights in Lisbon, one-way from Barcelona, under $2,000, no red-eyes\u201D, to a booked trip.", { x: rb.x, y: y + 0.36, w: cw, h: 0.5, fontSize: 12, color: C.muted });
     let px = MX;
-    for (const [t, tone] of [["Coordinator + 4 specialists per app", "steel"], ["GPT-5.4 + Microsoft-Decision-1", "violet"], ["Real runs on Microsoft Foundry", "indigo"], ["Simulated catalogue and money", "slate"]]) {
+    for (const [t, tone] of [["Coordinator + 4 specialists per app", "steel"], ["Latest LLMs + Microsoft-Decision-1", "violet"], ["Real runs on Microsoft Foundry", "indigo"], ["Simulated catalogue and money", "slate"]]) {
       px += pill(s, t, px, 6.55, tone, { fontSize: 10, h: 0.32 }) + 0.15;
     }
-    next(s, notes, "Two concierges that plan, compare and buy, on Microsoft Foundry. Shopping concierge: a laptop for video editing under $2,000, to a priced cart and a sandbox order. Travel concierge: five nights in Lisbon, one-way from Barcelona, to a booked trip. Coordinator and four specialists per app. GPT-5.4 and Microsoft-Decision-1. Real runs on Microsoft Foundry. Simulated catalogue and money.");
+    next(s, notes, "Two concierges that plan, compare and buy, on Microsoft Foundry. Shopping concierge: a laptop for video editing under $2,000, to a priced cart and a sandbox order. Travel concierge: five nights in Lisbon, one-way from Barcelona, to a booked trip. Coordinator and four specialists per app. Latest LLMs and Microsoft-Decision-1. Real runs on Microsoft Foundry. Simulated catalogue and money.");
   }
 
   // ---------------------------------------------------------------- 6 Four turns
@@ -402,7 +402,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
   {
     const s = pres.addSlide();
     const notes = [
-      "Each app is a small team built with Microsoft Agent Framework: a coordinator and four specialists [@maf].",
+      "Each app is a small team built with Microsoft Agent Framework: a coordinator and four specialists [@maf], deployed to Microsoft Foundry as a hosted agent [@host-code].",
       "Shopping: Offers (search and compare), Inventory (stock and shipping), Cart & pricing (cart, promotions, arithmetic) and Orders (checkout and status). Travel: Offers (flights, hotels, activities), Itinerary (build and reprice), Budget (server-side estimate) and Booking (request and confirm).",
       "Every specialist holds only its own tools: the allowlists are disjoint and cannot be changed at runtime, and the coordinator holds none of theirs [@orch-tests]. Decision-1 routes each request and checks each change.",
       "Delegation is not consent: a specialist being asked to check out never replaces the customer's approval [@orch-tests].",
@@ -468,16 +468,16 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
   {
     const s = pres.addSlide();
     const notes = [
-      "How it's built, on Azure. The customer uses a web app on Azure Container Apps; the agent team runs inside it, built with Microsoft Agent Framework [@maf].",
-      "Microsoft Foundry provides GPT-5.4 for the agents [@models], Microsoft-Decision-1 for routing, ranking and action checks [@decision1], and long-term memory for preferences (Foundry memory is in public preview) [@memory].",
-      "The same team is also published as a Foundry hosted agent (GA) [@hosted,hosted-ga], with its own Microsoft Entra agent identity created automatically at deploy time; access is granted explicitly with Azure RBAC [@agent-identity]. That's the second entry point, for partner apps and other channels.",
+      "How it's built, on Azure. Each app's agent team, a coordinator and four specialists built with Microsoft Agent Framework, is deployed to Microsoft Foundry as a hosted agent [@maf,hosted,host-code]. Hosted agents are generally available [@hosted-ga]; each gets its own Microsoft Entra agent identity, created automatically at deploy time, with access granted explicitly through Azure RBAC [@agent-identity]. Partner apps and other agents can reach the team through its Responses API [@hosted-ga].",
+      "Microsoft Foundry also provides the models: the latest LLMs from Foundry Models, where the chat model is a deployment setting, so moving to a newer one is a configuration change [@models,model-code]; Microsoft-Decision-1 for routing, ranking and action checks [@decision1]; and long-term memory for preferences [@memory].",
+      "The customer uses a web app on Azure Container Apps. Its API runs the same agent team itself rather than calling the hosted agent, so the console can show every step as it happens [@host-code].",
       "The trust layer lives in the server: consent gate, spend limit, tool boundaries and the evidence recorded with every order, with Decision-1 checks before each change. Conversations, carts, purchase mandates, orders and the payment ledger are in Azure Cosmos DB. The writes that decide a purchase are conditional: an order is created only if its id is still free, a mandate is redeemed by a delete only one caller can win, and a record another process may have changed is replaced only if its ETag still matches [@store-code,cosmos-occ].",
       "Payments sit behind one boundary: the simulated rail today, and a Visa Intelligent Commerce adapter prototype that is tested offline only and switched off, with signing keys in Azure Key Vault [@visa-status,keyvault-code]. Application Insights receives OpenTelemetry traces of every turn [@tracing]; prompt and reply capture is on by default so turns can be evaluated, and one setting turns it off where content is sensitive [@tracing-code].",
       "Your systems on the right are simulated in the demo: the catalogue, the orders and the payment partner. A pilot connects your own. The detailed architecture, with every service and connection, is in appendix A.",
     ].join("\n\n");
     base(s, { eyebrow: "Architecture", title: "Built on Microsoft Foundry and Azure", lede: "Deployable into your own Azure subscription with the Azure Developer CLI.", num: n + 1, notes });
-    placeDiagram(s, await diagramImg("architecture-simple"), 1.95, 6.95, "Your customers, the agent team on Azure Container Apps, Microsoft Foundry with GPT-5.4 and Microsoft-Decision-1, the trust layer, and your systems; Cosmos DB, Key Vault, Application Insights and Microsoft Entra ID underneath");
-    next(s, notes, "Built on Microsoft Foundry and Azure, deployable into your subscription. Azure Container Apps, Microsoft Agent Framework, Microsoft Foundry (GPT-5.4, Microsoft-Decision-1, memory (preview), hosted agent with Microsoft Entra agent identity), trust layer, Azure Cosmos DB, payments boundary, Azure Key Vault, Application Insights.");
+    placeDiagram(s, await diagramImg("architecture-simple"), 1.95, 6.95, "Your customers and the web app on Azure Container Apps; Microsoft Foundry with the agent team as a hosted agent, the latest LLMs and Microsoft-Decision-1; the trust layer; your systems; Cosmos DB, Key Vault, Application Insights and Microsoft Entra ID underneath");
+    next(s, notes, "Built on Microsoft Foundry and Azure, deployable into your subscription. Microsoft Foundry: the agent team as a hosted agent (Microsoft Agent Framework, Microsoft Entra agent identity), the latest LLMs, Microsoft-Decision-1 and memory. Azure Container Apps: the web app, whose API runs the same team. Trust layer, Azure Cosmos DB, payments boundary, Azure Key Vault, Application Insights.");
   }
 
   // ---------------------------------------------------------------- 15 Enterprise foundations
@@ -485,22 +485,22 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     const s = pres.addSlide();
     const notes = [
       "For architects: each choice is a managed Azure service your teams already govern.",
-      "Microsoft Foundry hosted agents are generally available [@hosted-ga,hosted]; each hosted agent gets its own Microsoft Entra agent identity, created automatically, with access granted explicitly through Azure RBAC [@agent-identity].",
+      "Microsoft Foundry hosted agents are generally available [@hosted-ga,hosted], and each app's agent team is deployed as one [@host-code]. Each hosted agent gets its own Microsoft Entra agent identity, created automatically, with access granted explicitly through Azure RBAC [@agent-identity].",
       "Microsoft Agent Framework 1.0 (GA, April 2026) provides the multi-agent orchestration [@maf], with MCP and A2A support for interoperability [@maf-learn].",
       "Azure Cosmos DB holds state with optimistic concurrency: a write carrying a stale ETag is rejected [@cosmos-occ]. The store uses that, with create-if-absent and a delete only one caller can win, for the writes that decide a purchase [@store-code], so two processes can't both finish the same purchase. With the payment ledger written before every send, that is how the design avoids a second charge [@pay-tests]; it is not, on its own, an exactly-once guarantee.",
       "Azure Key Vault holds the payment rail's secrets and signs its requests: the app sends a digest and gets a signature back, so the private key never leaves the vault [@keyvault-keys,keyvault-code]. (The rail itself is switched off in this build.)",
-      "Application Insights receives OpenTelemetry traces with IDs, durations, tokens and guardrail names [@tracing]. Prompt and reply capture (AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED) is on by default so turns can be evaluated; turn it off before real customer data flows [@tracing-code]. The container apps scale to zero when idle [@aca-scale]. Each app deploys with its own Azure Developer CLI (azd) project, images in Azure Container Registry [@azd].",
+      "Application Insights receives OpenTelemetry traces with IDs, durations, tokens and guardrail names [@tracing]. Prompt and reply capture (AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED) is on by default so turns can be evaluated; turn it off before real customer data flows [@tracing-code]. The web apps on Azure Container Apps scale to zero when idle [@aca-scale]. Each app's Azure Developer CLI (azd) project deploys both its hosted agent and its web app, with images in Azure Container Registry [@azd,host-code].",
     ].join("\n\n");
     base(s, { eyebrow: "Built on managed Azure services", title: "Managed Azure services your teams already govern", num: n + 1, notes, source: "Status per Microsoft Learn, checked 3 Nov 2026" });
     const tiles = [
-      ["foundry-agent-service", "Foundry Agent Service", "Hosted agents, generally available, built with Microsoft Agent Framework 1.0."],
-      ["foundry-models", "Foundry Models", "GPT-5.4 plans and talks. Microsoft-Decision-1 scores routing and every action."],
+      ["foundry-agent-service", "Foundry Agent Service", "Each agent team runs as a hosted agent, generally available, on Agent Framework 1.0."],
+      ["foundry-models", "Foundry Models", "The latest LLMs plan and talk. Microsoft-Decision-1 scores routing and every action."],
       ["entra-identity", "Microsoft Entra Agent ID", "Every hosted agent has its own identity. Access is granted with Azure RBAC."],
       ["cosmos-db", "Azure Cosmos DB", "Serverless and Entra-only. Optimistic concurrency rejects a stale write."],
       ["key-vault", "Azure Key Vault", "Payment-rail secrets and signing. The private key never leaves the vault."],
       ["application-insights", "Application Insights", "OpenTelemetry traces of every turn. Prompt capture is on for evaluation, and can be turned off."],
-      ["container-apps", "Azure Container Apps", "Both apps scale to zero when idle. Each deploys with the Azure Developer CLI."],
-      ["foundry", "Microsoft Foundry", "One project for agents, models, memory (preview), tracing and evaluations."],
+      ["container-apps", "Azure Container Apps", "The web apps scale to zero when idle. Each deploys with the Azure Developer CLI."],
+      ["foundry", "Microsoft Foundry", "One project for agents, models, memory, tracing and evaluations."],
     ];
     const cw = (CW - 0.75) / 4, ch = 2.12;
     for (let i = 0; i < tiles.length; i++) {
@@ -508,7 +508,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
       await tile(s, MX + col * (cw + 0.25), 1.62 + row * (ch + 0.22), cw, ch, { az, title: t, body: b, d: 0.6, titleSize: 14.5, bodySize: 11.5 });
     }
     await takeaway(s, "Services your platform and security teams already know. Security review, sign-in and hardening are pilot work.", 6.27, { icon: "LuShieldCheck", tone: "steel", h: 0.56, fontSize: 13 });
-    next(s, notes, "Managed Azure services your teams already govern. Foundry Agent Service: hosted agents, generally available, built with Microsoft Agent Framework 1.0. Foundry Models: GPT-5.4 and Microsoft-Decision-1. Microsoft Entra Agent ID. Azure Cosmos DB with optimistic concurrency. Azure Key Vault: the private key never leaves the vault. Application Insights traces of every turn, with prompt capture that can be turned off. Azure Container Apps scale to zero; each app deploys with azd. Microsoft Foundry: agents, models, memory (preview), tracing, evaluations.");
+    next(s, notes, "Managed Azure services your teams already govern. Foundry Agent Service: each agent team runs as a hosted agent, generally available, on Agent Framework 1.0. Foundry Models: the latest LLMs and Microsoft-Decision-1. Microsoft Entra Agent ID. Azure Cosmos DB with optimistic concurrency. Azure Key Vault: the private key never leaves the vault. Application Insights traces of every turn, with prompt capture that can be turned off. Azure Container Apps: the web apps scale to zero; each app deploys with azd. Microsoft Foundry: agents, models, memory, tracing, evaluations.");
   }
 
   // ---------------------------------------------------------------- 16 Tested as if it handled real money
@@ -610,7 +610,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     ].join("\n\n");
     base(s, { eyebrow: "Status", title: "What is real today, and what a pilot adds", num: n + 1, notes });
     const cols = [
-      { t: "Live today", tone: "steel", ic: "LuCircleCheck", items: ["Both apps deployed on Microsoft Foundry and Azure", "Real agents, GPT-5.4 and Microsoft-Decision-1", "Consent gate, spend limits, tool boundaries", "Receipts with evidence; the trust test", "Hosted agents with Entra agent identities"] },
+      { t: "Live today", tone: "steel", ic: "LuCircleCheck", items: ["Both apps deployed on Microsoft Foundry and Azure", "Real agents, LLMs and Microsoft-Decision-1", "Consent gate, spend limits, tool boundaries", "Receipts with evidence; the trust test", "Hosted agents with Entra agent identities"] },
       { t: "Simulated on purpose", tone: "slate", ic: "LuFlaskConical", items: ["Catalogue, prices, stock and trips", "Orders, bookings and money", "No merchant, supplier, network or processor contacted in the demo"] },
       { t: "Built, switched off", tone: "violet", ic: "LuPowerOff", items: ["Visa Intelligent Commerce adapter prototype", "Offline tests only; never called Visa Intelligent Commerce", "10 items remain, listed in the trust panel"] },
       { t: "A pilot adds", tone: "indigo", ic: "LuRocket", items: ["Your catalogue and order APIs", "Your sign-in and identity", "Your payment partner\u2019s onboarding", "Security, compliance and hardening"] },
@@ -625,7 +625,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
       text(s, c.items.map((t) => ({ text: t, options: { bullet: { indent: 14 }, breakLine: true } })), { x: x + 0.2, y: y + 0.82, w: cw - 0.4, h: 3.4, fontSize: 12, color: C.text, paraSpaceAfter: 7 });
     }
     await takeaway(s, "A field-built reference solution and PoC to start from, not a supported Microsoft product.", 6.25, { icon: "LuInfo", tone: "slate", h: 0.52, fontSize: 13 });
-    next(s, notes, "What is real today, and what a pilot adds. Live today: both apps deployed on Microsoft Foundry and Azure; real agents, GPT-5.4 and Microsoft-Decision-1; consent gate, spend limits, tool boundaries; receipts with evidence; hosted agents. Simulated on purpose: catalogue, prices, orders, bookings and money; no merchant, supplier, network or processor contacted in the demo. Built, switched off: a Visa Intelligent Commerce adapter prototype, offline tests only, never called Visa Intelligent Commerce; 10 items remain. A pilot adds: your catalogue and order APIs, sign-in, payment partner onboarding, security and hardening. A field-built reference solution and PoC, not a supported Microsoft product.");
+    next(s, notes, "What is real today, and what a pilot adds. Live today: both apps deployed on Microsoft Foundry and Azure; real agents, LLMs and Microsoft-Decision-1; consent gate, spend limits, tool boundaries; receipts with evidence; hosted agents. Simulated on purpose: catalogue, prices, orders, bookings and money; no merchant, supplier, network or processor contacted in the demo. Built, switched off: a Visa Intelligent Commerce adapter prototype, offline tests only, never called Visa Intelligent Commerce; 10 items remain. A pilot adds: your catalogue and order APIs, sign-in, payment partner onboarding, security and hardening. A field-built reference solution and PoC, not a supported Microsoft product.");
   }
 
   // ---------------------------------------------------------------- 20 Engagement path
@@ -742,13 +742,13 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     const s = pres.addSlide();
     const notes = [
       "For architects: every service and connection behind slide 14.",
-      "The customer uses the web app on Azure Container Apps. The coordinator and four specialists run inside it, built with Microsoft Agent Framework, each holding only its own tools [@maf,orch-tests]. Microsoft Foundry provides GPT-5.4 and Microsoft-Decision-1 [@models,decision1], and long-term memory (public preview) [@memory].",
-      "The same team is also published as a Foundry hosted agent with its own Microsoft Entra agent identity [@hosted,agent-identity]: a second entry point for partner apps and channels.",
+      "Each app's agent team, a coordinator and four specialists built with Microsoft Agent Framework, each holding only its own tools, is deployed to Microsoft Foundry as a hosted agent with its own Microsoft Entra agent identity [@maf,orch-tests,hosted,agent-identity,host-code]. Partner apps and other agents can reach it through the Responses API [@hosted-ga]. Foundry also provides the latest LLMs from Foundry Models, where the chat model is a deployment setting [@models,model-code], Microsoft-Decision-1 [@decision1] and long-term memory [@memory].",
+      "The customer uses the web app on Azure Container Apps. Its API runs the same agent team itself, without calling the hosted agent, so the console can stream every step [@host-code].",
       "The trust layer is code in the server: consent gate, spend limits, tool boundaries and evidence. State lives in Azure Cosmos DB; the writes that decide a purchase are conditional: create-if-absent, a delete only one caller can win, or a replace on a matching ETag [@store-code,cosmos-occ]. Payments go through one boundary: the simulated rail today, and a Visa Intelligent Commerce adapter prototype, tested offline only and switched off, with keys in Azure Key Vault [@visa-status,keyvault-code]. Traces go to Application Insights [@tracing].",
     ].join("\n\n");
     base(s, { eyebrow: "Appendix A", title: "The architecture in detail", num: n + 1, notes });
-    placeDiagram(s, await diagramImg("architecture"), 1.5, 6.95, "Detailed architecture: web app and agent team on Azure Container Apps, Microsoft Foundry models and hosted agent with an Entra agent identity, trust layer, Cosmos DB, payments boundary with Key Vault, Application Insights");
-    next(s, notes, "The architecture in detail. Web app and agent team on Azure Container Apps, built with Microsoft Agent Framework. Microsoft Foundry: GPT-5.4, Microsoft-Decision-1, memory (preview), hosted agent with a Microsoft Entra agent identity. Trust layer in the server; state in Azure Cosmos DB, with conditional writes where a purchase is decided. Payments boundary: simulated rail; Visa Intelligent Commerce adapter prototype, offline tests only, switched off; keys in Azure Key Vault. Traces to Application Insights.");
+    placeDiagram(s, await diagramImg("architecture"), 1.5, 6.95, "Detailed architecture: the web app on Azure Container Apps; Microsoft Foundry with the agent team as a hosted agent (Agent Framework, Entra agent identity), the latest LLMs, Microsoft-Decision-1 and memory; trust layer; Cosmos DB; payments boundary with Key Vault; Application Insights");
+    next(s, notes, "The architecture in detail. The web app on Azure Container Apps, whose API runs the same agent team. Microsoft Foundry: the agent team as a hosted agent, built with Microsoft Agent Framework, with a Microsoft Entra agent identity and a Responses API for partner apps; the latest LLMs; Microsoft-Decision-1; memory. Trust layer in the server; state in Azure Cosmos DB, with conditional writes where a purchase is decided. Payments boundary: simulated rail; Visa Intelligent Commerce adapter prototype, offline tests only, switched off; keys in Azure Key Vault. Traces to Application Insights.");
   }
   {
     const s = pres.addSlide();

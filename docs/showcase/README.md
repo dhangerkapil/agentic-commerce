@@ -12,7 +12,7 @@ A slide deck, an executive deck and a payments deck, with speaker notes that cit
 | [deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry-executive.pptx](deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry-executive.pptx) | 12 slides cut from the main deck: the shift, the concierges, consent, the trust test, the architecture, where it fits, status, the pilot scorecard, the close and two sources slides | A 15-minute executive conversation |
 | [deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry-payments.pptx](deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry-payments.pptx) | 13 slides for payments, fraud and risk teams: the four questions, consent, evidence, the trust test, payments, the architecture, status, the pilot scorecard, the close, payments and fraud answers, and two sources slides | Banks, card issuers, payment providers |
 | [deck/*.txt](deck/) | The text and speaker notes of every slide, with their citations, one file per deck | Reviewing or translating without PowerPoint |
-| [video/Trusted-Agentic-Commerce-on-Microsoft-Foundry.mp4](video/Trusted-Agentic-Commerce-on-Microsoft-Foundry.mp4) | A 7:28 narrated film, 1080p, with chapters. It opens on the shift to agentic commerce, then the four questions, the title, the two concierges and their live runs | Sending ahead of a meeting, or opening a session |
+| [video/Trusted-Agentic-Commerce-on-Microsoft-Foundry.mp4](video/Trusted-Agentic-Commerce-on-Microsoft-Foundry.mp4) | A 7:15 narrated film, 1080p, with chapters. It opens on the shift to agentic commerce, then the four questions, the title, the two concierges and their live runs | Sending ahead of a meeting, or opening a session |
 | [video/Trusted-Agentic-Commerce-on-Microsoft-Foundry-captioned.mp4](video/Trusted-Agentic-Commerce-on-Microsoft-Foundry-captioned.mp4) | The same film with captions burned in | Playing without sound, at events, or in posts |
 | [video/Trusted-Agentic-Commerce-on-Microsoft-Foundry-teaser.mp4](video/Trusted-Agentic-Commerce-on-Microsoft-Foundry-teaser.mp4) and [captioned](video/Trusted-Agentic-Commerce-on-Microsoft-Foundry-teaser-captioned.mp4) | A 1:41 cut: the shift to agentic commerce, a live demo excerpt, the server's tested rules and the call to action | Forwarding in email or chat |
 | [video/SCRIPT.md](video/SCRIPT.md), `.srt`, `.vtt`, `-chapters.txt` | The narration and shot list with timestamps, captions, and chapter markers | Re-recording the voice-over in another language; publishing with captions |
@@ -32,8 +32,8 @@ A slide deck, an executive deck and a payments deck, with speaker notes that cit
    - What happens to the money when a payment reply goes missing?
 
    Protocols and networks carry the messages and the money. Answering the four questions is up to whoever owns the agent.
-3. **One way to answer them, live.** Two concierges, Shopping and Travel. Each is a coordinator with four specialists, built with Microsoft Agent Framework on Microsoft Foundry.
-   - GPT-5.4 plans and talks. Microsoft-Decision-1 scores routing, ranking and each change before it runs; its scores are signals, and the server's rules decide.
+3. **One way to answer them, live.** Two concierges, Shopping and Travel. Each is a coordinator with four specialists, built with Microsoft Agent Framework and deployed to Microsoft Foundry as a hosted agent.
+   - A large language model from Foundry Models plans and talks; the model is a deployment setting, so moving to the latest LLM is a configuration change, followed by a re-run of the evaluations. Microsoft-Decision-1 scores routing, ranking and each change before it runs; its scores are signals, and the server's rules decide.
    - The server enforces consent: the server issues a purchase mandate bound to the exact items and total, and only the customer's approval in a later message places the order. Automated server tests, run offline, prove the refusals.
    - Ten checks are recorded with every order, with the customer's approval message.
    - Each purchase gets one payment attempt. A lost payment reply is held as unknown until the record is reconciled: it isn't retried blindly or reported as not charged.
@@ -44,7 +44,7 @@ A slide deck, an executive deck and a payments deck, with speaker notes that cit
 
 - **Before the meeting:** send the 1:41 teaser, or the captioned film. Both work without sound.
 - **With an executive:** use the executive deck (12 slides, about 15 minutes). With payments, fraud or risk teams, use the payments deck (13 slides).
-- **With a travel buyer:** add appendix F, which shows what the Travel runs got wrong and what a pilot must prove. Play the film's Travel chapter (3:34) rather than the whole film.
+- **With a travel buyer:** add appendix F, which shows what the Travel runs got wrong and what a pilot must prove. Play the film's Travel chapter (3:39) rather than the whole film.
 - **In a full meeting:**
   - Use slides 1 to 3 for the problem, then run the live demo (appendix C, about 8 minutes) or show slides 5 to 9.
   - Use slides 10 to 16 for architects (slide 14 for the architecture, appendix A for the detail), slide 17 for "why not buy X", and slides 19 to 22 to close on status, the path, the pilot scorecard and the next step.
@@ -69,7 +69,8 @@ A slide deck, an executive deck and a payments deck, with speaker notes that cit
 | "The approval is a later chat message, not strong customer authentication; a pilot integrates the payment partner's SCA flow" | That the mandate or the chat approval meets SCA or dynamic linking |
 | "It complements Copilot Checkout and Brand Agents; Agentforce Commerce is an alternative on that stack" | That nobody else offers branded agents, or that this covers everything others don't |
 | "This build doesn't implement ACP, AP2 or UCP; adapters sit behind one boundary" | That it supports those protocols today |
-| "Foundry memory is in preview" | That every component is generally available |
+| "Microsoft Foundry hosted agents are generally available", and, if asked about another service's status, what Microsoft Learn says on the day: memory in Foundry Agent Service, for one, is still in preview there as of November 2026 | That every component is generally available |
+| "The agents use an LLM from Foundry Models; the model is a setting, so moving to the latest is a configuration change, then a re-run of the evaluations" | That the demo runs a particular model, or that a newer model needs no testing |
 | "Traces capture prompts and replies by default so turns can be evaluated; one setting turns that off" | That traces never contain conversation content |
 | "The export is assembled in the browser and unsigned in this PoC; a pilot signs it and keeps it server-side" | That the evidence is a signed or compliance-approved audit record |
 
@@ -78,6 +79,8 @@ The market figures are dated. Check [research/MARKET-RESEARCH.md](research/MARKE
 ## Honest notes on the material
 
 - **Narration.** The films use an AI-generated voice (Azure AI Speech), disclosed from the first second in the opening scene's footer, on the title card and on the end card, as the Microsoft Enterprise AI Services Code of Conduct requires. Say so if you post the films with a description.
+- **Models and service status.** The slides, diagrams and films name no specific chat model and carry no preview tags, by the owner's choice, because models change faster than the kit. The chat model is a deployment setting (`AC_MODEL_DEPLOYMENT` in each app's `config.py`); the deployed build ran gpt-5.4 from Foundry Models, which a presenter can say if asked. Hosted agents are generally available; memory in Foundry Agent Service is in preview on Microsoft Learn as of November 2026, so answer a direct status question with that, and check Learn before quoting either.
+- **Where the agent team runs.** Each app's `azd` project deploys two things from the same code: the agent team as a Foundry hosted agent (Responses protocol, its own Microsoft Entra agent ID), and the web app on Azure Container Apps. The web app's API runs the same team itself rather than calling the hosted agent, so its console can stream every step; the diagrams show this as "runs the same agent team" on the Container Apps box.
 - **Tracing.** Prompt and reply capture in Application Insights is on by default (`AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED`), so every turn can be evaluated afterwards. Turn it off before real customer data flows. The repository's [../08-security.md](../08-security.md) still says traces carry no message text; that sentence predates the setting and is out of date.
 - **Screenshots and runs.** The deck's screenshots are unaltered captures of the deployed apps from 3 and 4 November 2026; their green (approved) and red (refused) status colours come from the apps. The deck and the film are separate live runs, so references and some numbers differ. The Travel totals happen to match ($624.50 booking total, $1,614.50 trip estimate; booking AC-XQJLHQ in the deck, AC-Q4LHXE in the film), and the film's Decision-1 scene quotes the film's own Shopping run.
 - **The film's live chapters** are real runs, recorded in a headless browser. Waits are compressed behind a "sped up for the video" badge. The teaser's live demo excerpt is cut from the film's own takes. A take was recorded again when its outcome would have contradicted the narration; in this cut, one Travel take was stopped by Decision-1, which is the safe failure. [`video/src/record_demo.js`](video/src/record_demo.js) lists the checks it applies to each take.

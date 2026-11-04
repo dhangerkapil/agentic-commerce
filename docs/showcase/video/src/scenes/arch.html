@@ -18,9 +18,10 @@
   <div class="bar"><div class="ttl"><span data-icon="LuLayers" style="display:flex;font-size:26px"></span>How it's built</div></div>
   <div class="stage"><div class="cam" id="cam"><img src="../../../diagrams/architecture-video.png" alt=""></div></div>
   <div class="label" data-in="fade-down" data-at="a1-0.2" data-out="a1~Each app" data-out-dur="0.35"><span class="ic" data-icon="LuLayers"></span>The architecture <span>· one trust layer, two apps</span></div>
-  <div class="label" data-in="fade-down" data-at="a1~Each app +0.45" data-out="a2-0.1"><img src="../../../assets/azure-icons/container-apps.svg" alt="">Azure Container Apps <span>· a coordinator and four specialists</span></div>
-  <div class="label" data-in="fade-down" data-at="a2" data-out="a3-0.1"><img src="../../../assets/azure-icons/foundry.svg" alt="">Microsoft Foundry <span>· GPT-5.4 · Decision-1 · memory (preview)</span></div>
-  <div class="label" data-in="fade-down" data-at="a3" data-out="a4-0.1"><img src="../../../assets/azure-icons/foundry-agent-service.svg" alt="">Foundry hosted agent <span>· its own Entra agent ID</span></div>
+  <div class="label" data-in="fade-down" data-at="a1~Each app +0.45" data-out="a1~Inside it -0.1"><img src="../../../assets/azure-icons/foundry-agent-service.svg" alt="">Foundry hosted agent <span>· the agent team · its own Entra agent ID</span></div>
+  <div class="label" data-in="fade-down" data-at="a1~Inside it +0.25" data-out="a2-0.1"><span class="ic" data-icon="LuBot"></span>Microsoft Agent Framework <span>· a coordinator and four specialists</span></div>
+  <div class="label" data-in="fade-down" data-at="a2" data-out="a3-0.1"><img src="../../../assets/azure-icons/foundry.svg" alt="">Microsoft Foundry <span>· latest LLMs · Decision-1 · memory</span></div>
+  <div class="label" data-in="fade-down" data-at="a3" data-out="a4-0.1"><img src="../../../assets/azure-icons/container-apps.svg" alt="">Azure Container Apps <span>· the web app, running the same team</span></div>
   <div class="label" data-in="fade-down" data-at="a4" data-out="a5-0.1"><img src="../../../assets/azure-icons/cosmos-db.svg" alt="">Trust layer <span>· state in Azure Cosmos DB</span></div>
   <div class="label" data-in="fade-down" data-at="a5" data-out="end-0.6"><img src="../../../assets/azure-icons/key-vault.svg" alt="">Payments boundary <span>· simulated demo rail · Visa prototype switched off</span></div>
   <script src="icons.js"></script><script src="runtime.js"></script>
@@ -29,9 +30,9 @@
     window.__setup = function (state, at) {
       const K = [
         ["0", 0.5, 0.5, 1.0], ["a1-0.1", 0.5, 0.5, 1.0],
-        ["a1~Each app", 0.236, 0.415, 1.85], ["a1@end", 0.245, 0.43, 1.85],
-        ["a2", 0.452, 0.362, 2.1], ["a2@end", 0.452, 0.38, 2.1],
-        ["a3", 0.27, 0.81, 1.95], ["a3@end", 0.29, 0.81, 1.95],
+        ["a1~Each app", 0.314, 0.634, 1.75], ["a1~Inside it", 0.314, 0.40, 1.85], ["a1@end", 0.32, 0.41, 1.85],
+        ["a2", 0.457, 0.36, 1.9], ["a2~plus long-term memory", 0.457, 0.80, 1.9], ["a2@end", 0.457, 0.82, 1.9],
+        ["a3", 0.171, 0.37, 2.1], ["a3@end", 0.18, 0.38, 2.1],
         ["a4", 0.682, 0.45, 1.6], ["a4@end", 0.682, 0.47, 1.6],
         ["a5", 0.917, 0.4, 2.0], ["a5@end", 0.917, 0.42, 2.0],
         ["end-1.2", 0.5, 0.5, 1.0],
