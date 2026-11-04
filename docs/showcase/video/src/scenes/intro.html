@@ -1,0 +1,75 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  .head { left: 130px; top: 96px; width: 1660px; }
+  .apps { left: 130px; top: 262px; width: 1660px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  .app { padding: 10px; border-radius: 22px; }
+  .app img { display: block; width: 100%; border-radius: 14px; }
+  .app .lbl { display: flex; align-items: center; gap: 14px; padding: 18px 8px 6px; font: 600 30px/1 var(--head); color: var(--ink); }
+  .app .lbl .ic { font-size: 30px; color: var(--cd); display: flex; }
+  .teams { left: 130px; top: 262px; width: 1660px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  .team { padding: 34px 34px 30px; height: 470px; position: relative; }
+  .team .name { display: flex; align-items: center; gap: 14px; font: 600 32px/1 var(--head); color: var(--ink); }
+  .team .name .ic { font-size: 32px; color: var(--cd); display: flex; }
+  .coord { position: absolute; left: 50%; top: 118px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px;
+           padding: 16px 28px; border-radius: 999px; background: var(--cd); color: #fff; font: 600 27px/1 var(--head); white-space: nowrap; }
+  .coord .ic { font-size: 28px; display: flex; }
+  .specs { position: absolute; left: 34px; right: 34px; top: 300px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .spec { border: 2px solid var(--c); background: var(--cs); border-radius: 18px; padding: 18px 10px; text-align: center; }
+  .spec .ic { font-size: 34px; color: var(--cd); display: flex; justify-content: center; }
+  .spec b { display: block; font: 600 22px/1.15 var(--head); color: var(--ink); margin-top: 10px; }
+  .wires { position: absolute; left: 0; top: 0; width: 810px; height: 470px; pointer-events: none; }
+  .wires path { fill: none; stroke: var(--c); stroke-width: 2.5; stroke-dasharray: 7 7; opacity: .7; }
+  .roles { left: 130px; top: 790px; width: 1660px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+  .role { display: flex; align-items: center; gap: 22px; padding: 24px 28px; }
+  .role img, .role .icon-dot { width: 78px; height: 78px; flex: none; }
+  .role .icon-dot { background: var(--cs); color: var(--cd); font-size: 38px; }
+  .role b { display: block; font: 600 29px/1.15 var(--head); color: var(--ink); }
+  .role span { display: block; font: 400 22px/1.3 var(--body); color: var(--muted); margin-top: 6px; }
+</style></head>
+<body class="light">
+  <div class="abs head">
+    <div class="eyebrow" data-in="fade-up" data-at="i1-0.2">The solution</div>
+    <div class="headline" style="margin-top:22px" data-in="fade-up" data-at="i1+0.1">Two concierges on Microsoft Foundry</div>
+  </div>
+  <div class="abs apps" data-out="i2-0.1" data-out-anim="fade-out-up" data-out-dur="0.5">
+    <div class="card app t-steel" data-in="fade-up" data-at="i1+0.3">
+      <img src="../../../deck/img/shop-02-products.jpg" alt="">
+      <div class="lbl"><span class="ic" data-icon="LuShoppingBag"></span>Shopping concierge</div>
+    </div>
+    <div class="card app t-violet" data-in="fade-up" data-at="i1+0.6">
+      <img src="../../../deck/img/travel-02-plan.jpg" alt="">
+      <div class="lbl"><span class="ic" data-icon="LuPlane"></span>Travel concierge</div>
+    </div>
+  </div>
+  <div class="abs teams">
+    <div class="card team t-steel" data-in="fade-up" data-at="i2+0.3">
+      <svg class="wires" viewBox="0 0 810 470"><path d="M405 182 C405 240 130 240 130 300"/><path d="M405 182 C405 240 320 250 320 300"/><path d="M405 182 C405 240 490 250 490 300"/><path d="M405 182 C405 240 680 240 680 300"/></svg>
+      <div class="name"><span class="ic" data-icon="LuShoppingBag"></span>Shopping</div>
+      <div class="coord"><span class="ic" data-icon="LuBot"></span>Coordinator</div>
+      <div class="specs">
+        <div class="spec" data-in="pop" data-at="i2~four specialists +0.0"><span class="ic" data-icon="LuSearchCheck"></span><b>Offers</b></div>
+        <div class="spec" data-in="pop" data-at="i2~four specialists +0.15"><span class="ic" data-icon="LuPackage"></span><b>Inventory</b></div>
+        <div class="spec" data-in="pop" data-at="i2~four specialists +0.3"><span class="ic" data-icon="LuShoppingCart"></span><b>Cart &amp; pricing</b></div>
+        <div class="spec" data-in="pop" data-at="i2~four specialists +0.45"><span class="ic" data-icon="LuReceiptText"></span><b>Orders</b></div>
+      </div>
+    </div>
+    <div class="card team t-violet" data-in="fade-up" data-at="i2+0.5">
+      <svg class="wires" viewBox="0 0 810 470"><path d="M405 182 C405 240 130 240 130 300"/><path d="M405 182 C405 240 320 250 320 300"/><path d="M405 182 C405 240 490 250 490 300"/><path d="M405 182 C405 240 680 240 680 300"/></svg>
+      <div class="name"><span class="ic" data-icon="LuPlane"></span>Travel</div>
+      <div class="coord"><span class="ic" data-icon="LuBot"></span>Coordinator</div>
+      <div class="specs">
+        <div class="spec" data-in="pop" data-at="i2~four specialists +0.1"><span class="ic" data-icon="LuSearchCheck"></span><b>Offers</b></div>
+        <div class="spec" data-in="pop" data-at="i2~four specialists +0.25"><span class="ic" data-icon="LuCalendarDays"></span><b>Itinerary</b></div>
+        <div class="spec" data-in="pop" data-at="i2~four specialists +0.4"><span class="ic" data-icon="LuCalculator"></span><b>Budget</b></div>
+        <div class="spec" data-in="pop" data-at="i2~four specialists +0.55"><span class="ic" data-icon="LuTicket"></span><b>Booking</b></div>
+      </div>
+    </div>
+  </div>
+  <div class="abs roles">
+    <div class="card role" data-in="fade-up" data-at="i2~plans and talks -0.3"><img src="../../../assets/azure-icons/foundry-models.svg" alt=""><div><b>GPT-5.4</b><span>plans, talks and calls tools</span></div></div>
+    <div class="card role t-violet" data-in="fade-up" data-at="i2~Microsoft-Decision -0.1"><div class="icon-dot" data-icon="LuGauge"></div><div><b>Microsoft-Decision-1</b><span>scores routing, ranking and each change</span></div></div>
+    <div class="card role t-indigo" data-in="fade-up" data-at="i2~and the server -0.1"><div class="icon-dot" data-icon="LuShieldCheck"></div><div><b>The server</b><span>enforces consent, not the model</span></div></div>
+  </div>
+  <script src="icons.js"></script><script src="runtime.js"></script>
+</body></html>

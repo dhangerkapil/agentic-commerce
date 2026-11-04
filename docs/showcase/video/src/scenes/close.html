@@ -1,0 +1,37 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  .main { left: 130px; top: 230px; width: 1660px; }
+  .l1 { font: 600 104px/1.04 var(--head); color: #fff; letter-spacing: -.02em; }
+  .l2 { font: 600 104px/1.04 var(--head); color: var(--steel-glow); letter-spacing: -.02em; margin-top: 10px; }
+  .pills { left: 130px; top: 590px; display: flex; gap: 24px; }
+  .pill { display: flex; align-items: center; gap: 16px; padding: 20px 28px; border-radius: 22px; background: rgba(255, 255, 255, .07);
+          border: 1.5px solid rgba(169, 196, 226, .3); }
+  .pill .ic { width: 58px; height: 58px; border-radius: 50%; background: rgba(169, 196, 226, .18); display: grid; place-items: center; font-size: 30px; color: #dbe7f6; flex: none; }
+  .pill b { display: block; font: 600 28px/1.1 var(--head); color: #fff; }
+  .pill span { display: block; font: 400 21px/1.3 var(--body); color: #b7c4de; margin-top: 4px; }
+  .cta { left: 130px; top: 800px; width: 1660px; display: flex; align-items: center; gap: 22px; font: 600 38px/1.3 var(--head); color: #fff; }
+  .cta .ic { font-size: 44px; color: var(--violet-glow); display: flex; }
+  .fine { left: 130px; bottom: 56px; width: 1660px; font: 400 20px/1.4 var(--body); color: #8fa1c4; }
+  .brand { right: 130px; bottom: 50px; display: flex; align-items: center; gap: 14px; font: 600 24px/1 var(--head); color: #dbe7f6; }
+  .brand img { width: 44px; height: 44px; }
+  .blob.a { left: 1100px; top: -260px; width: 900px; height: 700px; background: #3d5a9e; opacity: .35; }
+  .blob.b { left: -240px; top: 640px; width: 900px; height: 600px; background: #5b4f9e; opacity: .3; }
+</style></head>
+<body class="dark">
+  <div class="blob a"></div><div class="blob b"></div>
+  <div class="abs main">
+    <div class="eyebrow" data-in="fade-up" data-at="c1-0.3">Trusted agentic commerce on Microsoft Foundry</div>
+    <div class="l1" style="margin-top:34px" data-in="fade-up" data-at="c1" data-dur="0.8">Let agents shop.</div>
+    <div class="l2" data-in="fade-up" data-at="c1~Let customers" data-dur="0.8">Let customers decide.</div>
+  </div>
+  <div class="abs pills">
+    <div class="pill" data-in="fade-up" data-at="c1@end+0.1"><span class="ic" data-icon="LuShieldCheck"></span><div><b>Consent the server enforces</b><span>approved only in a later message</span></div></div>
+    <div class="pill" data-in="fade-up" data-at="c1@end+0.3"><span class="ic" data-icon="LuGauge"></span><div><b>Each change checked</b><span>Microsoft-Decision-1 scores, the server decides</span></div></div>
+    <div class="pill" data-in="fade-up" data-at="c1@end+0.5"><span class="ic" data-icon="LuReceiptText"></span><div><b>Evidence on every order</b><span>ten checks; one payment attempt per purchase</span></div></div>
+  </div>
+  <div class="abs cta" data-in="fade-up" data-at="c2"><span class="ic" data-icon="LuHandshake"></span>Ask your Microsoft account team for an envisioning workshop: one journey, its guardrails and a pilot scorecard.</div>
+  <div class="abs fine" data-in="fade-in" data-at="c2+0.8">Field-built reference solution and PoC · simulated catalogue and money · not a supported Microsoft product · AI-generated narration (Azure AI Speech)</div>
+  <div class="abs brand" style="bottom:110px" data-in="fade-in" data-at="c2+0.8"><img src="../../../assets/azure-icons/foundry.svg" alt="">Microsoft Foundry</div>
+  <script src="icons.js"></script><script src="runtime.js"></script>
+</body></html>

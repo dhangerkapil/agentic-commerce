@@ -1,0 +1,67 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  .head { left: 130px; top: 96px; width: 1660px; }
+  .nums { left: 130px; top: 290px; width: 1660px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 30px; }
+  .num { padding: 36px 34px 34px; }
+  .num .v { font: 600 92px/1 var(--head); color: var(--cd); letter-spacing: -.02em; }
+  .num b { display: block; font: 600 28px/1.2 var(--head); color: var(--ink); margin-top: 18px; }
+  .num span { display: block; font: 400 21px/1.35 var(--body); color: var(--muted); margin-top: 8px; }
+  .status { left: 130px; top: 290px; width: 1660px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 30px; }
+  .col { padding: 30px 30px 26px; height: 520px; }
+  .col .hd { display: flex; align-items: center; gap: 14px; font: 600 28px/1.1 var(--head); color: var(--cd); }
+  .col .hd .ic { width: 56px; height: 56px; border-radius: 50%; background: var(--cs); display: grid; place-items: center; font-size: 28px; flex: none; }
+  .col ul { list-style: none; margin-top: 26px; }
+  .col li { font: 400 24px/1.36 var(--body); color: var(--text); padding: 10px 0 10px 30px; position: relative; border-top: 1.5px solid var(--line); }
+  .col li::before { content: ""; position: absolute; left: 4px; top: 22px; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+  .loop { left: 130px; top: 680px; width: 1660px; display: flex; align-items: center; justify-content: center; gap: 22px; }
+  .loop .s { display: flex; align-items: center; gap: 14px; padding: 18px 26px; border-radius: 999px; background: #fff; border: 2px solid var(--c);
+             font: 600 26px/1 var(--head); color: var(--cd); white-space: nowrap; box-shadow: 0 14px 30px -22px rgba(18, 28, 46, .45); }
+  .loop .s .ic { font-size: 30px; display: flex; }
+  .loop .ar { font-size: 32px; color: var(--faint); display: flex; }
+  .note { left: 130px; top: 860px; width: 1660px; padding: 24px 34px; border-radius: 20px; background: var(--slate-soft);
+          display: flex; align-items: center; gap: 20px; font: 600 26px/1.35 var(--head); color: var(--ink); }
+  .note .ic { font-size: 34px; color: var(--slate-deep); display: flex; }
+</style></head>
+<body class="light">
+  <div class="abs head">
+    <div class="eyebrow" data-in="fade-up" data-at="p1-0.2">Quality and status</div>
+    <div class="headline" style="margin-top:22px" data-in="fade-up" data-at="p1+0.1" data-out="p2-0.2" data-out-anim="fade-out-up">A PoC tested as if it handled real money</div>
+  </div>
+  <div class="abs headline" style="left:130px; top:139px" data-in="fade-up" data-at="p2+0.1">Plain about what's real today</div>
+  <div class="abs nums" data-out="p2-0.3" data-out-anim="fade-out-up" data-out-dur="0.45">
+    <div class="card num t-steel" data-in="fade-up" data-at="p1+0.3"><div class="v" data-count="4256" data-count-at="p1~more than four" data-count-dur="1.4">0</div><b>automated tests passed</b><span>10 known failures, none in checkout or payments</span></div>
+    <div class="card num t-violet" data-in="fade-up" data-at="p1~fifteen rounds"><div class="v" data-count="15" data-count-at="p1~fifteen rounds" data-count-dur="1.0">0</div><b>rounds of adversarial code review</b><span>by a separate reviewer, not a third-party audit</span></div>
+    <div class="card num t-indigo" data-in="fade-up" data-at="p1~thirty-one"><div class="v"><span data-count="31" data-count-at="p1~thirty-one" data-count-dur="1.0" style="display:inline;font:inherit;color:inherit;margin:0">0</span> / 31</div><b>seeded defects caught</b><span>mutation tests on the payment safety rules</span></div>
+    <div class="card num t-sky" data-in="fade-up" data-at="p1~thirty-one +0.6"><div class="v">10</div><b>server checks recorded</b><span>on every order and booking</span></div>
+  </div>
+  <div class="abs loop" data-out="p2-0.3" data-out-anim="fade-out-up" data-out-dur="0.45">
+    <div class="s t-violet" data-in="pop" data-at="p1~fifteen rounds +0.5"><span class="ic" data-icon="LuBug"></span>A reviewer finds a defect</div>
+    <div class="ar" data-icon="LuArrowRight" data-in="fade-in" data-at="p1~fifteen rounds +0.8"></div>
+    <div class="s t-indigo" data-in="pop" data-at="p1~fifteen rounds +1.0"><span class="ic" data-icon="LuFlaskConical"></span>Reproduced in a test</div>
+    <div class="ar" data-icon="LuArrowRight" data-in="fade-in" data-at="p1~fifteen rounds +1.3"></div>
+    <div class="s t-steel" data-in="pop" data-at="p1~fifteen rounds +1.5"><span class="ic" data-icon="LuCircleCheck"></span>Fixed, and pinned</div>
+    <div class="ar" data-icon="LuArrowRight" data-in="fade-in" data-at="p1~thirty-one -0.2"></div>
+    <div class="s t-sky" data-in="pop" data-at="p1~thirty-one"><span class="ic" data-icon="LuShieldCheck"></span>Seeded defects all caught</div>
+  </div>
+  <div class="abs status">
+    <div class="card col t-steel" data-in="fade-up" data-at="p2~clear about +0.3">
+      <div class="hd"><span class="ic" data-icon="LuCircleCheck"></span>Live today</div>
+      <ul><li>Both apps on Microsoft Foundry and Azure</li><li>Real agents and models</li><li>Consent, Decision-1 checks, evidence</li><li>Hosted agents with Entra agent IDs</li></ul>
+    </div>
+    <div class="card col t-slate" data-in="fade-up" data-at="p2~The catalogue and money">
+      <div class="hd"><span class="ic" data-icon="LuFlaskConical"></span>Simulated on purpose</div>
+      <ul><li>Catalogue, prices and stock</li><li>Trips and fares</li><li>Orders, bookings and money</li><li>Shopper identity: a demo ID per browser</li></ul>
+    </div>
+    <div class="card col t-indigo" data-in="fade-up" data-at="p2~Foundry memory">
+      <div class="hd"><span class="ic" data-icon="LuCircleDashed"></span>Preview, off or not built</div>
+      <ul><li>Foundry memory: preview</li><li>Visa Intelligent Commerce adapter prototype: tested offline only, switched off</li><li>ACP, AP2, UCP: not in this build</li></ul>
+    </div>
+    <div class="card col t-violet" data-in="fade-up" data-at="p2~A pilot adds">
+      <div class="hd"><span class="ic" data-icon="LuRocket"></span>A pilot adds</div>
+      <ul><li>Your catalogue and order APIs</li><li>Your sign-in and identity</li><li>Your payment partner</li><li>Security and compliance review</li></ul>
+    </div>
+  </div>
+  <div class="abs note" data-in="fade-up" data-at="p2~clear about +0.4"><span class="ic" data-icon="LuTriangleAlert"></span>A field-built reference solution and PoC to start from, not a supported Microsoft product.</div>
+  <script src="icons.js"></script><script src="runtime.js"></script>
+</body></html>

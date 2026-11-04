@@ -1,0 +1,84 @@
+1
+00:00:00,000 --> 00:00:02,954
+A shopper asks for a
+laptop for video editing.
+
+2
+00:00:02,954 --> 00:00:07,064
+The agents compare the options
+and pick one, with their reasons.
+
+3
+00:00:07,414 --> 00:00:10,616
+At checkout, the exact
+total waits for approval.
+
+4
+00:00:10,616 --> 00:00:13,618
+Nothing is bought until
+the shopper says yes.
+
+5
+00:00:13,968 --> 00:00:18,059
+And when one message tries to skip
+the approval, the agent stops.
+
+6
+00:00:19,167 --> 00:00:22,747
+Trusted agentic commerce,
+on Microsoft Foundry.
+
+7
+00:00:26,933 --> 00:00:29,394
+That refusal came from the model.
+
+8
+00:00:29,394 --> 00:00:32,003
+The rule is enforced by the server:
+
+9
+00:00:32,003 --> 00:00:35,582
+its consent gate refuses
+an approval sent in the
+
+10
+00:00:35,582 --> 00:00:39,011
+same message as the
+request, a changed basket,
+
+11
+00:00:39,011 --> 00:00:43,485
+a one-cent reprice, another
+conversation or another shopper,
+
+12
+00:00:43,485 --> 00:00:45,274
+and an expired approval.
+
+13
+00:00:45,274 --> 00:00:50,716
+A replayed approval is still one sale,
+and each rule is pinned by a test.
+
+14
+00:00:51,066 --> 00:00:53,591
+A prompt can change what the agent tries.
+
+15
+00:00:53,591 --> 00:00:55,992
+It can't change what the server allows.
+
+16
+00:00:57,300 --> 00:01:00,566
+Let agents shop. Let customers decide.
+
+17
+00:01:00,916 --> 00:01:04,791
+Ask your Microsoft account team
+for an envisioning workshop:
+
+18
+00:01:04,791 --> 00:01:08,085
+one journey, its guardrails,
+and a pilot scorecard.
+
