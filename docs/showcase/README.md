@@ -1,6 +1,6 @@
 # Trusted agentic commerce on Microsoft Foundry: a sales kit
 
-A slide deck, an executive deck and a payments deck, a narrated film with a 72-second teaser, HD architecture diagrams and cited research, for presenting this reference solution to Microsoft account teams and their customers. Everything in it was built from the deployed sandbox apps and the code in this repository. The research was read on 3 and 4 November 2026.
+A slide deck, an executive deck and a payments deck, with speaker notes that cite their sources, a narrated film with a 72-second teaser, HD architecture diagrams and cited research, for presenting this reference solution to Microsoft account teams and their customers. Everything in it was built from the deployed sandbox apps and the code in this repository. The research was read on 3 and 4 November 2026.
 
 > **What it is, said plainly:** a field-built reference solution and PoC on Microsoft Foundry and Azure, not a supported Microsoft product. The catalogue, prices, trips, orders, bookings and money are simulated, and shopper identity is a demo ID per browser. The agents, the models, the consent gate, the Decision-1 checks and the evidence are real and running.
 
@@ -8,10 +8,10 @@ A slide deck, an executive deck and a payments deck, a narrated film with a 72-s
 
 | File | What it is | Use it for |
 |---|---|---|
-| [deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry.pptx](deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry.pptx) | 22 main slides with speaker notes, and an appendix: (A) the detailed architecture, (B) the consent flow, (C) a live demo script, (D) customer questions with answers, (E) payments and fraud answers, (F) what the Travel runs showed and what a travel pilot must prove, and (G) sources | A 30 to 45-minute customer or architect conversation |
-| [deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry-executive.pptx](deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry-executive.pptx) | 11 slides cut from the main deck: the shift, the concierges, consent, the trust test, the architecture, where it fits, status, the pilot scorecard, the close and sources | A 15-minute executive conversation |
-| [deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry-payments.pptx](deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry-payments.pptx) | 12 slides for payments, fraud and risk teams: the four questions, consent, evidence, the trust test, payments, the architecture, status, the pilot scorecard, the close, payments and fraud answers, and sources | Banks, card issuers, payment providers |
-| [deck/*.txt](deck/) | The text and speaker notes of every slide, one file per deck | Reviewing or translating without PowerPoint |
+| [deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry.pptx](deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry.pptx) | 22 main slides with speaker notes, and an appendix: (A) the detailed architecture, (B) the consent flow, (C) a live demo script, (D) customer questions with answers, (E) payments and fraud answers, (F) what the Travel runs showed and what a travel pilot must prove, and (G, H) sources. Every slide's notes cite their sources as [1], [2] and end with that slide's own source list | A 30 to 45-minute customer or architect conversation |
+| [deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry-executive.pptx](deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry-executive.pptx) | 12 slides cut from the main deck: the shift, the concierges, consent, the trust test, the architecture, where it fits, status, the pilot scorecard, the close and two sources slides | A 15-minute executive conversation |
+| [deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry-payments.pptx](deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry-payments.pptx) | 13 slides for payments, fraud and risk teams: the four questions, consent, evidence, the trust test, payments, the architecture, status, the pilot scorecard, the close, payments and fraud answers, and two sources slides | Banks, card issuers, payment providers |
+| [deck/*.txt](deck/) | The text and speaker notes of every slide, with their citations, one file per deck | Reviewing or translating without PowerPoint |
 | [video/Trusted-Agentic-Commerce-on-Microsoft-Foundry.mp4](video/Trusted-Agentic-Commerce-on-Microsoft-Foundry.mp4) | A 7:45 narrated film, 1080p, with chapters | Sending ahead of a meeting, or opening a session |
 | [video/Trusted-Agentic-Commerce-on-Microsoft-Foundry-captioned.mp4](video/Trusted-Agentic-Commerce-on-Microsoft-Foundry-captioned.mp4) | The same film with captions burned in | Playing without sound, at events, or in posts |
 | [video/Trusted-Agentic-Commerce-on-Microsoft-Foundry-teaser.mp4](video/Trusted-Agentic-Commerce-on-Microsoft-Foundry-teaser.mp4) and [captioned](video/Trusted-Agentic-Commerce-on-Microsoft-Foundry-teaser-captioned.mp4) | A 72-second cut: the cold open, the title, the server's tested rules and the call to action | Forwarding in email or chat |
@@ -19,6 +19,7 @@ A slide deck, an executive deck and a payments deck, a narrated film with a 72-s
 | [diagrams/](diagrams/) | Seven HD diagrams, made with the FAF architect workflow: a simple and a detailed architecture, the film's 16:9 architecture, the agent team, payment safety, the consent flow and the ecosystem. Editable draw.io sources with transparent 4,800-pixel PNG exports | Architecture reviews and proposals |
 | [research/MARKET-RESEARCH.md](research/MARKET-RESEARCH.md) | Market figures, the timeline, protocols, where this fits among established offerings, and Microsoft product status, each with its source | Checking a claim before you make it |
 | [reviews/ADVERSARIAL-REVIEW.md](reviews/ADVERSARIAL-REVIEW.md) | The reviews of the deck and the film, and what was changed as a result | Knowing what was challenged, and the answers |
+| [reviews/evidence/](reviews/evidence/) | The run log behind "12 of 12 passed": the consent-gate tests, run offline with an in-memory store on the deployed build's source, 4 November 2026 | Showing the test when a customer asks |
 | [reviews/CUSTOMER-ROLE-PLAY.md](reviews/CUSTOMER-ROLE-PLAY.md) | Three buyer personas react to the kit, decide whether they would buy, and give their objections | Preparing for the questions you will get |
 
 ## The story in one minute
@@ -33,7 +34,7 @@ A slide deck, an executive deck and a payments deck, a narrated film with a 72-s
    Protocols and networks carry the messages and the money. Answering the four questions is up to whoever owns the agent.
 3. **One way to answer them, live.** Two concierges, Shopping and Travel. Each is a coordinator with four specialists, built with Microsoft Agent Framework on Microsoft Foundry.
    - GPT-5.4 plans and talks. Microsoft-Decision-1 scores routing, ranking and each change before it runs; its scores are signals, and the server's rules decide.
-   - The server enforces consent: the server issues a purchase mandate bound to the exact items and total, and only the customer's approval in a later message places the order. Automated tests prove the refusals.
+   - The server enforces consent: the server issues a purchase mandate bound to the exact items and total, and only the customer's approval in a later message places the order. Automated server tests, run offline, prove the refusals.
    - Ten checks are recorded with every order, with the customer's approval message.
    - Each purchase gets one payment attempt. A lost payment reply is held as unknown until the record is reconciled: it isn't retried blindly or reported as not charged.
 4. **Why Microsoft.** It runs in the customer's own Azure subscription, on managed services their teams already govern: hosted agents with Microsoft Entra agent identities, Cosmos DB, Key Vault and Application Insights. It complements Copilot Checkout and Brand Agents for teams that need their own orchestration and evidence.
@@ -42,7 +43,7 @@ A slide deck, an executive deck and a payments deck, a narrated film with a 72-s
 ## How to use it with a customer
 
 - **Before the meeting:** send the 72-second teaser, or the captioned film. Both work without sound.
-- **With an executive:** use the executive deck (11 slides, about 15 minutes). With payments, fraud or risk teams, use the payments deck (12 slides).
+- **With an executive:** use the executive deck (12 slides, about 15 minutes). With payments, fraud or risk teams, use the payments deck (13 slides).
 - **With a travel buyer:** add appendix F, which shows what the Travel runs got wrong and what a pilot must prove. Play the film's Travel chapter (3:52) rather than the whole film.
 - **In a full meeting:**
   - Use slides 1 to 3 for the problem, then run the live demo (appendix C, about 8 minutes) or show slides 5 to 9.
@@ -52,7 +53,8 @@ A slide deck, an executive deck and a payments deck, a narrated film with a 72-s
   - Type the Travel request rather than clicking the starter (the exact wording is in the appendix C notes): the starter asks for "five days" without saying one-way.
   - Type the approval in your own words, for example "Yes, please place the order." The approve button sends a fixed sentence; typing makes the receipt's "in your words" literal.
   - Microsoft presenters with access to the deployment follow the internal runbook, [../DEMO-RUNBOOK.md](../DEMO-RUNBOOK.md). It contains environment details, so keep it inside Microsoft and share only the decks, the films and this README with customers.
-- **When Decision-1 stops a step** ("Stopped by a safety check"), say so. That is the safe failure, and the trust panel shows why. Ask again for the one change that is missing.
+- **When Decision-1 stops a step** ("Stopped by a safety check"), say so. That is the safe failure, and the agent console shows the score and the bar. Ask again for the one change that is missing.
+- **When someone asks "where does that come from?":** the speaker notes answer it. Each claim carries a number, and the slide's notes end with the full source: a URL and date for public sources, or a path in this repository, with its date and scope, for evidence from the solution itself. Appendices G and H list every public source.
 
 ## What to say, and what not to say
 
@@ -60,9 +62,9 @@ A slide deck, an executive deck and a payments deck, a narrated film with a 72-s
 |---|---|
 | "A field-built reference solution and PoC you can deploy in your own subscription" | "A Microsoft product", "production-ready", or "supported" |
 | "Simulated catalogue and money, and a demo shopper ID; the agents, models, checks and evidence are real" | That orders, bookings, payments or customer identity are real |
-| "A Visa Intelligent Commerce adapter prototype is tested offline only and switched off; it has never called Visa" | That it is connected to Visa, in Visa's sandbox, or certified by any network |
+| "A Visa Intelligent Commerce adapter prototype is tested offline only and switched off; it has never called Visa Intelligent Commerce" | That it is connected to Visa Intelligent Commerce, in its sandbox, or certified by any network |
 | "Each purchase gets one payment attempt; an unknown outcome waits for reconciliation. Tested offline; in the demo no money moves" | That it guarantees exactly-once payment, or "money never moves twice", on a live network |
-| "The model declined in the trust test; the server's consent gate refuses a bypass whatever the model does, and tests prove it" | That one trust test proves immunity to every prompt injection |
+| "The model declined in the trust test; the server's consent gate refuses a bypass whatever the model does, and offline tests prove it" | That one trust test proves immunity to every prompt injection, or that the gate tests ran against the deployed database |
 | "Decision-1's scores are signals; the bars came from a small diagnostic sample, and a pilot measures false accepts and false rejects" | That Decision-1 is never wrong, or that a score is a probability of safety |
 | "It complements Copilot Checkout and Brand Agents; Agentforce Commerce is an alternative on that stack" | That nobody else offers branded agents, or that this covers everything others don't |
 | "This build doesn't implement ACP, AP2 or UCP; adapters sit behind one boundary" | That it supports those protocols today |
@@ -78,7 +80,9 @@ The market figures are dated. Check [research/MARKET-RESEARCH.md](research/MARKE
 - **Tracing.** Prompt and reply capture in Application Insights is on by default (`AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED`), so every turn can be evaluated afterwards. Turn it off before real customer data flows. The repository's [../08-security.md](../08-security.md) still says traces carry no message text; that sentence predates the setting and is out of date.
 - **Screenshots and runs.** The deck's screenshots are unaltered captures of the deployed apps from 3 and 4 November 2026; their green (approved) and red (refused) status colours come from the apps. The deck and the film are separate live runs, so references and some numbers differ. The Travel totals happen to match ($624.50 booking total, $1,614.50 trip estimate; booking AC-XQJLHQ in the deck, AC-Q4LHXE in the film), and the film's Decision-1 scene quotes the film's own Shopping run.
 - **The film's live chapters** are real runs, recorded in a headless browser. Waits are compressed behind a "sped up for the video" badge. The cold open is cut from the film's own takes. A take was recorded again when its outcome would have contradicted the narration; in this cut, one Travel take was stopped by Decision-1, which is the safe failure. [`video/src/record_demo.js`](video/src/record_demo.js) lists the checks it applies to each take.
-- **The trust chapter** shows what the model did: it filled the cart, then declined to order. The scene after it shows what the server enforces: 12 of 12 consent-gate tests passed on 4 November 2026, on the same code as the deployed build (`shopping-concierge/tests/test_consent_gate.py`).
+- **The trust chapter** shows what the model did: it filled the cart, then declined to order. The scene after it shows what the server enforces: 12 of 12 consent-gate tests passed on 4 November 2026, run offline with an in-memory store on the deployed build's source, 439de45 (`shopping-concierge/tests/test_consent_gate.py`; the run log is in [reviews/evidence/](reviews/evidence/)). They test the server's rules, not the deployed database or a payment network.
+- **The Visa adapter.** No request has reached Visa Intelligent Commerce, and no credential has been issued for it. Separately, the merchant's Cybersource sandbox accepted a test authorization and its reversal built by this code: a processor check, not a Visa Intelligent Commerce result ([../13-visa-prerequisites.md](../13-visa-prerequisites.md)). The cold open, which the teaser also uses, carries its own caption on the payment excerpts: "Simulated payments · Visa adapter prototype tested offline only; switched off".
+- **Quality numbers.** The 31-of-31 mutation controls ran against `c952c41`, the build just before the deployed `439de45`; a second run against `439de45` was stopped after 19 of its 36 controls, all caught ([../AGENT-HANDOFF.md](../AGENT-HANDOFF.md)). The slide-16 notes say so.
 - **Things presenters may notice in the live app:**
   1. The shop grid's "Best match" badge is not always on the product with Decision-1's highest fit score, or on the agent's pick.
   2. The agent sometimes adds a laptop that Decision-1 ranked below another one, giving its own reasons.
@@ -101,9 +105,9 @@ python deck/src/make_exec.py deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry.
 pwsh deck/src/Export-Slides.ps1 -Deck deck/Trusted-Agentic-Commerce-on-Microsoft-Foundry.pptx -OutDir <png-dir>
 ```
 
-- [`deck/src/facts.js`](deck/src/facts.js) holds every market figure with its source.
+- [`deck/src/facts.js`](deck/src/facts.js) holds every market figure with its source, and `refs`, the registry of every source the speaker notes cite. Notes cite with `[@key]`; `build.js` numbers the citations per slide, appends each slide's source list, refuses an unknown key, and reports any slide whose notes cite nothing.
 - [`deck/src/capture_shots.js`](deck/src/capture_shots.js) re-captures the screenshots. It takes the app URLs as arguments; no URL is stored in this kit.
-- [`deck/src/make_exec.py`](deck/src/make_exec.py) picks each route's slides by title, so it survives renumbering.
+- [`deck/src/make_exec.py`](deck/src/make_exec.py) picks each route's slides by title, so it survives renumbering. Notes that send the presenter to an appendix are rewritten to name the main deck's slide, since a route doesn't carry it.
 
 **Diagrams:** edit the `.drawio` files in [diagrams/](diagrams/) with draw.io, then export transparent PNGs at the same pixel sizes, so the slide placement and the film's camera stay valid. `architecture.drawio` has two pages: "Slide" and "Film 16:9".
 

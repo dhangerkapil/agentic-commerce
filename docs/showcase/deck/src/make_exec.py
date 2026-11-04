@@ -24,7 +24,8 @@ ROUTES = {"executive": [
     "What is real today, and what a pilot adds",
     "A pilot you can measure",
     "Let agents shop.",
-    "Sources",
+    "Sources: market, partners and standards",
+    "Sources: Microsoft and the solution",
 ], "payments": [
     "@title",
     "Every agent purchase raises the same four questions",
@@ -37,14 +38,35 @@ ROUTES = {"executive": [
     "A pilot you can measure",
     "Let agents shop.",
     "Payments and fraud: straight answers",
-    "Sources",
+    "Sources: market, partners and standards",
+    "Sources: Microsoft and the solution",
 ]}
+
+# A footer such as "(appendix G)" or "(appendix G and H)" points at this route's own appendix, which keeps no letters.
+APPENDIX_FOOTER = re.compile(r"\(appendix [A-Z](?: and [A-Z])?\)")
+# A speaker note that sends the presenter to an appendix means the main deck's; a route may not carry that slide.
+APPENDIX_NOTE = re.compile(r"\bappendix ([A-Z])\b")
 
 
 def texts(slide):
     for shape in slide.shapes:
         if shape.has_text_frame and shape.text_frame.text.strip():
             yield shape
+
+
+def appendix_slides(prs):
+    """The main deck's slide number for each lettered appendix, read from its eyebrow."""
+    found = {}
+    for i, slide in enumerate(prs.slides, 1):
+        for shape in texts(slide):
+            m = re.fullmatch(r"(?i)appendix ([a-z])", shape.text_frame.text.strip())
+            if m:
+                found[m.group(1).upper()] = i
+    return found
+
+
+def to_main_deck(notes, where):
+    return APPENDIX_NOTE.sub(lambda m: f"appendix {m.group(1)} of the main deck (slide {where[m.group(1)]})", notes)
 
 
 def find(prs, title):
@@ -60,6 +82,7 @@ def main() -> None:
     src, dst = Path(sys.argv[1]), Path(sys.argv[2])
     route = sys.argv[3] if len(sys.argv) > 3 else "executive"
     prs = Presentation(str(src))
+    where = appendix_slides(prs)
     picks = [find(prs, t) for t in ROUTES[route]]
     if len(set(picks)) != len(picks):
         raise SystemExit(f"two route entries matched the same slide: {picks}")
@@ -89,10 +112,15 @@ def main() -> None:
                 for r in p.runs:
                     if re.fullmatch(r"(?i)appendix [a-z]", r.text):
                         r.text = r.text[:8]
-                    r.text = re.sub(r"\(appendix [A-Z]\)", "(appendix)", r.text)
+                    r.text = APPENDIX_FOOTER.sub("(appendix)", r.text)
+        if slide.has_notes_slide:
+            for p in slide.notes_slide.notes_text_frame.paragraphs:
+                for r in p.runs:
+                    if APPENDIX_NOTE.search(r.text):
+                        r.text = to_main_deck(r.text, where)
     prs.save(str(dst))
 
-    # The sidecar: the main deck's readable text for each kept slide, renumbered.
+    # The sidecar: the main deck's readable text for each kept slide, renumbered, with the same two rewrites.
     side = src.with_suffix(".txt").read_text(encoding="utf-8")
     head, *blocks = re.split(r"^--- Slide (\d+)\n", side, flags=re.M)
     by_num = {int(blocks[i]): blocks[i + 1] for i in range(0, len(blocks), 2)}
@@ -100,8 +128,8 @@ def main() -> None:
            f"speaker notes, slide by slide.\nCut by docs/showcase/deck/src/make_exec.py from the main deck's sidecar. "
            f"This is the readable copy that the repository's scans read.\n"]
     for new, old in enumerate(picks, 1):
-        body = re.sub(r"\(appendix [A-Z]\)", "(appendix)", by_num[old + 1])
-        out.append(f"--- Slide {new}\n{body}")
+        body, sep, notes = by_num[old + 1].partition("\nNotes:\n")
+        out.append(f"--- Slide {new}\n{APPENDIX_FOOTER.sub('(appendix)', body)}{sep}{to_main_deck(notes, where)}")
     dst.with_suffix(".txt").write_text("\n".join(out), encoding="utf-8")
     print(f"wrote {dst} ({len(picks)} slides: main deck {', '.join(str(p + 1) for p in picks)}) and its sidecar")
 

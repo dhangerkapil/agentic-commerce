@@ -65,7 +65,7 @@ The film reviewer and the external film review both reviewed an earlier 6:10 cut
 
 | # | Severity | Finding | What changed |
 |---|---|---|---|
-| 1 | Blocker | The trust test showed the model declining, but the narration and the callout credited the server. | The clip now says only what it shows: "it declines to place the order". A new scene follows it: "The model declined. The server guarantees it." It lists eight named server refusals with their automated tests, 12 of 12 passed on 4 November 2026 on the same code as the deployed build. |
+| 1 | Blocker | The trust test showed the model declining, but the narration and the callout credited the server. | The clip now says only what it shows: "it declines to place the order". A new scene follows it: "The model declined. The server enforces the rule." It lists eight named server refusals with their automated tests: 12 of 12 passed offline, with an in-memory store, on 4 November 2026, on the deployed build's source (439de45). |
 | 2 | Blocker | The captioned copy was an older cut that still said "independent" review. | Both copies are encoded from the same final master and run 7:45.5. The word is gone. |
 | 3 | Major | The voice is synthetic and not disclosed; "not a supported Microsoft product" showed for about a second. | The title card and the end card disclose an AI-generated voice (Azure AI Speech). The status note now stays on screen for about ten seconds. |
 | 4 | Major | The approval came from a button that sends fixed text, while the receipt says "in your own words". | The shopper and the traveller type their approvals ("Yes, please place the order."), and the narration says "typed in a later message" and "in their own words". |
@@ -111,15 +111,36 @@ The simple architecture leads the main story (slide 14). The detailed one is app
 The external review read the 26-slide deck, the first film and 20 primary market sources. Its verdict: "worth a discovery meeting, not yet a convincing decision to fund a pilot". Each finding was accepted and implemented:
 - **Travel scope (C1, S1, V1).** The deck and the film use a typed five-night, one-way request, with matching dates, items and receipts.
 - **Comparison (C2, S3).** The "covers all seven" category matrix is gone. Slide 17 is now "Buy, build or combine": named offerings, where each fits, and how each relates to this reference, with no scores. The claim that no one else gives brands their own agent is gone.
-- **Payment claims (C3, S2, V3).** "Money never moves twice", "exactly once" and "never spend" are replaced with what this build does: one payment attempt per purchase, and an unknown outcome held for reconciliation. The Visa work is an offline-tested adapter prototype that has never called Visa.
+- **Payment claims (C3, S2, V3).** "Money never moves twice", "exactly once" and "never spend" are replaced with what this build does: one payment attempt per purchase, and an unknown outcome held for reconciliation. The Visa work is an offline-tested adapter prototype that has never called Visa Intelligent Commerce. (A separate Cybersource sandbox authorization and its reversal, built by this code, was a processor check, not a Visa Intelligent Commerce result.)
 - **Decision-1 (C4, S8, V8).** Scores are signals, not certainty. The bars came from a small diagnostic sample, and a pilot measures false accepts and false rejects. Slide 10's qualification is larger.
 - **Value and pilot (C5, S4, V6).** A new slide 21 is a pilot scorecard: one journey, five measures against a baseline, who brings what, thresholds agreed in advance, and a go or no-go decision. The film's close asks for an envisioning workshop.
-- **Trust proof (C6, S5, V2).** Slide 9 separates the model declining from a replayed approval that still made one order, and names the server tests. The film adds the gate scene.
+- **Trust proof (C6, S5, V2).** Slide 9 separates the model declining from a replayed approval that still made one order, and names the server tests. The film adds the gate scene. Wherever the gate tests appear (slides 9 and 25, both short decks, the film's gate scene and the teaser), they are labelled as run offline with an in-memory store, on source 439de45, on 4 November 2026, and the notes cite the run log in [evidence/](evidence/).
 - **Cold open and teaser (C7, V5).** The film opens on the live outcome, and a 70-second teaser is cut for forwarding.
-- **Diagrams and legibility (C8, S7).** HD diagrams, the simple architecture in the main story and the detail in the appendix, an 11-slide executive deck, and (after the customer role-play) a 12-slide payments deck.
+- **Diagrams and legibility (C8, S7).** HD diagrams, the simple architecture in the main story and the detail in the appendix, a 12-slide executive deck, and (after the customer role-play) a 13-slide payments deck, each ending with the two sources slides.
 - **Market accuracy (C9).** The 7% survey population, distinct stat types (forecast, referral traffic, survey), and OpenAI's March 2026 shift to discovery with merchant checkout.
 - **Boundaries (C10, S6, S9).** Demo identity, the unsigned export, the Visa prototype and the cost answer are stated where each claim is made.
 - **Next step (C11).** "Ask your Microsoft account team for an envisioning workshop: one journey, its guardrails and a pilot scorecard." No contact or URL is invented.
+
+## 6. Later Codex rounds, and the cited speaker notes
+
+The Codex review kept checking the exported files every 30 minutes. Its last residual findings were fixed in the final cut:
+- **C9.** Slide 2 now reads "in a survey of 3,328 US and UK adults about fashion and sportswear", without presenting 3,328 as the exact base of the 7%.
+- **TR1.** Appendix F keeps a known partial booking (flight ticketed, hotel unavailable) explicit, with owned recovery or compensation. Only a genuinely uncertain supplier outcome is reconciled.
+- **C2.** Slide 17's footer covers Sep 2025 to Jul 2026, and the research companion lists the Brand agents overview (updated 17 July 2026).
+- **N1.** In the short decks, a note that points to appendix A now names the main deck's slide 24.
+- **N2.** The closing notes no longer cite the 7% statistic, which the payments deck doesn't carry, and they ask for the same envisioning workshop as the slide.
+- **T2.** The cold open, which the teaser reuses, captions its payment excerpts "Simulated payments · Visa adapter prototype tested offline only; switched off", so the teaser stands alone.
+- **D1, optional.** The film's recovery card now reads "An owned recovery reads the payment record", matching the deck's notes.
+
+Every slide's speaker notes now cite their sources: numbered markers in the text, and the slide's own source list at the end, so a slide keeps its citations when it is copied into a shorter deck. There are 60 sources: 37 public ones, with dates and URLs, all checked on 4 November 2026, and 23 pieces of dated, scoped evidence from this solution (captures of the deployed apps, the consent-gate run log, tests, code and records). Appendices G and H list the public ones. Citing every claim turned up six statements that needed tightening:
+- The 31-of-31 mutation controls ran against `c952c41`, the build just before the deployed `439de45`. A second run against `439de45` was stopped after 19 of 36 controls, all caught.
+- "Never called Visa" became "never called Visa Intelligent Commerce", because a separate Cybersource sandbox authorization and reversal did take place.
+- "Tokens are signed in Key Vault" became a description of the switched-off rail's signing design: a digest in, a signature out.
+- The live journeys were re-verified on 3 and 4 November, not only on 3 November.
+- The PYMNTS merchant figure now names its sample (1,185 merchants) and its sponsor (Visa Acceptance Solutions). Two uncited industry-gap claims were removed.
+- A stop by Decision-1 is shown in the agent console, not the trust panel.
+
+A separate visual reviewer then checked every changed slide. It found no blockers. The one major finding was slide 9's screenshot cutting a line of the agent's reply in half; it was re-cropped to the full reply. Two punctuation slips and slide 4's appendix pointer were also fixed.
 
 ## What was deliberately not changed
 

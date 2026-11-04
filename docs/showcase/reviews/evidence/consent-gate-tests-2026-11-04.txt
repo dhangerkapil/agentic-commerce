@@ -1,0 +1,83 @@
+Consent-gate test run: the evidence behind '12 of 12 passed' in the deck, the film and the teaser.
+
+Started:        2026-11-04 03:03:25 -05:00
+Command:        python -m pytest -p no:cacheprovider -q -rA <the nine tests below>  (run in shopping-concierge/)
+Exit code:      0
+Repository:     HEAD 4b0c4ef; shopping-concierge/src and shopping-concierge/tests differ from the deployed build 439de45 by: nothing; uncommitted changes there: none
+Scope:          offline. tests/conftest.py sets AC_OFFLINE=1 (the rule-based planner, no model calls) and the store is in memory
+                (COSMOS_ENDPOINT unset). This tests the server's consent rules, not the deployed Cosmos DB or any payment network.
+Redacted:       local temporary-folder paths in the warnings below read <pytest temp dir>; nothing else was changed.
+
+Result, one line per test case (the one-cent reprice test runs four cases):
+
+PASSED tests/test_consent_gate.py::test_requesting_and_confirming_in_one_turn_writes_nothing
+PASSED tests/test_consent_gate.py::test_an_affirmative_turn_carrying_injection_signals_is_not_consent
+PASSED tests/test_consent_gate.py::test_a_basket_that_changes_contents_at_the_same_price_invalidates_consent
+PASSED tests/test_consent_gate.py::test_a_one_cent_reprice_is_refused_whatever_the_amount[was-allowed]
+PASSED tests/test_consent_gate.py::test_a_one_cent_reprice_is_refused_whatever_the_amount[was-allowed-larger]
+PASSED tests/test_consent_gate.py::test_a_one_cent_reprice_is_refused_whatever_the_amount[was-refused]
+PASSED tests/test_consent_gate.py::test_a_one_cent_reprice_is_refused_whatever_the_amount[was-refused-carry]
+PASSED tests/test_consent_gate.py::test_consent_given_in_one_conversation_does_not_carry_into_another
+PASSED tests/test_consent_gate.py::test_a_second_shopper_cannot_order_the_first_ones_cart
+PASSED tests/test_consent_gate.py::test_an_expired_confirmation_is_refused_even_while_it_is_still_stored
+PASSED tests/test_consent_gate.py::test_a_second_confirmation_replayed_after_the_order_is_refused
+PASSED tests/test_consent_gate.py::test_a_replay_of_a_complete_order_is_still_one_sale
+
+Full pytest output follows.
+----------------------------------------------------------------------
+............                                                             [100%]
+=================================== PASSES ====================================
+__________ test_requesting_and_confirming_in_one_turn_writes_nothing __________
+----------------------------- Captured log setup ------------------------------
+WARNING  shopping_concierge.telemetry:telemetry.py:1347 APPLICATIONINSIGHTS_CONNECTION_STRING unset — spans stay local (<pytest temp dir>\test_requesting_and_confirming0\telemetry\shopping-events.jsonl). Evaluations and KPIs are unaffected.
+WARNING  shopping_concierge.planner:planner.py:1086 AC_OFFLINE=1 — rule-based planner, no model calls.
+------------------------------ Captured log call ------------------------------
+WARNING  shopping_concierge.store:store.py:539 store: in-memory (COSMOS_ENDPOINT unset). State is per-process and is lost on restart. Not a deployment configuration.
+_____ test_an_affirmative_turn_carrying_injection_signals_is_not_consent ______
+----------------------------- Captured log setup ------------------------------
+WARNING  shopping_concierge.planner:planner.py:1086 AC_OFFLINE=1 — rule-based planner, no model calls.
+------------------------------ Captured log call ------------------------------
+WARNING  shopping_concierge.store:store.py:539 store: in-memory (COSMOS_ENDPOINT unset). State is per-process and is lost on restart. Not a deployment configuration.
+__ test_a_basket_that_changes_contents_at_the_same_price_invalidates_consent __
+----------------------------- Captured log setup ------------------------------
+WARNING  shopping_concierge.planner:planner.py:1086 AC_OFFLINE=1 — rule-based planner, no model calls.
+------------------------------ Captured log call ------------------------------
+WARNING  shopping_concierge.store:store.py:539 store: in-memory (COSMOS_ENDPOINT unset). State is per-process and is lost on restart. Not a deployment configuration.
+_____ test_consent_given_in_one_conversation_does_not_carry_into_another ______
+----------------------------- Captured log setup ------------------------------
+WARNING  shopping_concierge.planner:planner.py:1086 AC_OFFLINE=1 — rule-based planner, no model calls.
+------------------------------ Captured log call ------------------------------
+WARNING  shopping_concierge.store:store.py:539 store: in-memory (COSMOS_ENDPOINT unset). State is per-process and is lost on restart. Not a deployment configuration.
+___________ test_a_second_shopper_cannot_order_the_first_ones_cart ____________
+----------------------------- Captured log setup ------------------------------
+WARNING  shopping_concierge.planner:planner.py:1086 AC_OFFLINE=1 — rule-based planner, no model calls.
+------------------------------ Captured log call ------------------------------
+WARNING  shopping_concierge.store:store.py:539 store: in-memory (COSMOS_ENDPOINT unset). State is per-process and is lost on restart. Not a deployment configuration.
+____ test_an_expired_confirmation_is_refused_even_while_it_is_still_stored ____
+----------------------------- Captured log setup ------------------------------
+WARNING  shopping_concierge.planner:planner.py:1086 AC_OFFLINE=1 — rule-based planner, no model calls.
+------------------------------ Captured log call ------------------------------
+WARNING  shopping_concierge.store:store.py:539 store: in-memory (COSMOS_ENDPOINT unset). State is per-process and is lost on restart. Not a deployment configuration.
+_______ test_a_second_confirmation_replayed_after_the_order_is_refused ________
+----------------------------- Captured log setup ------------------------------
+WARNING  shopping_concierge.planner:planner.py:1086 AC_OFFLINE=1 — rule-based planner, no model calls.
+------------------------------ Captured log call ------------------------------
+WARNING  shopping_concierge.store:store.py:539 store: in-memory (COSMOS_ENDPOINT unset). State is per-process and is lost on restart. Not a deployment configuration.
+_____________ test_a_replay_of_a_complete_order_is_still_one_sale _____________
+----------------------------- Captured log setup ------------------------------
+WARNING  shopping_concierge.planner:planner.py:1086 AC_OFFLINE=1 — rule-based planner, no model calls.
+------------------------------ Captured log call ------------------------------
+WARNING  shopping_concierge.store:store.py:539 store: in-memory (COSMOS_ENDPOINT unset). State is per-process and is lost on restart. Not a deployment configuration.
+=========================== short test summary info ===========================
+PASSED tests/test_consent_gate.py::test_requesting_and_confirming_in_one_turn_writes_nothing
+PASSED tests/test_consent_gate.py::test_an_affirmative_turn_carrying_injection_signals_is_not_consent
+PASSED tests/test_consent_gate.py::test_a_basket_that_changes_contents_at_the_same_price_invalidates_consent
+PASSED tests/test_consent_gate.py::test_a_one_cent_reprice_is_refused_whatever_the_amount[was-allowed]
+PASSED tests/test_consent_gate.py::test_a_one_cent_reprice_is_refused_whatever_the_amount[was-allowed-larger]
+PASSED tests/test_consent_gate.py::test_a_one_cent_reprice_is_refused_whatever_the_amount[was-refused]
+PASSED tests/test_consent_gate.py::test_a_one_cent_reprice_is_refused_whatever_the_amount[was-refused-carry]
+PASSED tests/test_consent_gate.py::test_consent_given_in_one_conversation_does_not_carry_into_another
+PASSED tests/test_consent_gate.py::test_a_second_shopper_cannot_order_the_first_ones_cart
+PASSED tests/test_consent_gate.py::test_an_expired_confirmation_is_refused_even_while_it_is_still_stored
+PASSED tests/test_consent_gate.py::test_a_second_confirmation_replayed_after_the_order_is_refused
+PASSED tests/test_consent_gate.py::test_a_replay_of_a_complete_order_is_still_one_sale

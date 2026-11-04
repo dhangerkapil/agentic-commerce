@@ -43,13 +43,29 @@ const w1 = beat("cold", "co2").start;
 const w2 = beat("cold", "co3").start - beat("cold", "co2").start;
 const w3 = cold.duration - beat("cold", "co3").start;
 const a = 2.3;
+// The fifth field marks the payment excerpts, which carry their own disclosure (see withNote).
 const segments = [
   ["shop", at("shop", "s1", 0.1), a, "the request, run live (sped-up badge)"],
   ["shop", beat("shop", "s1x").end + 0.2 - (w1 - a), w1 - a, "the fit scores, the top pick, then its reasons"],
-  ["shop", ph("shop", "s3", "bound to", -0.2), w2 / 2, "the purchase mandate and what it is bound to"],
-  ["shop", at("shop", "s5", 0.9), w2 / 2, "the confirmed order and its recorded checks"],
+  ["shop", ph("shop", "s3", "bound to", -0.2), w2 / 2, "the purchase mandate and what it is bound to", true],
+  ["shop", at("shop", "s5", 0.9), w2 / 2, "the confirmed order and its recorded checks", true],
   ["trust", ph("trust", "x2", "But it declines", -0.3), w3, "the agent declining to place the order"],
 ];
+
+// The teaser is often watched on its own, so the mandate and order excerpts say what is real about payments, in a
+// caption styled like the recording's own and stacked just above it (that caption's top-left is TAG_LEFT, TAG_TOP).
+const NOTE = "Simulated payments \u00b7 Visa adapter prototype tested offline only; switched off";
+const TAG_LEFT = 25, TAG_TOP = 1025, NOTE_H = 32;
+const noteText = (x, y, fill) => `<text x="${x}" y="${y}" font-family="Segoe UI" font-weight="600" font-size="16.5" letter-spacing="0.45" fill="${fill}">${NOTE}</text>`;
+let notePill = null;
+async function withNote(src) {
+  if (!notePill) {
+    const probe = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="40">${noteText(0, 26, "#000")}</svg>`)).png().trim().toBuffer({ resolveWithObject: true });
+    const w = probe.info.width + 28;
+    notePill = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${NOTE_H}"><rect width="${w}" height="${NOTE_H}" rx="8" fill="#1b2a41" fill-opacity="0.93"/>${noteText(14, 21.6, "#e8eef8")}</svg>`)).png().toBuffer();
+  }
+  return sharp(src).composite([{ input: notePill, left: TAG_LEFT, top: TAG_TOP - 6 - NOTE_H }]).jpeg({ quality: 92 }).toBuffer();
+}
 
 (async () => {
   const dir = path.join(work, "frames", "cold");
@@ -65,7 +81,7 @@ const segments = [
   };
   const raw = async (file) => sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   let prev = null;
-  for (const [sc, t0, len, what] of segments) {
+  for (const [sc, t0, len, what, note] of segments) {
     let frames = cut(sc, t0, len);
     if (!frames.length) throw new Error(`no frames for ${sc} at ${t0}`);
     if (prev) {
@@ -74,7 +90,8 @@ const segments = [
       for (let k = 1; k <= XFADE; k++) {
         const x = k / (XFADE + 1), px = Buffer.alloc(A.data.length);
         for (let i = 0; i < px.length; i++) px[i] = Math.round(A.data[i] * (1 - x) + B.data[i] * x);
-        await put(await sharp(px, { raw: A.info }).jpeg({ quality: 92 }).toBuffer(), 1 / FPS);
+        const blend = await sharp(px, { raw: A.info }).jpeg({ quality: 92 }).toBuffer();
+        await put(note ? await withNote(blend) : blend, 1 / FPS);
       }
       let skip = XFADE / FPS;
       while (skip > 1e-6 && frames.length > 1) {
@@ -83,9 +100,9 @@ const segments = [
         if (frames[0].dur <= 1e-6) frames.shift();
       }
     }
-    for (const f of frames) await put(f.file, f.dur);
+    for (const f of frames) await put(note ? await withNote(f.file) : f.file, f.dur);
     prev = frames.at(-1).file;
-    console.log(`${sc.padEnd(6)} ${t0.toFixed(2).padStart(7)}s +${len.toFixed(2)}s  ${what}`);
+    console.log(`${sc.padEnd(6)} ${t0.toFixed(2).padStart(7)}s +${len.toFixed(2)}s  ${what}${note ? "  [payment note]" : ""}`);
   }
   const total = list.reduce((s, f) => s + f.dur, 0);
   fs.writeFileSync(path.join(dir, "list.ffconcat"),

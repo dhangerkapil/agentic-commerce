@@ -2,6 +2,8 @@
 
 Three buyer personas reviewed the near-final kit independently: the executive deck, the full deck with speaker notes, the film's script with timestamps, and its contact sheets. Each was briefed to be candid and specific, to tie every point to a slide or a timestamp, and to decide whether they would buy. They are AI personas, not customers, and they name no real company.
 
+> **Editor's note, 4 November 2026.** The quotes below are of the kit as these personas read it, and slide numbers refer to that version. Since then, "never called Visa" reads "never called Visa Intelligent Commerce", because a separate Cybersource sandbox authorization and reversal, a processor check, did take place. The gate tests are labelled as run offline with an in-memory store. Each short deck now ends with two sources slides, and every slide's speaker notes cite their sources. [ADVERSARIAL-REVIEW.md](ADVERSARIAL-REVIEW.md) lists every change.
+
 ## The verdicts
 
 | Persona | Verdict | What would move them to a funded pilot |

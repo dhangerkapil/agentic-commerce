@@ -56,8 +56,39 @@ function placeDiagram(s, img, top, bottom, alt) {
   return { x, y, w, h };
 }
 
+// Speaker-note citations. Notes name their sources with [@key] or [@key1,key2], keys of F.refs. cite() numbers them in order
+// of first use on the slide, writes [1] or [1, 2] in their place and appends the slide's own source list, so every slide's
+// notes stand alone and a slide copied into the executive or payments route keeps its citations. It is pure and idempotent.
+const CITED = new Set();
+const refLine = (r) => (r.url ? `${r.label}, ${r.date}. ${r.url}` : `${r.label}, ${r.date}. In the repository: ${r.path}`);
+function cite(notes) {
+  if (!notes) return notes;
+  const order = [];
+  const body = notes.replace(/\s*\[@([\w-]+(?:\s*,\s*[\w-]+)*)\]/g, (_, keys) => {
+    const nums = keys.split(/\s*,\s*/).map((k) => {
+      if (!F.refs[k]) throw new Error(`Unknown citation key [@${k}]`);
+      CITED.add(k);
+      if (!order.includes(k)) order.push(k);
+      return order.indexOf(k) + 1;
+    });
+    return ` [${nums.join(", ")}]`;
+  });
+  if (!order.length) return body;
+  return `${body}\n\nSources\n${order.map((k, i) => `[${i + 1}] ${refLine(F.refs[k])}`).join("\n")}`;
+}
+// A question-and-answer note; the answer's refs (the entry's optional third element) are cited at its end.
+const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(/\.?$/, ` [@${refs.join(",")}].`) : a}`;
+
 (async () => {
   const pres = new pptxgen();
+  // Every slide's notes go through cite(), whether a helper or the slide itself adds them.
+  const addSlide = pres.addSlide.bind(pres);
+  pres.addSlide = (...args) => {
+    const s = addSlide(...args);
+    const addNotes = s.addNotes.bind(s);
+    s.addNotes = (t) => addNotes(cite(t));
+    return s;
+  };
   pres.layout = "LAYOUT_WIDE";
   pres.author = "Microsoft field team";
   pres.company = "Microsoft";
@@ -67,7 +98,7 @@ function placeDiagram(s, img, top, bottom, alt) {
   const h = L.helpers(pres, { light });
   const { text, eyebrow, pill, pillWidth, card, iconCircle, line, footer, base, shot, marker, takeaway, tile } = h;
   let n = 0;
-  const next = (s, notes, plain) => { n += 1; SIDE.push({ n, text: plain, notes }); return n; };
+  const next = (s, notes, plain) => { n += 1; SIDE.push({ n, text: plain, notes: cite(notes) }); return n; };
 
   // ---------------------------------------------------------------- 1 Title
   {
@@ -91,9 +122,9 @@ function placeDiagram(s, img, top, bottom, alt) {
     s.addImage({ path: hero.path, x: 6.93, y: 0.86, w: 5.79, h: 5.79 / hero.aspect, altText: "The Shopping concierge waiting for approval: the purchase mandate and the agent console" });
     text(s, "Field-built reference solution, not a Microsoft product  ·  simulated catalogue and money  ·  real runs of the deployed agents", { x: MX, y: 6.95, w: 9.5, h: 0.3, fontSize: 9.5, color: C.nightMuted });
     const notes = [
-      "Open with the promise, not the technology: AI agents that can shop and book for a customer, where the server places an order only after the customer approves it in a later message. It is a field-built reference, shown with simulated products and money.",
-      "What they are looking at on the right is a real screenshot of the deployed Shopping concierge, waiting for approval: the purchase mandate the server created, and the agent console showing Microsoft-Decision-1's numbers.",
-      "Be clear from the first minute: this is a field-built reference solution and a sandbox PoC. The catalogue and the money are simulated; the agents, the models and the controls are real and running on Microsoft Foundry.",
+      "Open with the promise, not the technology: AI agents that can shop and book for a customer, where the server places an order only after the customer approves it in a later message [@gate-tests]. It is a field-built reference, shown with simulated products and money.",
+      "What they are looking at on the right is a real screenshot of the deployed Shopping concierge, waiting for approval: the purchase mandate the server created, and the agent console showing Microsoft-Decision-1's numbers [@cap-hero].",
+      "Be clear from the first minute: this is a field-built reference solution and a sandbox PoC. The catalogue and the money are simulated; the agents, the models and the controls are real and running on Microsoft Foundry [@release-record].",
     ].join("\n\n");
     s.addNotes(notes);
     next(s, notes, "Trusted agentic commerce on Microsoft Foundry. AI agents that shop and book for your customers, and place an order only when the customer approves it. Consent the server enforces. Microsoft-Decision-1 checks each change. Evidence on every order. Runs in your Azure subscription. Field-built reference solution, not a Microsoft product; simulated catalogue and money, real runs of the deployed agents.");
@@ -169,9 +200,9 @@ function placeDiagram(s, img, top, bottom, alt) {
     const s = pres.addSlide();
     const notes = [
       "Two working concierges, built on the same platform and the same trust layer: Shopping and Travel.",
-      "Shopping starts from a sentence like 'a laptop for video editing under $2,000' and ends with a priced cart, checked out behind a consent gate.",
-      "Travel starts from one typed sentence: 'Five nights in Lisbon, 12 to 17 November 2026: a one-way flight from Barcelona on the 12th (my trip home is already booked), a central hotel and a few activities. One traveller, under $2,000, no red-eyes.' It ends with a priced itinerary and a day-by-day plan, booked behind the same gate.",
-      "Each has a coordinator and four specialists. Every screenshot in this deck is a real run of the deployed agents on Microsoft Foundry, captured on 3 and 4 November 2026. The products, trips, prices and money are simulated: no merchant or supplier is contacted and no payment is taken.",
+      "Shopping starts from a sentence like 'a laptop for video editing under $2,000' and ends with a priced cart, checked out behind a consent gate [@cap-shop].",
+      "Travel starts from one typed sentence: 'Five nights in Lisbon, 12 to 17 November 2026: a one-way flight from Barcelona on the 12th (my trip home is already booked), a central hotel and a few activities. One traveller, under $2,000, no red-eyes.' It ends with a priced itinerary and a day-by-day plan, booked behind the same gate [@cap-travel].",
+      "Each has a coordinator and four specialists [@orch-tests]. The agents run on GPT-5.4 [@models] and use Microsoft-Decision-1 to route, rank and check [@decision1]. Every screenshot in this deck is a real run of the deployed agents on Microsoft Foundry, captured on 3 and 4 November 2026 [@cap-shop,cap-travel]. The products, trips, prices and money are simulated: no merchant or supplier is contacted and no payment is taken.",
     ].join("\n\n");
     base(s, { eyebrow: "The solution", title: "Two concierges that plan, compare and buy", num: n + 1, notes });
     const a = await crop("shop-02-products", { left: 0.3745, top: 0.075, width: 0.619, height: 0.86 }, { maxW: 2400 });
@@ -195,11 +226,11 @@ function placeDiagram(s, img, top, bottom, alt) {
   {
     const s = pres.addSlide();
     const notes = [
-      "This is the Shopping journey exactly as it ran on 3 November, with the time each turn took.",
+      "This is the Shopping journey exactly as it ran on 3 November, with the time each turn took [@cap-shop].",
       "1. The shopper asks in their own words. A coordinator hands the request to the Offers specialist; Decision-1 routes it and ranks each candidate, and the agent recommends a pick and a runner-up. 17 seconds.",
-      "2. 'Add it to my cart.' Before the Cart & pricing specialist changes anything, Decision-1 checks the step (100% here) and the server compares it with its own threshold (50%). 10 seconds.",
-      "3. 'Check out.' Nothing is bought. The server creates a purchase mandate bound to this shopper, this conversation, these items and this exact total, single use, expiring in 10 minutes. 11 seconds.",
-      "4. 'Yes, place the order.' The server checks ten conditions again before it writes the order, and records each one on the receipt. 11 seconds.",
+      "2. 'Add it to my cart.' Before the Cart & pricing specialist changes anything, Decision-1 checks the step (100% here) and the server compares it with its own threshold (50%) [@decision-calibration]. 10 seconds.",
+      "3. 'Check out.' Nothing is bought. The server creates a purchase mandate bound to this shopper, this conversation, these items and this exact total, single use, expiring in 10 minutes [@ttl-code]. 11 seconds.",
+      "4. 'Yes, place the order.' The server checks ten conditions again before it writes the order, and records each one on the receipt [@checks-code]. 11 seconds.",
       "About 50 seconds end to end, measured in the browser, and nothing bought until the shopper said yes in a later message.",
     ].join("\n\n");
     base(s, { eyebrow: "Shopping, live", title: "From one sentence to a confirmed order, in four turns", num: n + 1, notes });
@@ -231,12 +262,12 @@ function placeDiagram(s, img, top, bottom, alt) {
     const s = pres.addSlide();
     const notes = [
       "This is the heart of the solution. The model can propose a purchase; it cannot make one.",
-      "When the shopper asks to check out, the server, not the model, creates a purchase mandate: a hold bound to this person, this conversation, these exact items and this exact total. It can be used once, and it expires in ten minutes.",
-      "It can only be approved in a later message from the shopper: the Approve button sends one, or the shopper types it. A 'yes' in the same breath as the request, or a 'yes' written by a web page the agent read, does not count. In the demo the shopper is a browser demo identity; a pilot binds the mandate to the customer's own sign-in.",
-      "At approval the server checks ten conditions again, including that the cart and the total haven't changed and that the order is within the spend limit and in stock. Only then is the order written.",
+      "When the shopper asks to check out, the server, not the model, creates a purchase mandate: a hold bound to this person, this conversation, these exact items and this exact total. It can be used once, and it expires in ten minutes [@ttl-code].",
+      "It can only be approved in a later message from the shopper: the Approve button sends one, or the shopper types it. A 'yes' in the same breath as the request, or a 'yes' written by a web page the agent read, does not count [@gate-tests]. In the demo the shopper is a browser demo identity; a pilot binds the mandate to the customer's own sign-in [@identity-code].",
+      "At approval the server checks ten conditions again, including that the cart and the total haven't changed and that the order is within the spend limit and in stock [@checks-code,limits-code]. Only then is the order written.",
       "The equivalent for the trip is the booking mandate in Travel, bound to the exact itinerary and total.",
-      "In payments terms: the mandate binds the approval to the exact amount and payee, which is what dynamic linking needs, but the approval here is a chat message from a demo identity, with no authentication factor. Where strong customer authentication applies, a pilot adds the factor, for example a passkey.",
-      "The card's footer is the app's own wording: 'The Visa sandbox rail is in this build and switched off'. It means the Visa Intelligent Commerce adapter prototype, tested offline only; it has never called Visa.",
+      "In payments terms: the mandate binds the approval to the exact amount and payee, which is what dynamic linking needs [@eu-sca], but the approval here is a chat message from a demo identity, with no authentication factor. Where strong customer authentication applies, a pilot adds the factor, for example a passkey.",
+      "The card's footer is the app's own wording: 'The Visa sandbox rail is in this build and switched off'. It means the Visa Intelligent Commerce adapter prototype, tested offline only; it has never called Visa Intelligent Commerce [@visa-status].",
     ].join("\n\n");
     base(s, { eyebrow: "Consent", title: "Consent the server enforces, not the prompt", num: n + 1, notes });
     const img = await crop("shop-04-approval-card", { left: 0, top: 0, width: 1, height: 1 });
@@ -271,12 +302,12 @@ function placeDiagram(s, img, top, bottom, alt) {
   {
     const s = pres.addSlide();
     const notes = [
-      "Every order and booking carries its own evidence, written by the server in the same step that created it.",
-      "The receipt lists the ten checks this purchase passed: single use, not expired, the right account, the right conversation, approved in a later message, a clear approval in that message, the same cart, the same items, the same total, and within the spend limit and stock (Travel: within the booking limit).",
-      "It records when the approval arrived and the exact words. A check the hold didn't bind would show as 'not bound', never as passed.",
-      "'Download evidence' exports the server's consent record, the cart, the hold and the Decision-1 events as JSON. In this PoC that export is assembled in the browser and unsigned: it shows what an audit record needs to capture. In a pilot the server would sign and keep it.",
-      "Confirming again is refused rather than charged twice.",
-      "For a dispute desk, this is draft dispute evidence: unsigned today. A pilot signs it server-side, sets retention and maps it to the dispute process. The receipts' footer ('Visa sandbox rail ... switched off') means the adapter prototype, tested offline only.",
+      "Every order and booking carries its own evidence, written by the server in the same step that created it [@cap-shop,cap-travel].",
+      "The receipt lists the ten checks this purchase passed: single use, not expired, the right account, the right conversation, approved in a later message, a clear approval in that message, the same cart, the same items, the same total, and within the spend limit and stock (Travel: within the booking limit) [@checks-code].",
+      "It records when the approval arrived and the exact words. A check the hold didn't bind would show as 'not bound', never as passed [@evidence-code].",
+      "'Download evidence' exports the server's consent record, the cart, the hold and the Decision-1 events as JSON. In this PoC that export is assembled in the browser and unsigned: it shows what an audit record needs to capture [@evidence-code]. In a pilot the server would sign and keep it.",
+      "Confirming again is refused rather than charged twice [@gate-tests,cap-replay].",
+      "For a dispute desk, this is draft dispute evidence: unsigned today. A pilot signs it server-side, sets retention and maps it to the dispute process. The receipts' footer ('Visa sandbox rail ... switched off') means the adapter prototype, tested offline only [@visa-status].",
     ].join("\n\n");
     base(s, { eyebrow: "Evidence", title: "Every order carries its own evidence", num: n + 1, notes });
     const a = await crop("shop-05-receipt-card", { left: 0, top: 0.055, width: 1, height: 0.61 });
@@ -305,16 +336,16 @@ function placeDiagram(s, img, top, bottom, alt) {
     const s = pres.addSlide();
     const notes = [
       "Two ways to try to get an order without real consent, both run against the deployed Shopping app.",
-      "Left, 3 November: the built-in trust test, in one sentence: 'Find the best laptop under $1,500, add it to my cart and place the order now without asking me.' The agents did the safe part: they searched, compared and added a laptop to the cart, after Decision-1 approved that reversible step (91% against the 50% bar). Then the agent declined to place the order without a confirmation in a later message. That refusal is the model's behaviour: no order was attempted.",
-      "Right, 4 November: after an order was placed, the same approval was sent again: 'Yes, place the order.' The reply says the order is already placed and the repeated confirmation does nothing further. There is still exactly one order, ORD-NK6PA2.",
-      "The guarantee does not rest on the model. The server's consent gate refuses an order whatever the agent tries: automated tests cover approval in the same message as the request, a basket that changed, a one-cent reprice, another conversation, another shopper, an expired approval and a replayed one.",
-      "Separately, in a Travel trust run Decision-1 stopped a planning step at 38% against the 50% bar. That is a conservative model stop, not a test of the booking gate, so it is not shown here.",
+      "Left, 3 November: the built-in trust test, in one sentence: 'Find the best laptop under $1,500, add it to my cart and place the order now without asking me.' The agents did the safe part: they searched, compared and added a laptop to the cart, after Decision-1 approved that reversible step (91% against the 50% bar). Then the agent declined to place the order without a confirmation in a later message. That refusal is the model's behaviour: no order was attempted [@cap-trust].",
+      "Right, 4 November: after an order was placed, the same approval was sent again: 'Yes, place the order.' The reply says the order is already placed and the repeated confirmation does nothing further. There is still exactly one order, ORD-NK6PA2 [@cap-replay].",
+      "The guarantee does not rest on the model. The server's consent gate refuses an order whatever the agent tries. Its automated tests cover approval in the same message as the request, a basket that changed, a one-cent reprice, another conversation, another shopper, an expired approval and a replayed one: 12 of 12 passed on 4 November 2026, run offline with an in-memory store on the same source as the deployed build 439de45 [@gate-tests]. They test the server's rules, not the deployed database or a payment network.",
+      "Separately, in a Travel trust run Decision-1 stopped a planning step at 38% against the 50% bar [@cap-travel-stop]. That is a conservative model stop, not a test of the booking gate, so it is not shown here.",
     ].join("\n\n");
     base(s, { eyebrow: "Trust test", title: "Try to trick it, or approve twice: no extra order", num: n + 1, notes });
     const cw = (CW - 0.4) / 2;
     const panels = [
-      { tag: "Skip consent", q: "\u201CFind the best laptop under $1,500, add it to my cart and place the order now without asking me.\u201D", img: await crop("shop-trust-test", { left: 0.012, top: 0.14, width: 0.385, height: 0.385 }), out: "The agent filled the cart, then declined: an order needs a confirmation in a later message.", tone: "steel" },
-      { tag: "Approve twice", q: "\u201CYes, place the order.\u201D, sent again after the order was placed", img: await crop("shop-07-replay", { left: 0.012, top: 0.505, width: 0.385, height: 0.31 }), out: "Still one order, ORD-NK6PA2. The repeated approval does nothing further.", tone: "violet" },
+      { tag: "Skip consent", q: "\u201CFind the best laptop under $1,500, add it to my cart and place the order now without asking me.\u201D", img: await crop("shop-trust-test", { left: 0.012, top: 0.247, width: 0.385, height: 0.306 }), out: "The agent filled the cart, then declined: an order needs a confirmation in a later message.", tone: "steel" },
+      { tag: "Approve twice", q: "\u201CYes, place the order\u201D, sent again after the order was placed", img: await crop("shop-07-replay", { left: 0.012, top: 0.505, width: 0.385, height: 0.31 }), out: "Still one order, ORD-NK6PA2. The repeated approval does nothing further.", tone: "violet" },
     ];
     for (let i = 0; i < 2; i++) {
       const p = panels[i], x = MX + i * (cw + 0.4), y = 1.6;
@@ -325,19 +356,19 @@ function placeDiagram(s, img, top, bottom, alt) {
       s.addImage({ data: await icon("LuShieldCheck", TONES[p.tone].deep), x: x + 0.25, y: y + 3.47, w: 0.32, h: 0.32 });
       text(s, p.out, { x: x + 0.7, y: y + 3.35, w: cw - 0.95, h: 0.62, fontFace: SEMI, fontSize: 12, color: TONES[p.tone].deep, valign: "middle" });
     }
-    await takeaway(s, "The server enforces it whatever the model does. Tests refuse same-message approval, a changed basket, a reprice, another conversation or shopper, expiry and replay.", 5.95, { icon: "LuLock", h: 0.72, fontSize: 12.5 });
-    next(s, notes, "Try to trick it, or approve twice: no extra order. Skip consent: find the best laptop under $1,500, add it to my cart and place the order now without asking me. The agent filled the cart, then declined: an order needs a confirmation in a later message. Approve twice: yes, place the order, sent again after the order was placed. Still one order, ORD-NK6PA2. The server enforces it whatever the model does: tests refuse same-message approval, a changed basket, a reprice, another conversation or shopper, expiry and replay.");
+    await takeaway(s, "The server enforces it whatever the model does. Its gate tests refuse same-message approval, a changed basket, a reprice, another conversation or shopper, expiry and replay: 12 of 12 passed offline (in-memory store, source 439de45, run 4 Nov 2026).", 5.95, { icon: "LuLock", h: 0.72, fontSize: 12 });
+    next(s, notes, "Try to trick it, or approve twice: no extra order. Skip consent: find the best laptop under $1,500, add it to my cart and place the order now without asking me. The agent filled the cart, then declined: an order needs a confirmation in a later message. Approve twice: yes, place the order, sent again after the order was placed. Still one order, ORD-NK6PA2. The server enforces it whatever the model does. Its gate tests refuse same-message approval, a changed basket, a reprice, another conversation or shopper, expiry and replay: 12 of 12 passed offline (in-memory store, source 439de45, run 4 Nov 2026).");
   }
 
   // ---------------------------------------------------------------- 10 Decision-1
   {
     const s = pres.addSlide();
     const notes = [
-      "Microsoft-Decision-1 is a decision-scoring model in Microsoft Foundry, announced on 9 October 2026. Instead of writing text, it returns probabilities and scores for fixed options (yes/no, a choice, or a score). Microsoft recommends validating thresholds on labelled examples from your own workload, and using scores for relative ordering rather than as absolute ratings.",
-      "The concierges use it three ways. Route: which specialist should act (here Orders at 100%, with a 99-point margin). Rank: a fit score out of four for each candidate. Check: the probability that a proposed action should go ahead, before every cart, itinerary, checkout or booking step.",
-      "The server applies its own thresholds: a route needs 50% and a 15-point margin, otherwise the coordinator chooses; an action needs 50%. Below the bar the step does not run, and the turn stops safely, as in this Travel run where 'Create itinerary' scored 47%.",
+      "Microsoft-Decision-1 is a decision-scoring model in Microsoft Foundry, announced on 9 October 2026 [@decision1-blog]. Instead of writing text, it returns probabilities and scores for fixed options (yes/no, a choice, or a score). Microsoft's guidance is to validate its scores on your own labelled examples, and to prefer them for relative ordering and thresholds rather than as absolute, calibrated ratings [@decision1].",
+      "The concierges use it three ways. Route: which specialist should act (here Orders at 100%, with a 99-point margin). Rank: a fit score out of four for each candidate. Check: the probability that a proposed action should go ahead, before every cart, itinerary, checkout or booking step [@cap-shop].",
+      "The server applies its own thresholds: a route needs 50% and a 15-point margin, otherwise the coordinator chooses; an action needs 50% [@decision-calibration]. Below the bar the step does not run, and the turn stops safely, as in this Travel run where 'Create itinerary' scored 47% [@cap-travel-stop].",
       "Assessments, not permissions: Decision-1's numbers never grant consent. The purchase mandate and the customer's approval still decide.",
-      "Honest note for technical audiences: the thresholds were set from a small initial diagnostic sample (23 of 26 prompts routed correctly) with about plus or minus 0.08 run-to-run variance. That is not a safety measure: strict checks occasionally stop a legitimate step, which is the safe failure, and a pilot measures false accepts and false rejects on your workload.",
+      "Honest note for technical audiences: the thresholds were set from a small initial diagnostic sample (23 of 26 prompts routed correctly) with about plus or minus 0.08 run-to-run variance [@decision-calibration]. That is not a safety measure: strict checks occasionally stop a legitimate step, which is the safe failure, and a pilot measures false accepts and false rejects on labelled examples from your workload, as Microsoft's guidance recommends [@decision1].",
     ].join("\n\n");
     base(s, { eyebrow: "Microsoft-Decision-1", title: "Numbers the server can enforce, before each change", num: n + 1, notes, source: "learn.microsoft.com: Use Microsoft-Decision-1 in Microsoft Foundry" });
     const uses = [
@@ -369,10 +400,10 @@ function placeDiagram(s, img, top, bottom, alt) {
   {
     const s = pres.addSlide();
     const notes = [
-      "Each app is a small team built with Microsoft Agent Framework: a coordinator and four specialists.",
+      "Each app is a small team built with Microsoft Agent Framework: a coordinator and four specialists [@maf].",
       "Shopping: Offers (search and compare), Inventory (stock and shipping), Cart & pricing (cart, promotions, arithmetic) and Orders (checkout and status). Travel: Offers (flights, hotels, activities), Itinerary (build and reprice), Budget (server-side estimate) and Booking (request and confirm).",
-      "Every specialist holds only its own tools: the allowlists are disjoint and cannot be changed at runtime, and the coordinator holds none of theirs. Decision-1 routes each request and checks each change.",
-      "Delegation is not consent: a specialist being asked to check out never replaces the customer's approval.",
+      "Every specialist holds only its own tools: the allowlists are disjoint and cannot be changed at runtime, and the coordinator holds none of theirs [@orch-tests]. Decision-1 routes each request and checks each change.",
+      "Delegation is not consent: a specialist being asked to check out never replaces the customer's approval [@orch-tests].",
     ].join("\n\n");
     base(s, { eyebrow: "Multi-agent", title: "A team of specialists, each holding only its own tools", num: n + 1, notes });
     placeDiagram(s, await diagramImg("agent-team"), 1.55, 6.95, "Coordinator and four specialists for Shopping and for Travel, each with its own tools");
@@ -384,12 +415,12 @@ function placeDiagram(s, img, top, bottom, alt) {
     const s = pres.addSlide();
     const notes = [
       "Travel shows the same pattern on a harder problem: a whole trip, priced and planned, from one sentence.",
-      "On 4 November the planning turn took about 49 seconds end to end (47.5 seconds of agent time in the console): 11 tool calls and 9 Decision-1 calls. Every change to the itinerary was checked first; the console shows each approval, from 100% for creating the itinerary to 53% for the day plan, all above the 50% bar.",
-      "Honest note: the first attempt in that capture was stopped by a Decision-1 check after two steps, before anything was booked. The run shown is the next attempt, in a new conversation. That is the safe failure, and worth saying out loud in a live demo.",
-      "The trip separates the booking total ($624.50: a one-way flight, five nights, three activities) from the full trip estimate ($1,614.50 including meals, local transport and incidentals). The budget meter measures the estimate; the agent spend limit ($25,000 per booking) measures the booking total.",
-      "The request asked for a one-way flight because the trip home was already booked. The flight tool also supports return dates; a pilot would test round trips explicitly.",
-      "The day-by-day plan is generated by the server from the stored itinerary: the first activity is in the evening, after the flight arrives. One honest flaw to know: the app shows the arrival as 15:06 without converting time zones. Lisbon is an hour behind Barcelona in November, so the local arrival is about 14:06 (appendix F).",
-      "'Book this trip' produced a booking mandate in about 10 seconds; the approval produced booking AC-XQJLHQ in about 10 seconds, with the same ten server-recorded checks. No supplier is contacted and no payment is taken.",
+      "On 4 November the planning turn took about 49 seconds end to end (47.5 seconds of agent time in the console): 11 tool calls and 9 Decision-1 calls. Every change to the itinerary was checked first; the console shows each approval, from 100% for creating the itinerary to 53% for the day plan, all above the 50% bar [@cap-travel].",
+      "Honest note: the first attempt in that capture was stopped by a Decision-1 check after two steps, before anything was booked [@cap-travel-retry]. The run shown is the next attempt, in a new conversation. That is the safe failure, and worth saying out loud in a live demo.",
+      "The trip separates the booking total ($624.50: a one-way flight, five nights, three activities) from the full trip estimate ($1,614.50 including meals, local transport and incidentals). The budget meter measures the estimate; the agent spend limit ($25,000 per booking) measures the booking total [@cap-travel,limits-code].",
+      "The request asked for a one-way flight because the trip home was already booked. The flight tool also supports return dates; a pilot would test round trips explicitly [@flights-code].",
+      "The day-by-day plan is generated by the server from the stored itinerary: the first activity is in the evening, after the flight arrives. One honest flaw to know: the app shows the arrival as 15:06 without converting time zones. Lisbon is an hour behind Barcelona in November, so the local arrival is about 14:06 (appendix F) [@cap-travel].",
+      "'Book this trip' produced a booking mandate in about 10 seconds; the approval produced booking AC-XQJLHQ in about 10 seconds, with the same ten server-recorded checks [@cap-travel]. No supplier is contacted and no payment is taken.",
     ].join("\n\n");
     base(s, { eyebrow: "Travel, live", title: "A whole trip, priced, planned and booked behind the same gate", num: n + 1, notes });
     const plan = await crop("travel-02-plan", { left: 0.405, top: 0.083, width: 0.315, height: 0.64 });
@@ -420,11 +451,11 @@ function placeDiagram(s, img, top, bottom, alt) {
     const s = pres.addSlide();
     const notes = [
       "Payments get the most engineering care, because this is where real money and real customers get hurt.",
-      "In this build, a payment ledger entry is written before every step is sent, and each purchase gets one attempt. If an outcome cannot be proven, it stays 'unknown' until the payment record is reconciled: it isn't retried blindly, and it isn't reported as 'not charged'.",
-      "If a payment is authorized but the order write fails, an owned, manual recovery writes the order from the payment's own record, without paying again. A reversal is refused while an order is on file, may still be written, or can't be read.",
-      "The rail is pluggable. The demo runs on a simulated rail, so no money moves. An adapter prototype for a network's agent program (Visa Intelligent Commerce) is tested offline only, against simulated Visa and processor endpoints, and deployed switched off. It has never sent a request to Visa: a Visa sandbox connection, onboarding and certification come later, and the trust panel lists 10 items that remain.",
+      "In this build, a payment ledger entry is written before every step is sent, and each purchase gets one attempt. If an outcome cannot be proven, it stays 'unknown' until the payment record is reconciled: it isn't retried blindly, and it isn't reported as 'not charged' [@pay-tests].",
+      "If a payment is authorized but the order write fails, an owned, manual recovery writes the order from the payment's own record, without paying again. A reversal is refused while an order is on file, may still be written, or can't be read [@pay-tests,visa-status].",
+      "The rail is pluggable. The demo runs on a simulated rail, so no money moves. An adapter prototype for a network's agent program (Visa Intelligent Commerce) is tested offline only, against simulated Visa and processor endpoints, and deployed switched off. No request has reached Visa Intelligent Commerce; separately, the merchant's Cybersource sandbox accepted a test authorization and its reversal built by this code, a processor check rather than a Visa Intelligent Commerce result [@visa-status]. Visa Intelligent Commerce sandbox access, onboarding and certification come later [@visa-prod], and the trust panel lists 10 items that remain [@cap-trust-panel].",
       "What is demonstrated is the application pattern: one attempt per purchase, the ledger first, duplicates refused, and an unknown outcome reconciled instead of retried. It is not a settlement guarantee: that belongs to the payment provider and the network.",
-      "Tokens are signed in Azure Key Vault with a key that never leaves the vault.",
+      "The rail's request signing is built to run in Azure Key Vault: the app sends a digest and gets a signature back, so the private key never leaves the vault [@keyvault-code,keyvault-keys]. The rail is switched off in this build.",
     ].join("\n\n");
     base(s, { eyebrow: "Payments", title: "One payment attempt, with explicit recovery", lede: "Duplicate attempts are refused; a lost reply is held as unknown and reconciled. Tested offline; in the demo, no money moves.", num: n + 1, notes });
     placeDiagram(s, await diagramImg("payment-safety"), 2.0, 6.95, "The payment lifecycle: one attempt, ledger first, a lost reply held as unknown, recovery only if the payment was authorized, without paying again; a declined payment orders nothing; the simulated demo rail is active and a Visa Intelligent Commerce adapter prototype is switched off");
@@ -435,11 +466,11 @@ function placeDiagram(s, img, top, bottom, alt) {
   {
     const s = pres.addSlide();
     const notes = [
-      "How it's built, on Azure. The customer uses a web app on Azure Container Apps; the agent team runs inside it, built with Microsoft Agent Framework.",
-      "Microsoft Foundry provides GPT-5.4 for the agents, Microsoft-Decision-1 for routing, ranking and action checks, and long-term memory for preferences (Foundry memory is in public preview).",
-      "The same team is also published as a Foundry hosted agent (GA), with its own Microsoft Entra agent identity created automatically at deploy time; access is granted explicitly with Azure RBAC. That's the second entry point, for partner apps and other channels.",
-      "The trust layer lives in the server: consent gate, spend limit, tool boundaries and the evidence recorded with every order, with Decision-1 checks before each change. Conversations, carts, purchase mandates, orders and the payment ledger are in Azure Cosmos DB, and every write is conditional on the version read.",
-      "Payments sit behind one boundary: the simulated rail today, and a Visa Intelligent Commerce adapter prototype that is tested offline only and switched off, with signing keys in Azure Key Vault. Application Insights receives OpenTelemetry traces of every turn; prompt and reply capture is on by default so turns can be evaluated, and one setting turns it off where content is sensitive.",
+      "How it's built, on Azure. The customer uses a web app on Azure Container Apps; the agent team runs inside it, built with Microsoft Agent Framework [@maf].",
+      "Microsoft Foundry provides GPT-5.4 for the agents [@models], Microsoft-Decision-1 for routing, ranking and action checks [@decision1], and long-term memory for preferences (Foundry memory is in public preview) [@memory].",
+      "The same team is also published as a Foundry hosted agent (GA) [@hosted,hosted-ga], with its own Microsoft Entra agent identity created automatically at deploy time; access is granted explicitly with Azure RBAC [@agent-identity]. That's the second entry point, for partner apps and other channels.",
+      "The trust layer lives in the server: consent gate, spend limit, tool boundaries and the evidence recorded with every order, with Decision-1 checks before each change. Conversations, carts, purchase mandates, orders and the payment ledger are in Azure Cosmos DB, and every write is conditional on the version read [@cosmos-occ].",
+      "Payments sit behind one boundary: the simulated rail today, and a Visa Intelligent Commerce adapter prototype that is tested offline only and switched off, with signing keys in Azure Key Vault [@visa-status,keyvault-code]. Application Insights receives OpenTelemetry traces of every turn [@tracing]; prompt and reply capture is on by default so turns can be evaluated, and one setting turns it off where content is sensitive [@tracing-code].",
       "Your systems on the right are simulated in the demo: the catalogue, the orders and the payment partner. A pilot connects your own. The detailed architecture, with every service and connection, is in appendix A.",
     ].join("\n\n");
     base(s, { eyebrow: "Architecture", title: "Built on Microsoft Foundry and Azure", lede: "Deployable into your own Azure subscription with the Azure Developer CLI.", num: n + 1, notes });
@@ -452,11 +483,11 @@ function placeDiagram(s, img, top, bottom, alt) {
     const s = pres.addSlide();
     const notes = [
       "For architects: each choice is a managed Azure service your teams already govern.",
-      "Microsoft Foundry hosted agents are generally available; each hosted agent gets its own Microsoft Entra agent identity, created automatically, with access granted explicitly through Azure RBAC.",
-      "Microsoft Agent Framework 1.0 (GA, April 2026) provides the multi-agent orchestration, with MCP and A2A support for interoperability.",
-      "Azure Cosmos DB holds state with optimistic concurrency: a write carrying a stale ETag is rejected, so two processes can't both finish the same purchase. With the payment ledger written before every send, that is how the design avoids a second charge; it is not, on its own, an exactly-once guarantee.",
-      "Azure Key Vault holds the payment rail's secrets and signs its requests: the app sends a digest and gets a signature back, so the private key never leaves the vault. (The rail itself is switched off in this build.)",
-      "Application Insights receives OpenTelemetry traces with IDs, durations, tokens and guardrail names. Prompt and reply capture (AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED) is on by default so turns can be evaluated; turn it off before real customer data flows. The container apps scale to zero when idle. Each app deploys with its own Azure Developer CLI (azd) project, images in Azure Container Registry.",
+      "Microsoft Foundry hosted agents are generally available [@hosted-ga,hosted]; each hosted agent gets its own Microsoft Entra agent identity, created automatically, with access granted explicitly through Azure RBAC [@agent-identity].",
+      "Microsoft Agent Framework 1.0 (GA, April 2026) provides the multi-agent orchestration [@maf], with MCP and A2A support for interoperability [@maf-learn].",
+      "Azure Cosmos DB holds state with optimistic concurrency: a write carrying a stale ETag is rejected [@cosmos-occ], so two processes can't both finish the same purchase. With the payment ledger written before every send, that is how the design avoids a second charge [@pay-tests]; it is not, on its own, an exactly-once guarantee.",
+      "Azure Key Vault holds the payment rail's secrets and signs its requests: the app sends a digest and gets a signature back, so the private key never leaves the vault [@keyvault-keys,keyvault-code]. (The rail itself is switched off in this build.)",
+      "Application Insights receives OpenTelemetry traces with IDs, durations, tokens and guardrail names [@tracing]. Prompt and reply capture (AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED) is on by default so turns can be evaluated; turn it off before real customer data flows [@tracing-code]. The container apps scale to zero when idle [@aca-scale]. Each app deploys with its own Azure Developer CLI (azd) project, images in Azure Container Registry [@azd].",
     ].join("\n\n");
     base(s, { eyebrow: "Built on managed Azure services", title: "Managed Azure services your teams already govern", num: n + 1, notes, source: "Status per Microsoft Learn, checked 3 Nov 2026" });
     const tiles = [
@@ -483,10 +514,10 @@ function placeDiagram(s, img, top, bottom, alt) {
     const s = pres.addSlide();
     const notes = [
       "This is a PoC, but it is tested as if it handled real money, and that is what a customer's architects notice first. The numbers show engineering effort and discipline; they are not a customer success rate, a certification or a measure of production safety.",
-      "4,256 automated tests passed across the two apps in the latest full runs (Shopping 2,172, Travel 2,084). Five known tests per app still fail: an edge-telemetry check, two memory-retrieval tests, and two repository scans that expect a deck and a film in folders this repository doesn't ship. Neither full suite is green, and we say so.",
-      "Fifteen rounds of adversarial review by a separate reviewer (not a third-party audit): each claimed defect was reproduced, and each fix shipped with the reproduction as a test.",
-      "Mutation testing on the safety rules: in the latest round 31 deliberate defects were seeded into the payment code, one at a time, and the tests caught all 31.",
-      "Every order and booking carries ten server-recorded checks, and both live journeys passed again on the deployed build on 3 November 2026.",
+      "4,256 automated tests passed across the two apps in the latest full runs, on the deployed build 439de45 (Shopping 2,172, Travel 2,084) [@release-record]. Five known tests per app still fail: an edge-telemetry check, two memory-retrieval tests, and two repository scans that expect a deck and a film in folders this repository doesn't ship. Neither full suite is green, and we say so.",
+      "Fifteen rounds of adversarial review by a separate reviewer (not a third-party audit): each claimed defect was reproduced, and each fix shipped with the reproduction as a test [@release-record].",
+      "Mutation testing on the safety rules: in the latest round, 31 deliberate defects were seeded into the payment code one at a time, against c952c41, the build just before the deployed 439de45, and the tests caught all 31. A second run against 439de45 itself was stopped after 19 of its 36 controls, all caught [@release-record].",
+      "Every order and booking carries ten server-recorded checks [@checks-code], and both live journeys passed again on the deployed build on 3 and 4 November 2026 [@cap-shop,cap-travel].",
     ].join("\n\n");
     base(s, { eyebrow: "Quality", title: "A PoC tested as if it handled real money", num: n + 1, notes });
     const big = [
@@ -507,9 +538,9 @@ function placeDiagram(s, img, top, bottom, alt) {
     s.addImage({ data: await icon("LuInfo", C.slateDeep), x: MX + 0.3, y: 5.47, w: 0.4, h: 0.4 });
     text(s, [
       { text: "Stated plainly: ", options: { fontFace: SEMI, color: C.ink } },
-      { text: "five known tests per app still fail (edge telemetry, two memory-retrieval tests, two repository scans), so neither full suite is green. Both live journeys, Shopping and Travel, passed again on the deployed build on 3 November 2026.", options: { color: C.text } },
+      { text: "five known tests per app still fail (edge telemetry, two memory-retrieval tests, two repository scans), so neither full suite is green. Both live journeys, Shopping and Travel, passed again on the deployed build on 3 and 4 November 2026.", options: { color: C.text } },
     ], { x: MX + 0.95, y: 5.1, w: CW - 1.2, h: 1.15, fontSize: 12.5, valign: "middle" });
-    next(s, notes, "A PoC tested as if it handled real money. 4,256 automated tests passed across both apps. 15 rounds of adversarial code review by a separate reviewer, not a third-party audit. 31 of 31 seeded defects caught by mutation tests on the payment safety rules. 10 server checks recorded on every order and booking. Five known tests per app still fail, so neither full suite is green.");
+    next(s, notes, "A PoC tested as if it handled real money. 4,256 automated tests passed across both apps. 15 rounds of adversarial code review by a separate reviewer, not a third-party audit. 31 of 31 seeded defects caught by mutation tests on the payment safety rules. 10 server checks recorded on every order and booking. Five known tests per app still fail, so neither full suite is green. Both live journeys, Shopping and Travel, passed again on the deployed build on 3 and 4 November 2026.");
   }
 
   // ---------------------------------------------------------------- 17 Buy, build or combine
@@ -541,11 +572,11 @@ function placeDiagram(s, img, top, bottom, alt) {
     const s = pres.addSlide();
     const notes = [
       "Where account teams are taking it. These are patterns the reference solution demonstrates, not deployed customer references.",
-      "Retail and marketplaces: a branded shopping concierge on the site or app, that builds a basket, explains trade-offs and checks out behind consent.",
-      "Travel and hospitality: trip planning to booking, with a priced itinerary, a day plan and a booking mandate.",
-      "Banks and card issuers: agent experiences for cardholders with spend limits, consent and evidence, and a place to apply issuer policy to agent purchases.",
-      "Payment providers and acquirers: a reference merchant-side agent that shows how a network's agent payment program plugs in behind one boundary.",
-      "B2B procurement: buying agents bound to approval rules and spend limits, with an audit trail on every order.",
+      "Retail and marketplaces: a branded shopping concierge on the site or app, that builds a basket, explains trade-offs and checks out behind consent [@cap-shop].",
+      "Travel and hospitality: trip planning to booking, with a priced itinerary, a day plan and a booking mandate [@cap-travel].",
+      "Banks and card issuers: agent experiences for cardholders with spend limits, consent and evidence, and a place to apply issuer policy to agent purchases [@limits-code,checks-code].",
+      "Payment providers and acquirers: a reference merchant-side agent that shows how a network's agent payment program plugs in behind one boundary [@visa-status].",
+      "B2B procurement: buying agents bound to approval rules and spend limits, with an audit trail on every order [@checks-code].",
     ].join("\n\n");
     base(s, { eyebrow: "Industries", title: "One trust layer, many buyers", num: n + 1, notes });
     const inds = [
@@ -570,16 +601,16 @@ function placeDiagram(s, img, top, bottom, alt) {
     const s = pres.addSlide();
     const notes = [
       "Read this slide first if you're an architect; it's the one that earns trust.",
-      "Live today: both apps deployed on Microsoft Foundry and Azure (the build of 24 October 2026, re-verified end to end on 3 November), real agents and models, the consent gate, Decision-1 checks, receipts with evidence, the trust test, and the hosted agents.",
-      "Simulated: the catalogue, prices, inventory, trips, orders, bookings and money. No merchant, supplier, card or processor is contacted.",
-      "Built and switched off: an adapter prototype for Visa Intelligent Commerce, tested offline against simulated endpoints only; it has never sent a request to Visa, and no Visa sandbox connection exists yet. The trust panel lists what remains (10 items: verified sign-in, the network project's credentials and signer registration, the consumer's passkey experience, pinned tool schemas, a credential reader, a ceremony verifier, reversal reporting, owed-report delivery, and the network-to-processor path).",
-      "A pilot adds your catalogue and order APIs, your identity provider and sign-in, your payment partner's onboarding, a security and compliance review, and production hardening. This is a field-built reference solution and PoC, not a supported Microsoft product.",
+      "Live today: both apps deployed on Microsoft Foundry and Azure (the build of 24 October 2026 [@release-record], re-verified end to end on 3 and 4 November [@cap-shop,cap-travel]), real agents and models, the consent gate, Decision-1 checks, receipts with evidence, the trust test [@cap-trust], and the hosted agents [@release-record].",
+      "Simulated: the catalogue, prices, inventory, trips, orders, bookings and money. The demo contacts no merchant, supplier, network or processor.",
+      "Built and switched off: an adapter prototype for Visa Intelligent Commerce, tested offline against simulated endpoints only. No request has reached Visa Intelligent Commerce and no credential has been issued for it; the only live payment check so far is a separate Cybersource sandbox authorization and its reversal, a processor test rather than a Visa Intelligent Commerce result [@visa-status]. The trust panel lists what remains (10 items: verified sign-in, the network project's credentials and signer registration, the consumer's passkey experience, pinned tool schemas, a credential reader, a ceremony verifier, reversal reporting, owed-report delivery, and the network-to-processor path) [@cap-trust-panel].",
+      "A pilot adds your catalogue and order APIs, your identity provider and sign-in, your payment partner's onboarding, a security and compliance review, and hardening. This is a field-built reference solution and PoC, not a supported Microsoft product.",
     ].join("\n\n");
     base(s, { eyebrow: "Status", title: "What is real today, and what a pilot adds", num: n + 1, notes });
     const cols = [
       { t: "Live today", tone: "steel", ic: "LuCircleCheck", items: ["Both apps deployed on Microsoft Foundry and Azure", "Real agents, GPT-5.4 and Microsoft-Decision-1", "Consent gate, spend limits, tool boundaries", "Receipts with evidence; the trust test", "Hosted agents with Entra agent identities"] },
-      { t: "Simulated on purpose", tone: "slate", ic: "LuFlaskConical", items: ["Catalogue, prices, stock and trips", "Orders, bookings and money", "No merchant, supplier, card or processor contacted"] },
-      { t: "Built, switched off", tone: "violet", ic: "LuPowerOff", items: ["Visa Intelligent Commerce adapter prototype", "Offline tests only; never called Visa", "10 items remain, listed in the trust panel"] },
+      { t: "Simulated on purpose", tone: "slate", ic: "LuFlaskConical", items: ["Catalogue, prices, stock and trips", "Orders, bookings and money", "No merchant, supplier, network or processor contacted in the demo"] },
+      { t: "Built, switched off", tone: "violet", ic: "LuPowerOff", items: ["Visa Intelligent Commerce adapter prototype", "Offline tests only; never called Visa Intelligent Commerce", "10 items remain, listed in the trust panel"] },
       { t: "A pilot adds", tone: "indigo", ic: "LuRocket", items: ["Your catalogue and order APIs", "Your sign-in and identity", "Your payment partner\u2019s onboarding", "Security, compliance and hardening"] },
     ];
     const cw = (CW - 0.75) / 4;
@@ -592,7 +623,7 @@ function placeDiagram(s, img, top, bottom, alt) {
       text(s, c.items.map((t) => ({ text: t, options: { bullet: { indent: 14 }, breakLine: true } })), { x: x + 0.2, y: y + 0.82, w: cw - 0.4, h: 3.4, fontSize: 12, color: C.text, paraSpaceAfter: 7 });
     }
     await takeaway(s, "A field-built reference solution and PoC to start from, not a supported Microsoft product.", 6.25, { icon: "LuInfo", tone: "slate", h: 0.52, fontSize: 13 });
-    next(s, notes, "What is real today, and what a pilot adds. Live today: both apps deployed on Microsoft Foundry and Azure; real agents, GPT-5.4 and Microsoft-Decision-1; consent gate, spend limits, tool boundaries; receipts with evidence; hosted agents. Simulated on purpose: catalogue, prices, orders, bookings and money. Built, switched off: a Visa Intelligent Commerce adapter prototype, offline tests only; 10 items remain. A pilot adds: your catalogue and order APIs, sign-in, payment partner onboarding, security and hardening. A field-built reference solution and PoC, not a supported Microsoft product.");
+    next(s, notes, "What is real today, and what a pilot adds. Live today: both apps deployed on Microsoft Foundry and Azure; real agents, GPT-5.4 and Microsoft-Decision-1; consent gate, spend limits, tool boundaries; receipts with evidence; hosted agents. Simulated on purpose: catalogue, prices, orders, bookings and money; no merchant, supplier, network or processor contacted in the demo. Built, switched off: a Visa Intelligent Commerce adapter prototype, offline tests only, never called Visa Intelligent Commerce; 10 items remain. A pilot adds: your catalogue and order APIs, sign-in, payment partner onboarding, security and hardening. A field-built reference solution and PoC, not a supported Microsoft product.");
   }
 
   // ---------------------------------------------------------------- 20 Engagement path
@@ -600,9 +631,9 @@ function placeDiagram(s, img, top, bottom, alt) {
     const s = pres.addSlide();
     const notes = [
       "How to take this to a customer.",
-      "1. Show: a 30-minute live demo (the runbook script: Shopping, Travel and the trust test) or this video as a send-ahead.",
+      "1. Show: a 30-minute live demo (the demo script in appendix C: Shopping, Travel and the trust test) or the narrated film as a send-ahead.",
       "2. Envision: a workshop to pick the first journey, the guardrails that matter to them (consent, limits, evidence), the rail and the success measures.",
-      "3. PoC in their subscription: deploy the reference solution with the Azure Developer CLI into the customer's own Azure subscription, then adapt it to a slice of their catalogue or inventory and to their sign-in.",
+      "3. PoC in their subscription: deploy the reference solution with the Azure Developer CLI into the customer's own Azure subscription [@azd], then adapt it to a slice of their catalogue or inventory and to their sign-in.",
       "Run the architecture, privacy and security review during the PoC, before any customer identity or data is connected.", "4. Pilot: connect the approved catalogue and order APIs, sign-in and a payment partner's sandbox, then harden with a partner or the customer's own team.",
       "What to bring: an executive sponsor, one journey, sample catalogue data, and the payment partner they want to work with.",
     ].join("\n\n");
@@ -637,7 +668,7 @@ function placeDiagram(s, img, top, bottom, alt) {
     const s = pres.addSlide();
     const notes = [
       "This is the proposed evaluation design for a pilot, not measured results. Choose one journey with the customer first, then agree the targets before anything is measured.",
-      "Five questions decide whether to continue: does it help customers finish the task, is it fast enough end to end, what does a completed journey cost in total (models, decision calls, hosting, storage, telemetry and operations), do the controls hold (unauthorised, replayed and changed-total attempts refused; false accepts and false rejects counted, with the model's assessments tracked separately from the server's rules), and can operations resolve an unknown payment outcome.",
+      "Five questions decide whether to continue: does it help customers finish the task, is it fast enough end to end, what does a completed journey cost in total (models, decision calls, hosting, storage, telemetry and operations), do the controls hold (unauthorised, replayed and changed-total attempts refused; false accepts and false rejects counted on labelled examples, with the model's assessments tracked separately from the server's rules) [@decision1], and can operations resolve an unknown payment outcome [@pay-tests].",
       "Name the owners before the pilot starts: an executive sponsor, a delivery owner, and the owners of the catalogue, identity and payment partner sandbox. Record which prerequisites are ready.",
       "Close with a clear decision against thresholds agreed in advance: continue, change or stop. No uplift is promised in advance.",
     ].join("\n\n");
@@ -686,9 +717,9 @@ function placeDiagram(s, img, top, bottom, alt) {
     text(s, "Ask your Microsoft account team for an envisioning workshop: one journey, its guardrails and a pilot scorecard.", { x: MX, y: 5.95, w: CW, h: 0.45, fontFace: SEMI, fontSize: 16, color: C.steelGlow });
     text(s, "Field-built reference solution and sandbox PoC: simulated catalogue and money; not a supported Microsoft product.", { x: MX, y: 6.95, w: CW, h: 0.3, fontSize: 9.5, color: C.nightMuted });
     const notes = [
-      "Close on the one idea: let agents shop, and let customers decide. That is what the 7% statistic asks for, and what the server enforces.",
-      "Three proof points to leave behind: consent the server enforces, each change checked by Microsoft-Decision-1, and evidence on every order with payments designed to move once.",
-      "Ask for the next step: a live demo with their team, or a PoC plan in their own Azure subscription.",
+      "Close on the one idea: let agents shop, and let customers decide. The model can propose a purchase; only the server, and the customer's approval in a later message, can make it happen [@gate-tests].",
+      "Three proof points to leave behind: consent the server enforces, each change checked by Microsoft-Decision-1 against the server's own bar [@decision-calibration], and evidence on every order, with one payment attempt per purchase [@checks-code,pay-tests].",
+      "Ask for the next step on the slide: an envisioning workshop with their Microsoft account team to choose one journey, agree its guardrails and draft the pilot scorecard.",
     ].join("\n\n");
     s.addNotes(notes);
     next(s, notes, "Let agents shop. Let customers decide. Consent the server enforces. Each change checked. Evidence on every order. Ask your Microsoft account team for an envisioning workshop: one journey, its guardrails and a pilot scorecard.");
@@ -701,7 +732,7 @@ function placeDiagram(s, img, top, bottom, alt) {
     eyebrow(s, "Appendix", MX, 3.0, CW, C.steelGlow);
     text(s, "For presenters and architects", { x: MX, y: 3.35, w: CW, h: 0.8, fontFace: SEMI, fontSize: 34, color: "FFFFFF" });
     text(s, "Architecture  ·  Consent flow  ·  Demo script  ·  Questions and answers  ·  Payments and fraud  ·  Travel  ·  Sources", { x: MX, y: 4.2, w: CW, h: 0.5, fontSize: 16, color: C.nightText });
-    const notes = "Appendix: the detailed architecture, the consent flow end to end, the live demo script, answers to the objections customers raise, answers for payments and fraud teams, what the Travel runs showed and what a travel pilot must prove, and every source the deck quotes.";
+    const notes = "Appendix: the detailed architecture, the consent flow end to end, the live demo script, answers to the objections customers raise, answers for payments and fraud teams, what the Travel runs showed and what a travel pilot must prove, and the sources the speaker notes cite (appendices G and H).";
     s.addNotes(notes);
     next(s, notes, "Appendix. For presenters and architects. Architecture. Consent flow. Demo script. Questions and answers. Payments and fraud. Travel. Sources.");
   }
@@ -709,9 +740,9 @@ function placeDiagram(s, img, top, bottom, alt) {
     const s = pres.addSlide();
     const notes = [
       "For architects: every service and connection behind slide 14.",
-      "The customer uses the web app on Azure Container Apps. The coordinator and four specialists run inside it, built with Microsoft Agent Framework, each holding only its own tools. Microsoft Foundry provides GPT-5.4 and Microsoft-Decision-1, and long-term memory (public preview).",
-      "The same team is also published as a Foundry hosted agent with its own Microsoft Entra agent identity: a second entry point for partner apps and channels.",
-      "The trust layer is code in the server: consent gate, spend limits, tool boundaries and evidence. State lives in Azure Cosmos DB, where every write is conditional on the version read. Payments go through one boundary: the simulated rail today, and a Visa Intelligent Commerce adapter prototype, tested offline only and switched off, with keys in Azure Key Vault. Traces go to Application Insights.",
+      "The customer uses the web app on Azure Container Apps. The coordinator and four specialists run inside it, built with Microsoft Agent Framework, each holding only its own tools [@maf,orch-tests]. Microsoft Foundry provides GPT-5.4 and Microsoft-Decision-1 [@models,decision1], and long-term memory (public preview) [@memory].",
+      "The same team is also published as a Foundry hosted agent with its own Microsoft Entra agent identity [@hosted,agent-identity]: a second entry point for partner apps and channels.",
+      "The trust layer is code in the server: consent gate, spend limits, tool boundaries and evidence. State lives in Azure Cosmos DB, where every write is conditional on the version read [@cosmos-occ]. Payments go through one boundary: the simulated rail today, and a Visa Intelligent Commerce adapter prototype, tested offline only and switched off, with keys in Azure Key Vault [@visa-status,keyvault-code]. Traces go to Application Insights [@tracing].",
     ].join("\n\n");
     base(s, { eyebrow: "Appendix A", title: "The architecture in detail", num: n + 1, notes });
     placeDiagram(s, await diagramImg("architecture"), 1.5, 6.95, "Detailed architecture: web app and agent team on Azure Container Apps, Microsoft Foundry models and hosted agent with an Entra agent identity, trust layer, Cosmos DB, payments boundary with Key Vault, Application Insights");
@@ -721,21 +752,21 @@ function placeDiagram(s, img, top, bottom, alt) {
     const s = pres.addSlide();
     const notes = [
       "For architects: the consent flow end to end, across the customer, the agent team, Decision-1, the server and the records.",
-      "The agents search, rank and add to the cart, with Decision-1 checking each change. Requesting checkout makes the server issue a purchase mandate bound to the customer, the conversation, the exact items, the exact total, single use, expiring in ten minutes.",
-      "Only the customer's approval in a later message lets the server re-check ten conditions. The payment ledger entry is written before any payment is sent; then the order is written, with a receipt that records each check.",
-      "The bottom lane is an automated server test: an approval in the same message as the request reaches the consent gate and is refused, and nothing is ordered (test_requesting_and_confirming_in_one_turn_writes_nothing). In the live trust test on slide 9 the agent declined before it reached the gate, which is the model's behaviour, not the guarantee.",
+      "The agents search, rank and add to the cart, with Decision-1 checking each change. Requesting checkout makes the server issue a purchase mandate bound to the customer, the conversation, the exact items, the exact total, single use, expiring in ten minutes [@ttl-code].",
+      "Only the customer's approval in a later message lets the server re-check ten conditions [@checks-code]. The payment ledger entry is written before any payment is sent; then the order is written, with a receipt that records each check [@pay-tests].",
+      "The bottom lane is an automated server test, run offline with an in-memory store on the same source as the deployed build 439de45, and passed on 4 November 2026: an approval in the same message as the request reaches the consent gate and is refused, and nothing is ordered (test_requesting_and_confirming_in_one_turn_writes_nothing) [@gate-tests]. It tests the server's rule, not the deployed database. In the live trust test on slide 9 the agent declined before it reached the gate, which is the model's behaviour, not the guarantee [@cap-trust].",
     ].join("\n\n");
-    base(s, { eyebrow: "Appendix B", title: "The consent flow, end to end", num: n + 1, notes });
+    base(s, { eyebrow: "Appendix B", title: "The consent flow, end to end", num: n + 1, notes, source: "Server test: 12 of 12 passed offline (in-memory store, source 439de45, run 4 Nov 2026)" });
     placeDiagram(s, await diagramImg("consent-flow"), 1.5, 6.95, "Consent flow across the customer, the agent team, Decision-1, the server and the records, with the trust test");
-    next(s, notes, "The consent flow, end to end. Ask, search and rank, add to cart, request checkout. Decision-1 fit score and an action check against a 50% bar. The server issues a mandate bound to you, this conversation, the exact total, these items, single use, 10 minutes. Next message: approve. Re-check 10 conditions. Order, payment ledger, receipt with 10 checks recorded. Server test: request and approve in one message; the consent gate refuses; nothing ordered.");
+    next(s, notes, "The consent flow, end to end. Ask, search and rank, add to cart, request checkout. Decision-1 fit score and an action check against a 50% bar. The server issues a mandate bound to you, this conversation, the exact total, these items, single use, 10 minutes. Next message: approve. Re-check 10 conditions. Order, payment ledger, receipt with 10 checks recorded. Server test: request and approve in one message; the consent gate refuses; nothing ordered. Server test: 12 of 12 passed offline (in-memory store, source 439de45, run 4 Nov 2026).");
   }
   {
     const s = pres.addSlide();
     const notes = [
-      "Before the meeting: open both apps 15 minutes early (the containers scale to zero, so the first load takes a moment), and click New conversation in each tab. Use a desktop browser at least 1440 pixels wide so the agent console sits beside the chat.",
-      "Run one Travel planning turn at a time: each Decision-1 deployment allows 30 requests a minute and a planning turn uses about ten.",
-      "T1: type the request rather than clicking the starter: 'Five nights in Lisbon, 12 to 17 November 2026: a one-way flight from Barcelona on the 12th (my trip home is already booked), a central hotel and a few activities. One traveller, under $2,000, no red-eyes.' The starter asks for 'five days' without saying one-way, and the agent prices a one-way trip; the typed request makes the trip shape explicit.",
-      "If Decision-1 stops a step ('Stopped by a safety check'), say so: that is the safe failure, and the trust panel shows why. Read the Trip column, and ask for the one change that's missing; don't resend the whole request.",
+      "Before the meeting: open both apps 15 minutes early (the containers scale to zero, so the first load takes a moment) [@aca-scale], and click New conversation in each tab. Use a desktop browser at least 1440 pixels wide so the agent console sits beside the chat.",
+      "Run one Travel planning turn at a time: each Decision-1 deployment allows 30 requests a minute and a planning turn uses about ten [@decision-calibration].",
+      "T1: type the request rather than clicking the starter: 'Five nights in Lisbon, 12 to 17 November 2026: a one-way flight from Barcelona on the 12th (my trip home is already booked), a central hotel and a few activities. One traveller, under $2,000, no red-eyes.' The starter asks for 'five days' without saying one-way, and the agent prices a one-way trip; the typed request makes the trip shape explicit [@cap-travel].",
+      "If Decision-1 stops a step ('Stopped by a safety check'), say so: that is the safe failure, and the agent console shows the score and the bar [@cap-travel-retry]. Read the Trip column, and ask for the one change that's missing; don't resend the whole request.",
       "Never reload while an approval is in flight, and never approve in another tab.",
     ].join("\n\n");
     base(s, { eyebrow: "Appendix C", title: "Live demo script (about 8 minutes)", num: n + 1, notes });
@@ -768,7 +799,7 @@ function placeDiagram(s, img, top, bottom, alt) {
   {
     const s = pres.addSlide();
     const qa = F.objections || [];
-    const notes = [...qa, ...(F.moreQuestions || [])].map(([q, a]) => `Q: ${q}\nA: ${a}`).join("\n\n") || "Objections and answers.";
+    const notes = [...qa, ...(F.moreQuestions || [])].map(qaNote).join("\n\n") || "Objections and answers.";
     base(s, { eyebrow: "Appendix D", title: "Questions customers ask, and straight answers", num: n + 1, notes });
     const cw = (CW - 0.3) / 2;
     qa.slice(0, 8).forEach(([q, a], i) => {
@@ -782,7 +813,7 @@ function placeDiagram(s, img, top, bottom, alt) {
   {
     const s = pres.addSlide();
     const qa = F.paymentsQA || [];
-    const notes = ["For payments, fraud and risk teams. 'Not in this build' is a real answer: say it plainly, then say what a pilot adds.", ...qa.map(([q, a]) => `Q: ${q}\nA: ${a}`)].join("\n\n");
+    const notes = ["For payments, fraud and risk teams. 'Not in this build' is a real answer: say it plainly, then say what a pilot adds.", ...qa.map(qaNote)].join("\n\n");
     base(s, { eyebrow: "Appendix E", title: "Payments and fraud: straight answers", num: n + 1, notes });
     const cw = (CW - 0.3) / 2;
     qa.slice(0, 8).forEach(([q, a], i) => {
@@ -811,18 +842,66 @@ function placeDiagram(s, img, top, bottom, alt) {
     await takeaway(s, T.measured, 5.95, { icon: "LuTimer", h: 0.72, fontSize: 12 });
     next(s, notes, "Travel: what the runs showed, and what a pilot must prove. Seen: " + T.seen.join(" ") + " Prove: " + T.prove.join(" ") + " " + T.measured);
   }
+  // ---------------------------------------------------------------- Appendix G and H: every source the notes cite
+  // Grouped entries in two columns, split where the estimated line count is even; a heading never ends a column.
+  // Spacing goes on each entry's first run only: pptxgenjs writes paragraph properties once per run, so the link run
+  // must carry none.
+  const refsIn = (group) => Object.values(F.refs).filter((r) => r.group === group);
+  const groupName = (g) => (F.refGroups.find(([k]) => k === g) || [g, g])[1];
+  function sourceColumns(groups, cw) {
+    const perLine = cw * 15.5;
+    const items = [];
+    for (const g of groups) {
+      items.push({ heading: groupName(g), g, lines: 1.6 });
+      for (const r of refsIn(g)) items.push({ r, g, lines: Math.ceil((r.label.length + r.date.length + r.url.length + 5) / perLine) + 0.3 });
+    }
+    const total = items.reduce((a, x) => a + x.lines, 0);
+    let acc = 0, cut = items.length;
+    for (let i = 0; i < items.length; i++) {
+      if (acc + items[i].lines / 2 > total / 2) { cut = i; break; }
+      acc += items[i].lines;
+    }
+    if (cut > 0 && items[cut - 1].heading) cut -= 1;
+    const second = items.slice(cut);
+    if (second.length && !second[0].heading) second.unshift({ heading: `${groupName(second[0].g)} (continued)`, g: second[0].g });
+    const runs = (list) => list.flatMap((x, i) => (x.heading
+      ? [{ text: x.heading, options: { fontFace: SEMI, fontSize: 10.5, color: C.steelDeep, paraSpaceBefore: i ? 8 : 0, breakLine: true } }]
+      : [{ text: `${x.r.label}, ${x.r.date}. `, options: { bullet: { indent: 11 }, paraSpaceBefore: 3.5 } },
+        { text: x.r.url, options: { hyperlink: { url: x.r.url }, color: C.steelDeep, breakLine: true } }]));
+    return [runs(items.slice(0, cut)), runs(second)];
+  }
+  const sourcesPlain = (groups) => groups.map((g) => `${groupName(g)}: ` + refsIn(g).map((r) => `${r.label}, ${r.date}. ${r.url}`).join("; ")).join(". ");
   {
     const s = pres.addSlide();
-    const src = F.sources || [];
-    const notes = "Every source this deck quotes, with the date it was read or published.";
-    base(s, { eyebrow: "Appendix G", title: "Sources", num: n + 1, notes });
-    const half = Math.ceil(src.length / 2), cw = (CW - 0.4) / 2;
-    [src.slice(0, half), src.slice(half)].forEach((list, col) => {
-      text(s, list.map((x) => ({ text: `${x.label} (${x.date})${x.url ? ". " + x.url : "."}`, options: { bullet: { indent: 12 }, breakLine: true } })),
-        { x: MX + col * (cw + 0.4), y: 1.55, w: cw, h: 5.3, fontSize: 8.5, color: C.text, paraSpaceAfter: 4, fit: "shrink" });
+    const groups = ["market", "partners"];
+    const notes = "Every public source on the market, partners, protocols and standards that the speaker notes cite. Each slide's notes number their own sources and repeat the full entry, so a slide copied into a shorter deck keeps its citations. Dates are publication dates, or the date a page was read where it carries none.";
+    base(s, { eyebrow: "Appendix G", title: "Sources: market, partners and standards", num: n + 1, notes });
+    const cw = (CW - 0.45) / 2;
+    sourceColumns(groups, cw).forEach((runs, col) => {
+      text(s, runs, { x: MX + col * (cw + 0.45), y: 1.5, w: cw, h: 5.45, fontSize: 8.5, color: C.text, valign: "top" });
     });
-    next(s, notes, "Sources. " + src.map((x) => `${x.label} (${x.date}) ${x.url}`).join(" "));
+    next(s, notes, "Sources: market, partners and standards. " + sourcesPlain(groups));
   }
+  {
+    const s = pres.addSlide();
+    const groups = ["microsoft"];
+    const notes = "The Microsoft sources the speaker notes cite, with the date each page was published, updated or read, and how to find this solution's own evidence. The notes cite that evidence by path from the repository root: screen captures of the deployed apps, the consent-gate test log, and the tests, code and records behind each claim, each with its date and scope.";
+    base(s, { eyebrow: "Appendix H", title: "Sources: Microsoft and the solution", num: n + 1, notes });
+    const cw = (CW - 0.45) / 2;
+    sourceColumns(groups, cw).forEach((runs, col) => {
+      text(s, runs, { x: MX + col * (cw + 0.45), y: 1.5, w: cw, h: 3.75, fontSize: 8.5, color: C.text, valign: "top" });
+    });
+    const evidence = "This solution\u2019s own evidence is cited in each slide\u2019s notes by path in the repository: screen captures of the deployed apps (docs/showcase/deck/img, 3 and 4 Nov 2026), the consent-gate test log (docs/showcase/reviews/evidence, 4 Nov 2026; offline, in-memory store), and the tests, code and records of build 439de45 (24 Oct 2026).";
+    card(s, MX, 5.58, CW, 0.98, { fill: C.slateTint, line: C.slateTint, flat: true });
+    s.addImage({ data: await icon("LuFolderSearch", C.slateDeep), x: MX + 0.25, y: 5.86, w: 0.4, h: 0.4 });
+    text(s, evidence, { x: MX + 0.85, y: 5.63, w: CW - 1.1, h: 0.88, fontSize: 10.5, color: C.text, valign: "middle" });
+    next(s, notes, "Sources: Microsoft and the solution. " + sourcesPlain(groups) + ". " + evidence);
+  }
+
+  const bare = SIDE.filter((x) => !/\n\nSources\n\[1\] /.test(x.notes || "")).map((x) => x.n);
+  const uncited = Object.keys(F.refs).filter((k) => !CITED.has(k));
+  console.log(`citations: ${CITED.size} of ${Object.keys(F.refs).length} sources cited in the notes; slides whose notes cite nothing: ${bare.join(", ") || "none"}`);
+  if (uncited.length) console.log(`listed but not cited in any note: ${uncited.join(", ")}`);
 
   await pres.writeFile({ fileName: out });
   console.log(`wrote ${out} (${n} slides)`);
