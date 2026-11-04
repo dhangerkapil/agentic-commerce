@@ -48,7 +48,7 @@ module.exports = {
     "Honest scope: this build does not implement ACP, AP2 or UCP. The agents are built with Microsoft Agent Framework, which supports MCP and A2A [@maf-learn], and the payments boundary is one adapter [@visa-status], so protocol and network adapters are pilot work.",
   ].join("\n\n"),
   ecosystemSource: "Public announcements, Apr 2025 to Apr 2026 (appendix G and H)",
-  ecosystemPlain: "Customers ask in Microsoft Copilot, other AI assistants or your own site and app. Open protocols: MCP, A2A, ACP, AP2, UCP. Networks: Visa Intelligent Commerce, Mastercard Agent Pay, payment providers. Your trusted agent on Microsoft Foundry: consent, Decision-1, evidence, one payment attempt per purchase. A pluggable rail to the networks; your catalogue, orders and inventory behind it.",
+  ecosystemPlain: "Customers ask in Microsoft Copilot, other AI assistants or your own site and app. Open protocols: MCP, A2A, ACP, AP2, UCP. Networks: Visa Intelligent Commerce, Mastercard Agent Pay, payment providers. Your trusted agent on Microsoft Foundry: consent, guardrails, evidence, one payment attempt per purchase. A pluggable rail to the networks; your catalogue, orders and inventory behind it.",
   where: {
     title: "Buy, build or combine: where this reference fits",
     lede: "Good options exist. Build your own when you need custom orchestration, consent rules and evidence in your Azure subscription.",

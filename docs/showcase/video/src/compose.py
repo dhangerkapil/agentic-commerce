@@ -134,7 +134,7 @@ def wrap2(text: str, width: int = 42) -> str:
 SCENE_TITLES = {"cold": "Live: one request, one approved order", "title": "Trusted agentic commerce on Microsoft Foundry", "hook": "The shift: agents are a new front door to commerce",
                 "questions": "The four questions every agent purchase raises", "intro": "Two concierges on Microsoft Foundry",
                 "shop": "Live: Shopping, from one sentence to a confirmed order", "trust": "Live: try to trick the agent", "gate": "Enforced by the server, and tested",
-                "travel": "Live: Travel, a whole trip behind the same gate", "decision": "Microsoft-Decision-1: numbers the server enforces",
+                "travel": "Live: Travel, a whole trip behind the same gate",
                 "arch": "How it's built: the architecture", "money": "One payment attempt, with explicit recovery",
                 "fit": "Where it fits, and how to start",
                 "close": "Close and call to action"}

@@ -73,7 +73,7 @@ Sources
 
 
 --- Slide 4
-Every order carries its own evidence. Ten checks, recorded by the server with the order. The approval message and the time it arrived. Exportable evidence: consent record, cart, hold and Decision-1 events as JSON. No double charge: confirming again is refused. PoC note: the export is assembled in the browser and unsigned; a pilot would sign and keep it server-side.
+Every order carries its own evidence. Ten checks, recorded by the server with the order. The approval message and the time it arrived. Exportable evidence: consent record, cart, hold and check events as JSON. No double charge: confirming again is refused. PoC note: the export is assembled in the browser and unsigned; a pilot would sign and keep it server-side.
 
 Notes:
 Every order and booking carries its own evidence, written by the server in the same step that created it [1, 2].
@@ -179,12 +179,12 @@ Sources
 
 
 --- Slide 8
-What is real today, and what a pilot adds. Live today: both apps deployed on Microsoft Foundry and Azure; real agents, LLMs and Microsoft-Decision-1; consent gate, spend limits, tool boundaries; receipts with evidence; hosted agents. Simulated on purpose: catalogue, prices, orders, bookings and money; no merchant, supplier, network or processor contacted in the demo. Built, switched off: a Visa Intelligent Commerce adapter prototype, offline tests only, never called Visa Intelligent Commerce; 10 items remain. A pilot adds: your catalogue and order APIs, sign-in, payment partner onboarding, security and hardening. A field-built reference solution and PoC, not a supported Microsoft product.
+What is real today, and what a pilot adds. Live today: both apps deployed on Microsoft Foundry and Azure; real agents and models, every change checked; consent gate, spend limits, tool boundaries; receipts with evidence; hosted agents. Simulated on purpose: catalogue, prices, orders, bookings and money; no merchant, supplier, network or processor contacted in the demo. Built, switched off: a Visa Intelligent Commerce adapter prototype, offline tests only, never called Visa Intelligent Commerce; 10 items remain. A pilot adds: your catalogue and order APIs, sign-in, payment partner onboarding, security and hardening. A field-built reference solution and PoC, not a supported Microsoft product.
 
 Notes:
 Read this slide first if you're an architect; it's the one that earns trust.
 
-Live today: both apps deployed on Microsoft Foundry and Azure (the build of 24 October 2026 [1], re-verified end to end on 3 and 4 November [2, 3]), real agents and models, the consent gate, Decision-1 checks, receipts with evidence, the trust test [4], and the hosted agents [1].
+Live today: both apps deployed on Microsoft Foundry and Azure (the build of 24 October 2026 [1], re-verified end to end on 3 and 4 November [2, 3]), real agents and models, the consent gate, the checks before each change, receipts with evidence, the trust test [4], and the hosted agents [1].
 
 Simulated: the catalogue, prices, inventory, trips, orders, bookings and money. The demo contacts no merchant, supplier, network or processor.
 
@@ -224,7 +224,7 @@ Let agents shop. Let customers decide. Consent the server enforces. Each change 
 Notes:
 Close on the one idea: let agents shop, and let customers decide. The model can propose a purchase; only the server, and the customer's approval in a later message, can make it happen [1].
 
-Three proof points to leave behind: consent the server enforces, each change checked by Microsoft-Decision-1 against the server's own bar [2], and evidence on every order, with one payment attempt per purchase [3, 4].
+Three proof points to leave behind: consent the server enforces, each change scored and held to the server's own bar [2], and evidence on every order, with one payment attempt per purchase [3, 4].
 
 Ask for the next step on the slide: an envisioning workshop with their Microsoft account team to choose one journey, agree its guardrails and draft the pilot scorecard.
 

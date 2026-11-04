@@ -75,7 +75,7 @@ The film reviewer and the external film review both reviewed an earlier 6:10 cut
 | 8 | Major | The proof scene dropped the qualifiers the deck keeps. | "4,256 automated tests passed · 10 known failures, none in checkout or payments" and "15 rounds of adversarial code review · by a separate reviewer, not a third-party audit". "Engineered like payment software" became "tested as if it handled real money". The scene was later removed at the owner's request (section 6); the numbers stay on deck slide 16, with these qualifiers. |
 | 9 | Major | The payment caveat was a three-second footnote. | Spoken: "In the demo, no money moves at all." The footnote is larger and stays for the scene. |
 | 10 | Major | A chapter title read "Money never moves twice". | "One payment attempt, with explicit recovery." Every chapter title now uses the official name Microsoft-Decision-1. |
-| 11 | Major | The Rank card's scores differed from the run shown. | The card uses the scores of the film's own Shopping run (3.3, 2.2, 1.8) and says so. |
+| 11 | Major | The Rank card's scores differed from the run shown. | The card uses the scores of the film's own Shopping run (3.3, 2.2, 1.8) and says so. The Decision-1 chapter that held it was later removed at the owner's request (section 6). |
 | 12 | Major | The hook was slow: almost a quarter of the film passed before the first live result. | An 18-second cold open from the film's own takes came first: the request, the ranked pick, the exact-total mandate, the confirmed order and the trust test. Later, at the owner's request, both films open on the shift to agentic commerce instead (section 6). The full film drops the cold open, whose footage its live chapters already show, and reaches the live Shopping run at 1:37 rather than 1:55; the teaser keeps the excerpt as its live demo, straight after the shift. |
 | 13 | Major | Several scenes opened on an empty canvas. | The first visual of each changed scene now lands within half a second of the cut. |
 | 14 | Minor | "Answers all four" overclaimed; "the agent issues a purchase mandate" contradicted the thesis; "with its reasons" implied that Decision-1 explains. | "Shows one way to answer all four"; "the server issues a purchase mandate"; "the agent explains why"; Decision-1 "scores which specialist should take each turn". |
@@ -86,7 +86,7 @@ The film reviewer and the external film review both reviewed an earlier 6:10 cut
 | 19 | Minor | Amber graphics were off-palette. | The UNKNOWN box and the status header now use violet and indigo. |
 | 20 | Minor | No music bed. | Declined: the kit has no licensed music. The narration sits at -16.6 LUFS with true peaks at -3.6 dBTP; teams can add a licensed bed. |
 
-**Final checks on the exported films.** All four files decode without errors. The master and the captioned copy run 7:14.5 at 1920×1080, 30 fps, H.264 High with BT.709 tags, AAC stereo at 48 kHz, -16.7 LUFS integrated with true peaks at -4.2 dBTP. The teaser and its captioned copy run 1:40.7 at -16.5 LUFS. The final master was transcribed beat by beat: all 38 beats scored at least 0.85 against the script. On the way, the title line "Trusted agentic commerce, on Microsoft Foundry" kept being heard as "agent at commerce" in the encoded mix. The neural voice renders "agentic" differently from take to take, so the line was re-voiced and the take kept only after it transcribed correctly both on its own and through the film's encoding; it then scored 1.00 in the final mix. Nobody listened to the films with human ears in this process; a presenter should play the first and last 30 seconds before sending. Opening and ending frames were checked with the sound off: the shift's headline, its dated sources, the disclosure line and the call to action read without pausing. The end card holds the call to action for about 11 seconds.
+**Final checks on the exported films.** All four files decode without errors. The master and the captioned copy run 6:40.5 at 1920×1080, 30 fps, H.264 High with BT.709 tags, AAC stereo at 48 kHz, -16.7 LUFS integrated with true peaks at -4.2 dBTP. The teaser and its captioned copy run 1:40.7 at -16.5 LUFS. The final master was transcribed beat by beat: all 35 beats scored at least 0.85 against the script. On the way, the title line "Trusted agentic commerce, on Microsoft Foundry" kept being heard as "agent at commerce" in the encoded mix. The neural voice renders "agentic" differently from take to take, so the line was re-voiced and the take kept only after it transcribed correctly both on its own and through the film's encoding; it then scored 1.00 in the final mix. Nobody listened to the films with human ears in this process; a presenter should play the first and last 30 seconds before sending. Opening and ending frames were checked with the sound off: the shift's headline, its dated sources, the disclosure line and the call to action read without pausing. The end card holds the call to action for about 11 seconds.
 
 ## 4. Diagrams
 
@@ -169,6 +169,25 @@ The PYMNTS figure now reads "said they could", since it is a merchant self-repor
   - Its statement that this build doesn't implement ACP, AP2 or UCP moved into the closing line: "a pilot connects your catalogue, your sign-in, your payment partner and the protocols you choose".
   - The other disclosures stay where they were: the simulated-money footers, the Visa prototype "switched off" in the architecture, and the end card.
 - **Result.** The full film runs 7:14.5 over 13 scenes. Five narration lines were re-voiced: the intro's team line, the three architecture lines and the closing pilot line. All 38 beats score at least 0.85 against the script; the lowest, 0.89, is an unchanged line. The teaser is unchanged. The deck cites all 63 sources; its notes match the readable copies; and no slide text, note, alt text or raw slide XML in any of the three decks contains "preview" or a model name. Brand Agents keeps its "(beta)" label, because that is another product's published status.
+
+**The owner's third round of changes, 4 November 2026: Decision-1 is one part of the solution.** The owner asked to remove the focus on Microsoft-Decision-1, because it is just one part of the solution.
+- **Deck.**
+  - Slide 10 was a Decision-1 slide. It now explains the title slide's second promise, "Every change is checked before it runs", in three layers: the specialist's own tools, a model score (Decision-1, a Foundry model) and the server's rules. Its honesty notes stay: scores are signals, the bars came from a small sample, and a pilot measures false accepts and false rejects.
+  - Elsewhere, Decision-1 no longer heads anything:
+    - Slide 5's pill reads "Latest LLMs, every change checked".
+    - Slide 6 says "Ranked by fit".
+    - Slide 12's statistic reads "11 tools; each change checked".
+    - Slide 18's pattern and slide 22's card read "every change is checked" and "scored first; the server decides".
+    - Slide 19 says "real agents and models".
+    - The agent-team diagram's badges read "Routes each turn" and "Every change checked first", and the ecosystem's fourth pillar is "Guardrails".
+  - In the main story, the name now appears only on slide 10, once, and on slide 15, among the Foundry models. The appendix's demo script, questions and Travel notes still name it, because customers ask.
+- **Film.**
+  - The Decision-1 chapter is gone. The intro card and the fit chain say "Every change checked"; the close card says "Each change checked: scored first, then the server decides".
+  - Six narration lines were re-voiced so they no longer name it: the intro, the shopping fit and cart lines, the trust test, the Travel line and the fit pattern.
+  - The live chapters were recorded again against the deployed apps, because their callouts named Decision-1 six times. The callouts now say what each step shows, for example "A fit score for each candidate" and "Action check: 91% approve". The app's own interface still labels its scores "Decision-1".
+  - The teaser's live excerpt was rebuilt from the new takes. The narration names Microsoft-Decision-1 once, in the architecture, as one of the Foundry models.
+  - The detailed architecture still shows it in the flow, routing and checking, because that is what the code does.
+- **Result.** The full film runs 6:40.5 over 12 scenes, and the teaser 1:40.7. All 35 beats score at least 0.85; the lowest, 0.89, is an unchanged line. The new takes are separate live runs: the Shopping take picked a different laptop (order ORD-WR7282, $1,801.05), and the Travel take booked AC-G7UWCJ for $624.50.
 
 ## What was deliberately not changed
 

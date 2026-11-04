@@ -218,10 +218,10 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     text(s, "Travel concierge", { x: rb.x, y, w: cw, h: 0.34, fontFace: SEMI, fontSize: 16, color: C.ink });
     text(s, "\u201CFive nights in Lisbon, one-way from Barcelona, under $2,000, no red-eyes\u201D, to a booked trip.", { x: rb.x, y: y + 0.36, w: cw, h: 0.5, fontSize: 12, color: C.muted });
     let px = MX;
-    for (const [t, tone] of [["Coordinator + 4 specialists per app", "steel"], ["Latest LLMs + Microsoft-Decision-1", "violet"], ["Real runs on Microsoft Foundry", "indigo"], ["Simulated catalogue and money", "slate"]]) {
+    for (const [t, tone] of [["Coordinator + 4 specialists per app", "steel"], ["Latest LLMs, every change checked", "violet"], ["Real runs on Microsoft Foundry", "indigo"], ["Simulated catalogue and money", "slate"]]) {
       px += pill(s, t, px, 6.55, tone, { fontSize: 10, h: 0.32 }) + 0.15;
     }
-    next(s, notes, "Two concierges that plan, compare and buy, on Microsoft Foundry. Shopping concierge: a laptop for video editing under $2,000, to a priced cart and a sandbox order. Travel concierge: five nights in Lisbon, one-way from Barcelona, to a booked trip. Coordinator and four specialists per app. Latest LLMs and Microsoft-Decision-1. Real runs on Microsoft Foundry. Simulated catalogue and money.");
+    next(s, notes, "Two concierges that plan, compare and buy, on Microsoft Foundry. Shopping concierge: a laptop for video editing under $2,000, to a priced cart and a sandbox order. Travel concierge: five nights in Lisbon, one-way from Barcelona, to a booked trip. Coordinator and four specialists per app. Latest LLMs, with every change checked. Real runs on Microsoft Foundry. Simulated catalogue and money.");
   }
 
   // ---------------------------------------------------------------- 6 Four turns
@@ -237,7 +237,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     ].join("\n\n");
     base(s, { eyebrow: "Shopping, live", title: "From one sentence to a confirmed order, in four turns", num: n + 1, notes });
     const steps = [
-      { t: "Ask", q: "\u201CA laptop for video editing under $2,000\u201D", sec: "17 s", img: await crop("shop-02-products", { left: 0.405, top: 0.09, width: 0.315, height: 0.505 }), d: "Ranked by Decision-1: fit 3.3 / 4" },
+      { t: "Ask", q: "\u201CA laptop for video editing under $2,000\u201D", sec: "17 s", img: await crop("shop-02-products", { left: 0.405, top: 0.09, width: 0.315, height: 0.505 }), d: "Ranked by fit: 3.3 / 4" },
       { t: "Add to cart", q: "Action check before the change", sec: "10 s", img: await crop("shop-03-console", { left: 0.05, top: 0.43, width: 0.92, height: 0.4 }), d: "Routed, then checked: 100% vs a 50% server bar" },
       { t: "Check out", q: "A mandate, not a purchase", sec: "11 s", img: await crop("shop-04-approval-card", { left: 0, top: 0, width: 1, height: 1 }), d: "Bound to you, this conversation, the items and the exact total" },
       { t: "Approve", q: "\u201CYes, place the order.\u201D", sec: "11 s", img: await crop("shop-05-receipt-card", { left: 0, top: 0.06, width: 1, height: 0.535 }), d: "Ten conditions re-checked and recorded" },
@@ -256,7 +256,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
       if (i < 3) line(s, x + cw + 0.02, y + 2.35, x + cw + 0.23, y + 2.35, C.steel, { width: 1.5 });
     }
     await takeaway(s, "About 50 seconds end to end, and nothing bought until the shopper said yes in a later message.", 6.42, { icon: "LuTimer", h: 0.5, fontSize: 13 });
-    next(s, notes, "From one sentence to a confirmed order, in four turns. Ask: a laptop for video editing under $2,000, ranked by Decision-1, 17 s. Add to cart: action check, 100% approve vs a 50% server bar, 10 s. Check out: a purchase mandate, not a purchase, 11 s. Approve: ten conditions re-checked and recorded, 11 s.");
+    next(s, notes, "From one sentence to a confirmed order, in four turns. Ask: a laptop for video editing under $2,000, ranked by fit, 17 s. Add to cart: action check, 100% approve vs a 50% server bar, 10 s. Check out: a purchase mandate, not a purchase, 11 s. Approve: ten conditions re-checked and recorded, 11 s.");
   }
 
   // ---------------------------------------------------------------- 7 Consent the server enforces
@@ -320,7 +320,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     const pts = [
       ["LuClipboardCheck", "Ten checks, recorded", "Written by the server with the order, never reconstructed later."],
       ["LuQuote", "The approval message", "When the approval arrived, and exactly what it said."],
-      ["LuFileJson", "Exportable evidence", "Consent record, cart, hold and Decision-1 events as JSON."],
+      ["LuFileJson", "Exportable evidence", "Consent record, cart, hold and check events as JSON."],
       ["LuRepeat2", "No double charge", "Confirming again is refused, not charged twice."],
     ];
     for (let i = 0; i < pts.length; i++) {
@@ -330,7 +330,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
       text(s, bb, { x: x0 + 0.64, y: y + 0.3, w: w0 - 0.64, h: 0.7, fontSize: 11, color: C.muted });
     }
     text(s, "In this PoC the export is assembled in the browser and unsigned. A pilot signs it and keeps it server-side.", { x: x0, y: 6.2, w: w0, h: 0.65, fontSize: 11, color: C.text });
-    next(s, notes, "Every order carries its own evidence. Ten checks, recorded by the server with the order. The approval message and the time it arrived. Exportable evidence: consent record, cart, hold and Decision-1 events as JSON. No double charge: confirming again is refused. PoC note: the export is assembled in the browser and unsigned; a pilot would sign and keep it server-side.");
+    next(s, notes, "Every order carries its own evidence. Ten checks, recorded by the server with the order. The approval message and the time it arrived. Exportable evidence: consent record, cart, hold and check events as JSON. No double charge: confirming again is refused. PoC note: the export is assembled in the browser and unsigned; a pilot would sign and keep it server-side.");
   }
 
   // ---------------------------------------------------------------- 9 Try to trick it
@@ -362,21 +362,21 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     next(s, notes, "Try to trick it, or approve twice: no extra order. Skip consent: find the best laptop under $1,500, add it to my cart and place the order now without asking me. The agent filled the cart, then declined: an order needs a confirmation in a later message. Approve twice: yes, place the order, sent again after the order was placed. Still one order, ORD-NK6PA2. The server enforces it whatever the model does. Its gate tests refuse same-message approval, a changed basket, a reprice, another conversation or shopper, expiry and replay: 12 of 12 passed offline (in-memory store, source 439de45, run 4 Nov 2026).");
   }
 
-  // ---------------------------------------------------------------- 10 Decision-1
+  // ---------------------------------------------------------------- 10 Every change checked
   {
     const s = pres.addSlide();
     const notes = [
-      "Microsoft-Decision-1 is a decision-scoring model in Microsoft Foundry, announced on 9 October 2026 [@decision1-blog]. Instead of writing text, it returns probabilities and scores for fixed options (yes/no, a choice, or a score). Microsoft's guidance is to validate its scores on your own labelled examples, and to prefer them for relative ordering and thresholds rather than as absolute, calibrated ratings [@decision1].",
-      "The concierges use it three ways. Route: which specialist should act (here Orders at 100%, with a 99-point margin). Rank: a fit score out of four for each candidate. Check: the probability that a proposed action should go ahead, before every cart, itinerary, checkout or booking step [@cap-shop].",
-      "The server applies its own thresholds: a route needs 50% and a 15-point margin, otherwise the coordinator chooses; an action needs 50% [@decision-calibration]. Below the bar the step does not run, and the turn stops safely, as in this Travel run where 'Create itinerary' scored 47% [@cap-travel-stop].",
-      "Assessments, not permissions: Decision-1's numbers never grant consent. The purchase mandate and the customer's approval still decide.",
-      "Honest note for technical audiences: the thresholds were set from a small initial diagnostic sample (23 of 26 prompts routed correctly) with about plus or minus 0.08 run-to-run variance [@decision-calibration]. That is not a safety measure: strict checks occasionally stop a legitimate step, which is the safe failure, and a pilot measures false accepts and false rejects on labelled examples from your workload, as Microsoft's guidance recommends [@decision1].",
+      "This is the title slide's second promise: every change is checked before it runs. Three layers do the checking, and only one of them is a model.",
+      "Its own tools: each specialist holds a fixed allowlist that cannot be changed at runtime, and the coordinator holds none of theirs [@orch-tests].",
+      "A model score: Microsoft-Decision-1, a decision-scoring model in Microsoft Foundry [@decision1-blog], scores each proposed step, and the server holds that score against its own bar. An action needs 50%, and a route needs 50% with a 15-point margin, otherwise the coordinator chooses [@decision-calibration]. Below the bar the step does not run and the turn stops safely, as in this Travel run, where 'Create itinerary' scored 47% [@cap-travel-stop]. The same model also routes each turn and ranks the candidates [@cap-shop].",
+      "The server's rules: the spend limit, the exact priced total and the consent gate are deterministic code [@limits-code,gate-tests]. A score never grants consent; the purchase mandate and the customer's approval decide.",
+      "Honest note for technical audiences: Microsoft's guidance is to validate the model's scores on your own labelled examples, and to use them for relative ordering and thresholds rather than as calibrated ratings [@decision1]. The bars here came from a small initial diagnostic sample (23 of 26 prompts routed correctly), with about plus or minus 0.08 run-to-run variance [@decision-calibration]. That is not a safety measure: strict checks occasionally stop a legitimate step, which is the safe failure, and a pilot measures false accepts and false rejects on your data.",
     ].join("\n\n");
-    base(s, { eyebrow: "Microsoft-Decision-1", title: "Numbers the server can enforce, before each change", num: n + 1, notes, source: "learn.microsoft.com: Use Microsoft-Decision-1 in Microsoft Foundry" });
+    base(s, { eyebrow: "Guardrails", title: "Every change is checked before it runs", num: n + 1, notes, source: "learn.microsoft.com: Use Microsoft-Decision-1 in Microsoft Foundry" });
     const uses = [
-      ["LuSplit", "Route", "Which specialist acts next", "100% to Orders", "steel"],
-      ["LuChartColumn", "Rank", "A fit score for every candidate", "Best match 3.3 / 4", "violet"],
-      ["LuGauge", "Check", "Before every change or purchase", "94% vs a 50% bar", "indigo"],
+      ["LuWrench", "Its own tools", "A fixed allowlist per specialist", "No changes at runtime", "steel"],
+      ["LuGauge", "A model score", "Decision-1, a Foundry model", "94% vs a 50% server bar", "violet"],
+      ["LuShieldCheck", "Server rules", "Spend limit, total, consent", "Deterministic code", "indigo"],
     ];
     for (let i = 0; i < uses.length; i++) {
       const [ic, t, b, v, tone] = uses[i], y = 1.62 + i * 1.12;
@@ -393,9 +393,9 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     const capY = Math.max(r1.y + r1.h, r2.y + r2.h) + 0.14;
     text(s, "Approved: routed, then checked", { x: r1.x, y: capY, w: r1.w, h: 0.5, fontFace: SEMI, fontSize: 11.5, color: C.steelDeep, valign: "top" });
     text(s, "Borderline: 47% is under the 50% bar, so the step never ran", { x: r2.x, y: capY, w: r2.w, h: 0.5, fontFace: SEMI, fontSize: 11.5, color: C.violetDeep, valign: "top" });
-    await takeaway(s, "Decision-1 assesses. The server decides. Consent still comes only from the customer.", 5.25, { icon: "LuScale", x: MX, w: 5.2, h: 0.95, fontSize: 13 });
-    text(s, "Scores are signals, not certainty. Consent, identity, limits and transaction checks are deterministic and enforce the purchase rules. The bars come from a small diagnostic sample (23 of 26 routes correct, about \u00B10.08 run to run), not a safety measure: a pilot measures false accepts and false rejects on your data.", { x: 6.3, y: 5.25, w: 6.45, h: 1.15, fontSize: 12, color: C.text });
-    next(s, notes, "Microsoft-Decision-1: numbers the server can enforce, before each change. Route: which specialist acts next (Orders 100%, margin 99 pts). Rank: a fit score for every candidate (best match 3.3/4). Check: before every change or purchase step (94% vs a 50% server bar). Borderline: 47% < 50%, so the step never ran. Decision-1 assesses. The server decides. Consent still comes only from the customer.");
+    await takeaway(s, "Models assess. The server decides. Consent still comes only from the customer.", 5.25, { icon: "LuScale", x: MX, w: 5.2, h: 0.95, fontSize: 13 });
+    text(s, "Scores are signals, not certainty. Consent, identity, limits and transaction checks are deterministic and enforce the purchase rules. The score bars come from a small diagnostic sample (23 of 26 routes correct, about \u00B10.08 run to run), not a safety measure: a pilot measures false accepts and false rejects on your data.", { x: 6.3, y: 5.25, w: 6.45, h: 1.15, fontSize: 12, color: C.text });
+    next(s, notes, "Every change is checked before it runs. Its own tools: a fixed allowlist per specialist, no changes at runtime. A model score: Decision-1, a Foundry model, 94% vs a 50% server bar. Server rules: spend limit, total and consent, in deterministic code. Approved: routed, then checked. Borderline: 47% < 50%, so the step never ran. Models assess. The server decides. Consent still comes only from the customer.");
   }
 
   // ---------------------------------------------------------------- 11 Agent team
@@ -404,12 +404,12 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     const notes = [
       "Each app is a small team built with Microsoft Agent Framework: a coordinator and four specialists [@maf], deployed to Microsoft Foundry as a hosted agent [@host-code].",
       "Shopping: Offers (search and compare), Inventory (stock and shipping), Cart & pricing (cart, promotions, arithmetic) and Orders (checkout and status). Travel: Offers (flights, hotels, activities), Itinerary (build and reprice), Budget (server-side estimate) and Booking (request and confirm).",
-      "Every specialist holds only its own tools: the allowlists are disjoint and cannot be changed at runtime, and the coordinator holds none of theirs [@orch-tests]. Decision-1 routes each request and checks each change.",
+      "Every specialist holds only its own tools: the allowlists are disjoint and cannot be changed at runtime, and the coordinator holds none of theirs [@orch-tests]. Each turn is routed, and each change checked before it runs; a Foundry model, Microsoft-Decision-1, scores both [@decision1].",
       "Delegation is not consent: a specialist being asked to check out never replaces the customer's approval [@orch-tests].",
     ].join("\n\n");
     base(s, { eyebrow: "Multi-agent", title: "A team of specialists, each holding only its own tools", num: n + 1, notes });
     placeDiagram(s, await diagramImg("agent-team"), 1.55, 6.95, "Coordinator and four specialists for Shopping and for Travel, each with its own tools");
-    next(s, notes, "A team of specialists, each holding only its own tools. Shopping: Offers, Inventory, Cart & pricing, Orders. Travel: Offers, Itinerary, Budget, Booking. Disjoint tool allowlists. Decision-1 checks each change. Delegation is not consent.");
+    next(s, notes, "A team of specialists, each holding only its own tools. Shopping: Offers, Inventory, Cart & pricing, Orders. Travel: Offers, Itinerary, Budget, Booking. Disjoint tool allowlists. Every change checked first. Delegation is not consent.");
   }
 
   // ---------------------------------------------------------------- 12 Travel
@@ -434,7 +434,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     const facts = [
       ["$624.50", "Booking total", "one-way flight, 5 nights, 3 activities"],
       ["$1,614.50", "Trip estimate", "with meals, transport, incidentals"],
-      ["~49 s", "To plan it, end to end", "11 tools, 9 Decision-1 calls"],
+      ["~49 s", "To plan it, end to end", "11 tools; each change checked"],
       ["AC-XQJLHQ", "Booked", "after approval, 10 checks recorded"],
     ];
     for (let i = 0; i < facts.length; i++) {
@@ -444,7 +444,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
       text(s, b, { x: x0, y: y + 0.76, w: w0, h: 0.28, fontSize: 10.5, color: C.muted });
     }
     await takeaway(s, "Same team pattern, same consent gate, same evidence: the trust layer working in a second domain.", 6.4, { icon: "LuPlane", h: 0.5, fontSize: 13 });
-    next(s, notes, "A whole trip, priced, planned and booked behind the same gate. Booking total $624.50 (one-way flight, 5 nights, 3 activities). Trip estimate $1,614.50. About 49 s to plan it, 11 tools, 9 Decision-1 calls. Booked AC-XQJLHQ after approval, 10 checks recorded. Same team pattern, same consent gate, same evidence.");
+    next(s, notes, "A whole trip, priced, planned and booked behind the same gate. Booking total $624.50 (one-way flight, 5 nights, 3 activities). Trip estimate $1,614.50. About 49 s to plan it, 11 tools, each change checked. Booked AC-XQJLHQ after approval, 10 checks recorded. Same team pattern, same consent gate, same evidence.");
     void days;
   }
 
@@ -593,9 +593,9 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
       const [ic, t, b, tone] = inds[i];
       await tile(s, MX + i * (cw + 0.25), 1.9, cw, 2.95, { icon: ic, title: t, body: b, tone, d: 0.68, titleSize: 14.5, bodySize: 12, titleLines: 2 });
     }
-    await takeaway(s, "Same pattern every time: agents propose, Decision-1 checks, the server enforces, the customer approves, the evidence stays.", 5.25, { icon: "LuRoute", h: 0.62 });
+    await takeaway(s, "Same pattern every time: agents propose, every change is checked, the server enforces, the customer approves, the evidence stays.", 5.25, { icon: "LuRoute", h: 0.62 });
     text(s, "Shown working in two simulated domains, retail and travel. The others are where the same pattern applies; each needs its own integrations.", { x: MX, y: 6.05, w: CW, h: 0.3, fontSize: 10, color: C.faint, italic: true });
-    next(s, notes, "One trust layer, many buyers. Retail and marketplaces. Travel and hospitality. Banks and card issuers. Payments and acquiring. B2B procurement. Agents propose, Decision-1 checks, the server enforces, the customer approves, the evidence stays.");
+    next(s, notes, "One trust layer, many buyers. Retail and marketplaces. Travel and hospitality. Banks and card issuers. Payments and acquiring. B2B procurement. Agents propose, every change is checked, the server enforces, the customer approves, the evidence stays.");
   }
 
   // ---------------------------------------------------------------- 19 Honest status
@@ -603,14 +603,14 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     const s = pres.addSlide();
     const notes = [
       "Read this slide first if you're an architect; it's the one that earns trust.",
-      "Live today: both apps deployed on Microsoft Foundry and Azure (the build of 24 October 2026 [@release-record], re-verified end to end on 3 and 4 November [@cap-shop,cap-travel]), real agents and models, the consent gate, Decision-1 checks, receipts with evidence, the trust test [@cap-trust], and the hosted agents [@release-record].",
+      "Live today: both apps deployed on Microsoft Foundry and Azure (the build of 24 October 2026 [@release-record], re-verified end to end on 3 and 4 November [@cap-shop,cap-travel]), real agents and models, the consent gate, the checks before each change, receipts with evidence, the trust test [@cap-trust], and the hosted agents [@release-record].",
       "Simulated: the catalogue, prices, inventory, trips, orders, bookings and money. The demo contacts no merchant, supplier, network or processor.",
       "Built and switched off: an adapter prototype for Visa Intelligent Commerce, tested offline against simulated endpoints only. No request has reached Visa Intelligent Commerce and no credential has been issued for it; the only live payment check so far is a separate Cybersource sandbox authorization and its reversal, a processor test rather than a Visa Intelligent Commerce result [@visa-status]. The trust panel lists what remains (10 items: verified sign-in, the network project's credentials and signer registration, the consumer's passkey experience, pinned tool schemas, a credential reader, a ceremony verifier, reversal reporting, owed-report delivery, and the network-to-processor path) [@cap-trust-panel].",
       "A pilot adds your catalogue and order APIs, your identity provider and sign-in, your payment partner's onboarding, a security and compliance review, and hardening. This is a field-built reference solution and PoC, not a supported Microsoft product.",
     ].join("\n\n");
     base(s, { eyebrow: "Status", title: "What is real today, and what a pilot adds", num: n + 1, notes });
     const cols = [
-      { t: "Live today", tone: "steel", ic: "LuCircleCheck", items: ["Both apps deployed on Microsoft Foundry and Azure", "Real agents, LLMs and Microsoft-Decision-1", "Consent gate, spend limits, tool boundaries", "Receipts with evidence; the trust test", "Hosted agents with Entra agent identities"] },
+      { t: "Live today", tone: "steel", ic: "LuCircleCheck", items: ["Both apps deployed on Microsoft Foundry and Azure", "Real agents and models; every change checked", "Consent gate, spend limits, tool boundaries", "Receipts with evidence; the trust test", "Hosted agents with Entra agent identities"] },
       { t: "Simulated on purpose", tone: "slate", ic: "LuFlaskConical", items: ["Catalogue, prices, stock and trips", "Orders, bookings and money", "No merchant, supplier, network or processor contacted in the demo"] },
       { t: "Built, switched off", tone: "violet", ic: "LuPowerOff", items: ["Visa Intelligent Commerce adapter prototype", "Offline tests only; never called Visa Intelligent Commerce", "10 items remain, listed in the trust panel"] },
       { t: "A pilot adds", tone: "indigo", ic: "LuRocket", items: ["Your catalogue and order APIs", "Your sign-in and identity", "Your payment partner\u2019s onboarding", "Security, compliance and hardening"] },
@@ -625,7 +625,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
       text(s, c.items.map((t) => ({ text: t, options: { bullet: { indent: 14 }, breakLine: true } })), { x: x + 0.2, y: y + 0.82, w: cw - 0.4, h: 3.4, fontSize: 12, color: C.text, paraSpaceAfter: 7 });
     }
     await takeaway(s, "A field-built reference solution and PoC to start from, not a supported Microsoft product.", 6.25, { icon: "LuInfo", tone: "slate", h: 0.52, fontSize: 13 });
-    next(s, notes, "What is real today, and what a pilot adds. Live today: both apps deployed on Microsoft Foundry and Azure; real agents, LLMs and Microsoft-Decision-1; consent gate, spend limits, tool boundaries; receipts with evidence; hosted agents. Simulated on purpose: catalogue, prices, orders, bookings and money; no merchant, supplier, network or processor contacted in the demo. Built, switched off: a Visa Intelligent Commerce adapter prototype, offline tests only, never called Visa Intelligent Commerce; 10 items remain. A pilot adds: your catalogue and order APIs, sign-in, payment partner onboarding, security and hardening. A field-built reference solution and PoC, not a supported Microsoft product.");
+    next(s, notes, "What is real today, and what a pilot adds. Live today: both apps deployed on Microsoft Foundry and Azure; real agents and models, every change checked; consent gate, spend limits, tool boundaries; receipts with evidence; hosted agents. Simulated on purpose: catalogue, prices, orders, bookings and money; no merchant, supplier, network or processor contacted in the demo. Built, switched off: a Visa Intelligent Commerce adapter prototype, offline tests only, never called Visa Intelligent Commerce; 10 items remain. A pilot adds: your catalogue and order APIs, sign-in, payment partner onboarding, security and hardening. A field-built reference solution and PoC, not a supported Microsoft product.");
   }
 
   // ---------------------------------------------------------------- 20 Engagement path
@@ -705,7 +705,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     text(s, "Let agents shop.\nLet customers decide.", { x: MX, y: 1.9, w: 8.5, h: 1.9, fontFace: SEMI, fontSize: 44, color: "FFFFFF", valign: "top" });
     const cards = [
       ["LuShieldCheck", "Consent the server enforces", "A purchase mandate, approved only in a later message"],
-      ["LuGauge", "Each change checked", "Decision-1 scores, the server decides"],
+      ["LuGauge", "Each change checked", "Scored first; the server decides"],
       ["LuReceipt", "Evidence on every order", "Ten checks recorded; one payment attempt per purchase"],
     ];
     const cw = (CW - 0.5) / 3;
@@ -720,7 +720,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     text(s, "Field-built reference solution and sandbox PoC: simulated catalogue and money; not a supported Microsoft product.", { x: MX, y: 6.95, w: CW, h: 0.3, fontSize: 9.5, color: C.nightMuted });
     const notes = [
       "Close on the one idea: let agents shop, and let customers decide. The model can propose a purchase; only the server, and the customer's approval in a later message, can make it happen [@gate-tests].",
-      "Three proof points to leave behind: consent the server enforces, each change checked by Microsoft-Decision-1 against the server's own bar [@decision-calibration], and evidence on every order, with one payment attempt per purchase [@checks-code,pay-tests].",
+      "Three proof points to leave behind: consent the server enforces, each change scored and held to the server's own bar [@decision-calibration], and evidence on every order, with one payment attempt per purchase [@checks-code,pay-tests].",
       "Ask for the next step on the slide: an envisioning workshop with their Microsoft account team to choose one journey, agree its guardrails and draft the pilot scorecard.",
     ].join("\n\n");
     s.addNotes(notes);

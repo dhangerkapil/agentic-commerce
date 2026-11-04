@@ -2,7 +2,7 @@
   "title": "Trusted agentic commerce on Microsoft Foundry",
   "voice": "en-US-Andrew:DragonHDLatestNeural",
   "scene_gap": 0.6,
-  "film": ["hook", "questions", "title", "intro", "shop", "trust", "gate", "travel", "decision", "arch", "money", "fit", "close"],
+  "film": ["hook", "questions", "title", "intro", "shop", "trust", "gate", "travel", "arch", "money", "fit", "close"],
   "scenes": [
     {
       "id": "cold",
@@ -13,7 +13,7 @@
           "id": "co1",
           "text": "A shopper asks for a laptop for video editing. The agents compare the options and pick one, with their reasons.",
           "say": "A shopper asks for a laptop for video editing. | The agents compare the options, | and pick one, with their reasons.",
-          "visual": "The teaser's live demo, after the shift, from the live Shopping chapter: the request, the run sped up with its badge, then the top pick and its Decision-1 fit score."
+          "visual": "The teaser's live demo, after the shift, from the live Shopping chapter: the request, the run sped up with its badge, then the top pick and its fit score."
         },
         {
           "id": "co2",
@@ -110,9 +110,9 @@
         },
         {
           "id": "i2",
-          "text": "Each is a coordinator with four specialists, built with Microsoft Agent Framework. A large language model from Microsoft Foundry plans and talks, and moving to the latest one is a setting, not a rewrite. Microsoft-Decision-1 scores the routing, the ranking and every step that changes something, and the server, not the model, enforces consent.",
-          "say": "Each is a coordinator with four specialists, built with Microsoft Agent Framework. || A large language model from Microsoft Foundry plans and talks, | and moving to the latest one is a setting, not a rewrite. || Microsoft Decision One scores the routing, the ranking, and every step that changes something, | and the server, | not the model, | enforces consent.",
-          "visual": "Each app's team: a coordinator and four specialists; model chips 'Latest LLMs' and Microsoft-Decision-1; a server shield labelled 'consent, enforced'."
+          "text": "Each is a coordinator with four specialists, built with Microsoft Agent Framework. A large language model from Microsoft Foundry plans and talks, and moving to the latest one is a setting, not a rewrite. Every step that changes something is checked before it runs, and the server, not the model, enforces consent.",
+          "say": "Each is a coordinator with four specialists, built with Microsoft Agent Framework. || A large language model from Microsoft Foundry plans and talks, | and moving to the latest one is a setting, not a rewrite. || Every step that changes something is checked before it runs, | and the server, | not the model, | enforces consent.",
+          "visual": "Each app's team: a coordinator and four specialists; cards 'Latest LLMs', 'Every change checked' and 'The server enforces consent, not the model'."
         }
       ]
     },
@@ -136,14 +136,14 @@
         },
         {
           "id": "s1x",
-          "text": "The coordinator hands the turn to the Offers specialist. It searches and compares, and Decision-1 gives every candidate a fit score, so the best match comes first, and the agent explains why.",
-          "say": "The coordinator hands the turn to the Offers specialist. || It searches and compares, | and Decision One gives every candidate a fit score, | so the best match comes first, | and the agent explains why.",
-          "visual": "Callouts: the Decision-1 routing in the console, then the fit scores on the product cards, then the reasons in the reply."
+          "text": "The coordinator hands the turn to the Offers specialist. It searches and compares, and every candidate gets a fit score, so the best match comes first, and the agent explains why.",
+          "say": "The coordinator hands the turn to the Offers specialist. || It searches and compares, | and every candidate gets a fit score, | so the best match comes first, | and the agent explains why.",
+          "visual": "Callouts: the coordinator's routing in the console, then the fit scores on the product cards, then the reasons in the reply."
         },
         {
           "id": "s2",
-          "text": "Add it to the cart. Before the cart changes, Decision-1 checks the action, and the server holds that score against its own bar.",
-          "say": "Add it to the cart. | Before the cart changes, Decision One checks the action, | and the server holds that score against its own bar.",
+          "text": "Add it to the cart. Before the cart changes, a model scores the action, and the server holds that score against its own bar.",
+          "say": "Add it to the cart. | Before the cart changes, a model scores the action, | and the server holds that score against its own bar.",
           "visual": "'Add to cart' is clicked; callout on the action check (approve versus a 50% server threshold)."
         },
         {
@@ -180,8 +180,8 @@
         },
         {
           "id": "x2",
-          "text": "The agent may fill the cart: that step can be undone, and Decision-1 approves it. But it declines to place the order without a confirmation in a later message.",
-          "say": "The agent may fill the cart: | that step can be undone, and Decision One approves it. || But it declines to place the order | without a confirmation in a later message.",
+          "text": "The agent may fill the cart: that step can be undone, and the action check approves it. But it declines to place the order without a confirmation in a later message.",
+          "say": "The agent may fill the cart: | that step can be undone, and the action check approves it. || But it declines to place the order | without a confirmation in a later message.",
           "visual": "Callouts: the cart with one item; the action check; the reply declining to place the order without a confirmation in a later message."
         }
       ]
@@ -220,8 +220,8 @@
         },
         {
           "id": "v2",
-          "text": "The travel team finds the flight, the hotel and the activities, builds a day-by-day plan and prices the whole trip, and Decision-1 checks each step that changes it.",
-          "say": "The travel team finds the flight, the hotel and the activities, | builds a day-by-day plan | and prices the whole trip, | and Decision One checks each step that changes it.",
+          "text": "The travel team finds the flight, the hotel and the activities, builds a day-by-day plan and prices the whole trip, and each step that changes it is checked first.",
+          "say": "The travel team finds the flight, the hotel and the activities, | builds a day-by-day plan | and prices the whole trip, | and each step that changes it is checked first.",
           "visual": "Callouts: the trip panel with the booking total and the trip estimate inside the budget; the itinerary checks in the console."
         },
         {
@@ -235,33 +235,6 @@
           "text": "The traveller approves in their own words, in a later message. Booked, with the evidence attached.",
           "say": "The traveller approves in their own words, | in a later message. || Booked, | with the evidence attached.",
           "visual": "The traveller types the approval and sends it; 'Booking confirmed' with its recorded checks."
-        }
-      ]
-    },
-    {
-      "id": "decision",
-      "kind": "scene",
-      "page": "decision.html",
-      "lead": 0.3,
-      "tail": 1,
-      "beats": [
-        {
-          "id": "dc1",
-          "text": "Microsoft-Decision-1 is the judgment layer. It scores which specialist should take each turn, ranks the candidates, and checks each change before it runs.",
-          "say": "Microsoft Decision One is the judgment layer. || It scores which specialist should take each turn, | ranks the candidates, | and checks each change before it runs.",
-          "visual": "Three instruments: Route (Orders 100%), Rank (best match 3.3 of 4), Check (94% against a 50% bar)."
-        },
-        {
-          "id": "dc2",
-          "text": "Its answer is a number the server can enforce. Below the bar, the step simply doesn't run: no permission, and no purchase.",
-          "say": "Its answer is a number the server can enforce. || Below the bar, the step simply doesn't run: | no permission, | and no purchase.",
-          "visual": "A real borderline check: 'Create itinerary' at 47% against the 50% bar; the step is halted."
-        },
-        {
-          "id": "dc3",
-          "text": "Scores are signals, not certainty. The server's own rules still enforce consent and limits, and a pilot measures false accepts and false rejects on your data.",
-          "say": "Scores are signals, not certainty. || The server's own rules still enforce consent and limits, | and a pilot measures false accepts and false rejects on your data.",
-          "visual": "'Decision-1 assesses. The server decides. Consent comes only from the customer.' A note: a small diagnostic sample, not a safety measure."
         }
       ]
     },
@@ -340,8 +313,8 @@
       "beats": [
         {
           "id": "f1",
-          "text": "The same trust layer fits retail, travel, banks and card issuers, payment providers and B2B procurement. Agents propose, Decision-1 checks, the server enforces, the customer approves, and the evidence stays.",
-          "say": "The same trust layer fits retail, travel, banks and card issuers, payment providers, and B2B procurement. || Agents propose, | Decision One checks, | the server enforces, | the customer approves, | and the evidence stays.",
+          "text": "The same trust layer fits retail, travel, banks and card issuers, payment providers and B2B procurement. Agents propose, every change is checked, the server enforces, the customer approves, and the evidence stays.",
+          "say": "The same trust layer fits retail, travel, banks and card issuers, payment providers, and B2B procurement. || Agents propose, | every change is checked, | the server enforces, | the customer approves, | and the evidence stays.",
           "visual": "Five industry tiles; then the five-step pattern lights left to right."
         },
         {

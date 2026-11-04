@@ -76,7 +76,7 @@ Sources
 [1] PYMNTS Intelligence: Global Digital Shopping Index, Merchant Edition (1,185 merchants; commissioned by Visa Acceptance Solutions), Jun 2026. https://www.pymnts.com/wp-content/uploads/2026/06/PYMNTS-Intelligence-Global-Digital-Shopping-Index-Merchant-Edition-June-2026.pdf
 
 --- Slide 4
-Everyone is building rails. If you run the agent, you own its trust. Customers ask in Microsoft Copilot, other AI assistants or your own site and app. Open protocols: MCP, A2A, ACP, AP2, UCP. Networks: Visa Intelligent Commerce, Mastercard Agent Pay, payment providers. Your trusted agent on Microsoft Foundry: consent, Decision-1, evidence, one payment attempt per purchase. A pluggable rail to the networks; your catalogue, orders and inventory behind it.
+Everyone is building rails. If you run the agent, you own its trust. Customers ask in Microsoft Copilot, other AI assistants or your own site and app. Open protocols: MCP, A2A, ACP, AP2, UCP. Networks: Visa Intelligent Commerce, Mastercard Agent Pay, payment providers. Your trusted agent on Microsoft Foundry: consent, guardrails, evidence, one payment attempt per purchase. A pluggable rail to the networks; your catalogue, orders and inventory behind it.
 
 Notes:
 Where this sits. Customers ask in Microsoft Copilot (with Copilot Checkout) [1, 2], in other AI assistants, or on the brand's own site and app.
@@ -103,7 +103,7 @@ Sources
 [11] Visa prerequisites: the rail is deployed switched off; no request has reached Visa's MCP server; separately, a Cybersource sandbox authorization and its reversal, 24 Oct 2026. In the repository: docs/13-visa-prerequisites.md
 
 --- Slide 5
-Two concierges that plan, compare and buy, on Microsoft Foundry. Shopping concierge: a laptop for video editing under $2,000, to a priced cart and a sandbox order. Travel concierge: five nights in Lisbon, one-way from Barcelona, to a booked trip. Coordinator and four specialists per app. Latest LLMs and Microsoft-Decision-1. Real runs on Microsoft Foundry. Simulated catalogue and money.
+Two concierges that plan, compare and buy, on Microsoft Foundry. Shopping concierge: a laptop for video editing under $2,000, to a priced cart and a sandbox order. Travel concierge: five nights in Lisbon, one-way from Barcelona, to a booked trip. Coordinator and four specialists per app. Latest LLMs, with every change checked. Real runs on Microsoft Foundry. Simulated catalogue and money.
 
 Notes:
 Two working concierges, built on the same platform and the same trust layer: Shopping and Travel.
@@ -124,7 +124,7 @@ Sources
 [7] Microsoft Learn: Deploy and use Microsoft-Decision-1 in Microsoft Foundry, updated 7 Oct 2026. https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision
 
 --- Slide 6
-From one sentence to a confirmed order, in four turns. Ask: a laptop for video editing under $2,000, ranked by Decision-1, 17 s. Add to cart: action check, 100% approve vs a 50% server bar, 10 s. Check out: a purchase mandate, not a purchase, 11 s. Approve: ten conditions re-checked and recorded, 11 s.
+From one sentence to a confirmed order, in four turns. Ask: a laptop for video editing under $2,000, ranked by fit, 17 s. Add to cart: action check, 100% approve vs a 50% server bar, 10 s. Check out: a purchase mandate, not a purchase, 11 s. Approve: ten conditions re-checked and recorded, 11 s.
 
 Notes:
 This is the Shopping journey exactly as it ran on 3 November, with the time each turn took [1].
@@ -173,7 +173,7 @@ Sources
 [7] Visa prerequisites: the rail is deployed switched off; no request has reached Visa's MCP server; separately, a Cybersource sandbox authorization and its reversal, 24 Oct 2026. In the repository: docs/13-visa-prerequisites.md
 
 --- Slide 8
-Every order carries its own evidence. Ten checks, recorded by the server with the order. The approval message and the time it arrived. Exportable evidence: consent record, cart, hold and Decision-1 events as JSON. No double charge: confirming again is refused. PoC note: the export is assembled in the browser and unsigned; a pilot would sign and keep it server-side.
+Every order carries its own evidence. Ten checks, recorded by the server with the order. The approval message and the time it arrived. Exportable evidence: consent record, cart, hold and check events as JSON. No double charge: confirming again is refused. PoC note: the export is assembled in the browser and unsigned; a pilot would sign and keep it server-side.
 
 Notes:
 Every order and booking carries its own evidence, written by the server in the same step that created it [1, 2].
@@ -218,35 +218,38 @@ Sources
 [4] Captures: Travel steps stopped below the bar, 'Create itinerary' at 47% and, in a trust run, 'Generate day plan' at 38%, 3 Nov 2026. In the repository: docs/showcase/deck/img/travel-stopped-0-console.jpg and travel-trust-test-console.jpg
 
 --- Slide 10
-Microsoft-Decision-1: numbers the server can enforce, before each change. Route: which specialist acts next (Orders 100%, margin 99 pts). Rank: a fit score for every candidate (best match 3.3/4). Check: before every change or purchase step (94% vs a 50% server bar). Borderline: 47% < 50%, so the step never ran. Decision-1 assesses. The server decides. Consent still comes only from the customer.
+Every change is checked before it runs. Its own tools: a fixed allowlist per specialist, no changes at runtime. A model score: Decision-1, a Foundry model, 94% vs a 50% server bar. Server rules: spend limit, total and consent, in deterministic code. Approved: routed, then checked. Borderline: 47% < 50%, so the step never ran. Models assess. The server decides. Consent still comes only from the customer.
 
 Notes:
-Microsoft-Decision-1 is a decision-scoring model in Microsoft Foundry, announced on 9 October 2026 [1]. Instead of writing text, it returns probabilities and scores for fixed options (yes/no, a choice, or a score). Microsoft's guidance is to validate its scores on your own labelled examples, and to prefer them for relative ordering and thresholds rather than as absolute, calibrated ratings [2].
+This is the title slide's second promise: every change is checked before it runs. Three layers do the checking, and only one of them is a model.
 
-The concierges use it three ways. Route: which specialist should act (here Orders at 100%, with a 99-point margin). Rank: a fit score out of four for each candidate. Check: the probability that a proposed action should go ahead, before every cart, itinerary, checkout or booking step [3].
+Its own tools: each specialist holds a fixed allowlist that cannot be changed at runtime, and the coordinator holds none of theirs [1].
 
-The server applies its own thresholds: a route needs 50% and a 15-point margin, otherwise the coordinator chooses; an action needs 50% [4]. Below the bar the step does not run, and the turn stops safely, as in this Travel run where 'Create itinerary' scored 47% [5].
+A model score: Microsoft-Decision-1, a decision-scoring model in Microsoft Foundry [2], scores each proposed step, and the server holds that score against its own bar. An action needs 50%, and a route needs 50% with a 15-point margin, otherwise the coordinator chooses [3]. Below the bar the step does not run and the turn stops safely, as in this Travel run, where 'Create itinerary' scored 47% [4]. The same model also routes each turn and ranks the candidates [5].
 
-Assessments, not permissions: Decision-1's numbers never grant consent. The purchase mandate and the customer's approval still decide.
+The server's rules: the spend limit, the exact priced total and the consent gate are deterministic code [6, 7]. A score never grants consent; the purchase mandate and the customer's approval decide.
 
-Honest note for technical audiences: the thresholds were set from a small initial diagnostic sample (23 of 26 prompts routed correctly) with about plus or minus 0.08 run-to-run variance [4]. That is not a safety measure: strict checks occasionally stop a legitimate step, which is the safe failure, and a pilot measures false accepts and false rejects on labelled examples from your workload, as Microsoft's guidance recommends [2].
+Honest note for technical audiences: Microsoft's guidance is to validate the model's scores on your own labelled examples, and to use them for relative ordering and thresholds rather than as calibrated ratings [8]. The bars here came from a small initial diagnostic sample (23 of 26 prompts routed correctly), with about plus or minus 0.08 run-to-run variance [3]. That is not a safety measure: strict checks occasionally stop a legitimate step, which is the safe failure, and a pilot measures false accepts and false rejects on your data.
 
 Sources
-[1] Microsoft Command Line: Introducing Microsoft-Decision-1, 9 Oct 2026. https://commandline.microsoft.com/microsoft-decision-1-model-foundry/
-[2] Microsoft Learn: Deploy and use Microsoft-Decision-1 in Microsoft Foundry, updated 7 Oct 2026. https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision
-[3] Captures: the deployed Shopping journey in four turns, with the agent console, 3 Nov 2026. In the repository: docs/showcase/deck/img/shop-02-products.jpg to shop-06-console.jpg
-[4] Decision-1 rollout: live thresholds 0.50 with a 0.15 margin, a 23-of-26 diagnostic sample, about ±0.08 run-to-run variance, and capacity 30, or 30 requests a minute, Oct 2026. In the repository: docs/12-decision1-rollout-and-evaluation.md
-[5] Captures: Travel steps stopped below the bar, 'Create itinerary' at 47% and, in a trust run, 'Generate day plan' at 38%, 3 Nov 2026. In the repository: docs/showcase/deck/img/travel-stopped-0-console.jpg and travel-trust-test-console.jpg
+[1] Orchestration tests: disjoint tool allowlists, runtime tool overrides refused, no consent fabricated by a specialist; offline, in the full suite on 439de45, 24 Oct 2026. In the repository: shopping-concierge/tests/test_orchestration.py
+[2] Microsoft Command Line: Introducing Microsoft-Decision-1, 9 Oct 2026. https://commandline.microsoft.com/microsoft-decision-1-model-foundry/
+[3] Decision-1 rollout: live thresholds 0.50 with a 0.15 margin, a 23-of-26 diagnostic sample, about ±0.08 run-to-run variance, and capacity 30, or 30 requests a minute, Oct 2026. In the repository: docs/12-decision1-rollout-and-evaluation.md
+[4] Captures: Travel steps stopped below the bar, 'Create itinerary' at 47% and, in a trust run, 'Generate day plan' at 38%, 3 Nov 2026. In the repository: docs/showcase/deck/img/travel-stopped-0-console.jpg and travel-trust-test-console.jpg
+[5] Captures: the deployed Shopping journey in four turns, with the agent console, 3 Nov 2026. In the repository: docs/showcase/deck/img/shop-02-products.jpg to shop-06-console.jpg
+[6] Agent spend limits: $10,000 per order (Shopping) and $25,000 per booking (Travel), build 439de45. In the repository: shopping-concierge/src/shopping_concierge/config.py (AC_ORDER_MAX_TOTAL); travel-concierge/src/travel_concierge/config.py (AC_BOOKING_MAX_TOTAL)
+[7] Consent-gate tests: 12 cases passed, offline with an in-memory store, on source identical to the deployed build 439de45, run 4 Nov 2026. In the repository: shopping-concierge/tests/test_consent_gate.py; run log docs/showcase/reviews/evidence/consent-gate-tests-2026-11-04.txt
+[8] Microsoft Learn: Deploy and use Microsoft-Decision-1 in Microsoft Foundry, updated 7 Oct 2026. https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision
 
 --- Slide 11
-A team of specialists, each holding only its own tools. Shopping: Offers, Inventory, Cart & pricing, Orders. Travel: Offers, Itinerary, Budget, Booking. Disjoint tool allowlists. Decision-1 checks each change. Delegation is not consent.
+A team of specialists, each holding only its own tools. Shopping: Offers, Inventory, Cart & pricing, Orders. Travel: Offers, Itinerary, Budget, Booking. Disjoint tool allowlists. Every change checked first. Delegation is not consent.
 
 Notes:
 Each app is a small team built with Microsoft Agent Framework: a coordinator and four specialists [1], deployed to Microsoft Foundry as a hosted agent [2].
 
 Shopping: Offers (search and compare), Inventory (stock and shipping), Cart & pricing (cart, promotions, arithmetic) and Orders (checkout and status). Travel: Offers (flights, hotels, activities), Itinerary (build and reprice), Budget (server-side estimate) and Booking (request and confirm).
 
-Every specialist holds only its own tools: the allowlists are disjoint and cannot be changed at runtime, and the coordinator holds none of theirs [3]. Decision-1 routes each request and checks each change.
+Every specialist holds only its own tools: the allowlists are disjoint and cannot be changed at runtime, and the coordinator holds none of theirs [3]. Each turn is routed, and each change checked before it runs; a Foundry model, Microsoft-Decision-1, scores both [4].
 
 Delegation is not consent: a specialist being asked to check out never replaces the customer's approval [3].
 
@@ -254,9 +257,10 @@ Sources
 [1] Microsoft Agent Framework version 1.0, 3 Apr 2026. https://devblogs.microsoft.com/agent-framework/microsoft-agent-framework-version-1-0/
 [2] Two entry points to one agent team: each app's azd project registers the team as a Foundry hosted agent (Responses protocol), and deploys the web app to Azure Container Apps, whose API runs the same team and does not call the hosted agent, build 439de45. In the repository: shopping-concierge/azure.yaml; shopping-concierge/src/shopping_concierge/host.py and api.py (both run the team that agent.py's build_agent builds)
 [3] Orchestration tests: disjoint tool allowlists, runtime tool overrides refused, no consent fabricated by a specialist; offline, in the full suite on 439de45, 24 Oct 2026. In the repository: shopping-concierge/tests/test_orchestration.py
+[4] Microsoft Learn: Deploy and use Microsoft-Decision-1 in Microsoft Foundry, updated 7 Oct 2026. https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision
 
 --- Slide 12
-A whole trip, priced, planned and booked behind the same gate. Booking total $624.50 (one-way flight, 5 nights, 3 activities). Trip estimate $1,614.50. About 49 s to plan it, 11 tools, 9 Decision-1 calls. Booked AC-XQJLHQ after approval, 10 checks recorded. Same team pattern, same consent gate, same evidence.
+A whole trip, priced, planned and booked behind the same gate. Booking total $624.50 (one-way flight, 5 nights, 3 activities). Trip estimate $1,614.50. About 49 s to plan it, 11 tools, each change checked. Booked AC-XQJLHQ after approval, 10 checks recorded. Same team pattern, same consent gate, same evidence.
 
 Notes:
 Travel shows the same pattern on a harder problem: a whole trip, priced and planned, from one sentence.
@@ -413,7 +417,7 @@ Sources
 [9] Google Developers: Universal Commerce Protocol (UCP), 11 Jan 2026. https://developers.googleblog.com/en/under-the-hood-universal-commerce-protocol-ucp/
 
 --- Slide 18
-One trust layer, many buyers. Retail and marketplaces. Travel and hospitality. Banks and card issuers. Payments and acquiring. B2B procurement. Agents propose, Decision-1 checks, the server enforces, the customer approves, the evidence stays.
+One trust layer, many buyers. Retail and marketplaces. Travel and hospitality. Banks and card issuers. Payments and acquiring. B2B procurement. Agents propose, every change is checked, the server enforces, the customer approves, the evidence stays.
 
 Notes:
 Where account teams are taking it. These are patterns the reference solution demonstrates, not deployed customer references.
@@ -436,12 +440,12 @@ Sources
 [5] Visa prerequisites: the rail is deployed switched off; no request has reached Visa's MCP server; separately, a Cybersource sandbox authorization and its reversal, 24 Oct 2026. In the repository: docs/13-visa-prerequisites.md
 
 --- Slide 19
-What is real today, and what a pilot adds. Live today: both apps deployed on Microsoft Foundry and Azure; real agents, LLMs and Microsoft-Decision-1; consent gate, spend limits, tool boundaries; receipts with evidence; hosted agents. Simulated on purpose: catalogue, prices, orders, bookings and money; no merchant, supplier, network or processor contacted in the demo. Built, switched off: a Visa Intelligent Commerce adapter prototype, offline tests only, never called Visa Intelligent Commerce; 10 items remain. A pilot adds: your catalogue and order APIs, sign-in, payment partner onboarding, security and hardening. A field-built reference solution and PoC, not a supported Microsoft product.
+What is real today, and what a pilot adds. Live today: both apps deployed on Microsoft Foundry and Azure; real agents and models, every change checked; consent gate, spend limits, tool boundaries; receipts with evidence; hosted agents. Simulated on purpose: catalogue, prices, orders, bookings and money; no merchant, supplier, network or processor contacted in the demo. Built, switched off: a Visa Intelligent Commerce adapter prototype, offline tests only, never called Visa Intelligent Commerce; 10 items remain. A pilot adds: your catalogue and order APIs, sign-in, payment partner onboarding, security and hardening. A field-built reference solution and PoC, not a supported Microsoft product.
 
 Notes:
 Read this slide first if you're an architect; it's the one that earns trust.
 
-Live today: both apps deployed on Microsoft Foundry and Azure (the build of 24 October 2026 [1], re-verified end to end on 3 and 4 November [2, 3]), real agents and models, the consent gate, Decision-1 checks, receipts with evidence, the trust test [4], and the hosted agents [1].
+Live today: both apps deployed on Microsoft Foundry and Azure (the build of 24 October 2026 [1], re-verified end to end on 3 and 4 November [2, 3]), real agents and models, the consent gate, the checks before each change, receipts with evidence, the trust test [4], and the hosted agents [1].
 
 Simulated: the catalogue, prices, inventory, trips, orders, bookings and money. The demo contacts no merchant, supplier, network or processor.
 
@@ -500,7 +504,7 @@ Let agents shop. Let customers decide. Consent the server enforces. Each change 
 Notes:
 Close on the one idea: let agents shop, and let customers decide. The model can propose a purchase; only the server, and the customer's approval in a later message, can make it happen [1].
 
-Three proof points to leave behind: consent the server enforces, each change checked by Microsoft-Decision-1 against the server's own bar [2], and evidence on every order, with one payment attempt per purchase [3, 4].
+Three proof points to leave behind: consent the server enforces, each change scored and held to the server's own bar [2], and evidence on every order, with one payment attempt per purchase [3, 4].
 
 Ask for the next step on the slide: an envisioning workshop with their Microsoft account team to choose one journey, agree its guardrails and draft the pilot scorecard.
 

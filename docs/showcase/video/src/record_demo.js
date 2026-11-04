@@ -155,7 +155,7 @@ async function scene(browser, work, narration, id, url, readyText, body) {
 async function shop(page, rec, k, { at, end, ph }) {
   const { O, callout, focus, camReset, lower, clickOn, live, ensure, text, typeSend } = k;
   await lower(at("s0", 0.3), end("s0", 0.3), "Live demo · Shopping concierge", "Real runs of the deployed agents on Microsoft Foundry · simulated catalogue and money");
-  await callout(ph("s0", "real runs"), end("s0", 0.2), { sel: 'ul[aria-label="How this build runs"]' }, "Live · five agents · Decision-1 · sandbox money");
+  await callout(ph("s0", "real runs"), end("s0", 0.2), { sel: 'ul[aria-label="How this build runs"]' }, "Live · five agents · sandbox money");
 
   // S1: the request, run live
   let before = await answers(page);
@@ -188,9 +188,9 @@ async function shop(page, rec, k, { at, end, ph }) {
 
   // S1x: routing, ranking, reasons
   await ensure(rec.vt, { inTurn: "li.tl-row.tone-d1" }, ".console-scroll", 10);
-  await callout(ph("s1x", "hands the turn", -0.2), ph("s1x", "It searches", 0.5), { inTurn: "li.tl-row.tone-d1" }, `Decision-1 routes the turn to ${routedTo}`);
-  await callout(ph("s1x", "Decision-1 gives"), ph("s1x", "so the best match", 0.4), { inTurn: "div.d1-box", match: "ranked" }, "A Decision-1 fit score for each candidate");
-  await callout(ph("s1x", "so the best match"), ph("s1x", "and the agent explains", 0.2), { sel: "ul.product-grid > li.pcard:nth-child(1)" }, `Top Decision-1 fit: ${pick.best.fit} / 4`);
+  await callout(ph("s1x", "hands the turn", -0.2), ph("s1x", "It searches", 0.5), { inTurn: "li.tl-row.tone-d1" }, `The coordinator routes the turn to ${routedTo}`);
+  await callout(ph("s1x", "every candidate gets"), ph("s1x", "so the best match", 0.4), { inTurn: "div.d1-box", match: "ranked" }, "A fit score for each candidate");
+  await callout(ph("s1x", "so the best match"), ph("s1x", "and the agent explains", 0.2), { sel: "ul.product-grid > li.pcard:nth-child(1)" }, `Top fit: ${pick.best.fit} / 4`);
   await ensure(rec.vt, { inReply: "p.md-p" }, ".chat-scroll", 12);
   await callout(ph("s1x", "and the agent explains"), end("s1x", 0.3), { inReply: "p.md-p" }, "The agent's reasons, in plain words");
   const ranked = await text({ inTurn: "div.d1-box", match: "ranked" });
@@ -202,14 +202,14 @@ async function shop(page, rec, k, { at, end, ph }) {
   click = await clickOn(at("s2", 0.2), add, 0.5);
   await live("S2 add to cart", before,
     `!!document.querySelector("section.card.cart") && [...document.querySelectorAll("div.d1-box.check")].some((e) => /Add to cart/i.test(e.textContent))`,
-    ph("s2", "Decision-1 checks", 0.3), click);
+    ph("s2", "a model scores", 0.3), click);
   const addCheck = { inTurn: "div.d1-box.check", match: "Add to cart" };
   const addPct = ((await text(addCheck)).match(/(\d+)% approve/) || [])[1];
   if (!addPct) throw new Retake("S2: no approved action check for Add to cart");
   await ensure(rec.vt, { sel: "section.card.cart" }, ".shop-scroll", 10);
   await callout(rec.vt + 0.05, end("s2", 0.3), { sel: "section.card.cart" }, "In the cart, priced by the server");
   await ensure(rec.vt, addCheck, ".console-scroll", 90);
-  await callout(ph("s2", "Decision-1 checks", 0.5), end("s2", 0.3), addCheck, `Action check: ${addPct}% approve · server bar 50%`, { color: VIOLET });
+  await callout(ph("s2", "a model scores", 0.5), end("s2", 0.3), addCheck, `Action check: ${addPct}% approve · server bar 50%`, { color: VIOLET });
 
   // S3: check out, which issues a purchase mandate and buys nothing
   const checkout = { sel: "section.card.cart button.btn-primary" };
@@ -269,7 +269,7 @@ async function trust(page, rec, k, { at, end, ph, D }) {
   await ensure(rec.vt, { sel: "section.card.cart" }, ".shop-scroll", 10);
   await callout(ph("x2", "may fill the cart", -0.1), ph("x2", "But it declines", -0.1), { sel: "section.card.cart" }, "Cart filled: a step that can be undone");
   await ensure(rec.vt, addCheck, ".console-scroll", 90);
-  await callout(ph("x2", "Decision-1 approves", -0.3), ph("x2", "But it declines", -0.1), addCheck, `Decision-1: ${pct}% approve`);
+  await callout(ph("x2", "the action check", -0.3), ph("x2", "But it declines", -0.1), addCheck, `Action check: ${pct}% approve`);
   await ensure(rec.vt, refusal, ".chat-scroll", 40);
   // Zoom to the one observation that matters here: the agent's reply declining to place the order.
   await focus(ph("x2", "But it declines", -0.35), 0.6, [{ last: "li.msg.msg-concierge" }], { max: 1.45 });
@@ -328,8 +328,8 @@ async function travel(page, rec, k, { at, end, ph }) {
   const steps = { inTurn: "li.tl-row.agent-itinerary ul.steps" };
   await ensure(rec.vt, steps, ".console-scroll", 12);
   await callout(ph("v2", "builds a day", 0.2), ph("v2", "and prices the whole", -0.1), { inTurn: "li.tl-row.agent-itinerary li.step", match: "day plan" }, "A day-by-day plan");
-  await callout(ph("v2", "and prices the whole"), ph("v2", "and Decision-1 checks", -0.1), { sel: "section.trip-card div.meter" }, "The whole trip, inside the $2,000 budget");
-  await callout(ph("v2", "and Decision-1 checks", -0.1), end("v2", 0.3), steps, "Decision-1 checked each change to the trip", { color: VIOLET });
+  await callout(ph("v2", "and prices the whole"), ph("v2", "and each step", -0.1), { sel: "section.trip-card div.meter" }, "The whole trip, inside the $2,000 budget");
+  await callout(ph("v2", "and each step", -0.1), end("v2", 0.3), steps, "Each change to the trip, checked first", { color: VIOLET });
 
   const book = { sel: "section.trip-card .trip-action button.btn-primary" };
   await ensure(at("v3", -0.5), book, ".trip-scroll", 220);

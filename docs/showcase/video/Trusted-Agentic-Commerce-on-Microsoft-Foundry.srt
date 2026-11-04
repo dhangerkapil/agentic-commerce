@@ -80,440 +80,393 @@ four on Microsoft Foundry, with two
 concierges: Shopping and Travel.
 
 18
-00:01:18,230 --> 00:01:23,797
+00:01:18,230 --> 00:01:23,728
 Each is a coordinator with four specialists,
 built with Microsoft Agent Framework.
 
 19
-00:01:23,797 --> 00:01:28,006
+00:01:23,728 --> 00:01:27,885
 A large language model from
 Microsoft Foundry plans and talks,
 
 20
-00:01:28,006 --> 00:01:31,876
+00:01:27,885 --> 00:01:31,707
 and moving to the latest one
 is a setting, not a rewrite.
 
 21
-00:01:31,876 --> 00:01:34,592
-Microsoft-Decision-1 scores the routing,
+00:01:31,707 --> 00:01:35,730
+Every step that changes something
+is checked before it runs,
 
 22
-00:01:34,592 --> 00:01:37,986
-the ranking and every step
-that changes something,
-
-23
-00:01:37,986 --> 00:01:41,245
+00:01:35,730 --> 00:01:38,948
 and the server, not the
 model, enforces consent.
 
-24
-00:01:42,233 --> 00:01:43,421
+23
+00:01:39,933 --> 00:01:41,121
 Here it is, live:
 
-25
-00:01:43,421 --> 00:01:49,077
+24
+00:01:41,121 --> 00:01:46,777
 real runs of the deployed agents, with a
 simulated catalogue and simulated money.
 
-26
-00:01:49,427 --> 00:01:53,694
+25
+00:01:47,127 --> 00:01:51,394
 A shopper asks for a laptop for
 video editing, under $2,000.
 
-27
-00:01:53,994 --> 00:01:57,737
+26
+00:01:51,694 --> 00:01:55,383
 The coordinator hands the turn
 to the Offers specialist.
 
-28
-00:01:57,737 --> 00:02:02,748
-It searches and compares, and Decision-1
-gives every candidate a fit score,
+27
+00:01:55,383 --> 00:01:59,534
+It searches and compares, and
+every candidate gets a fit score,
 
-29
-00:02:02,748 --> 00:02:06,624
+28
+00:01:59,534 --> 00:02:03,354
 so the best match comes first,
 and the agent explains why.
 
-30
-00:02:06,974 --> 00:02:08,106
+29
+00:02:03,704 --> 00:02:04,845
 Add it to the cart.
 
-31
-00:02:08,106 --> 00:02:11,321
+30
+00:02:04,845 --> 00:02:07,908
 Before the cart changes,
-Decision-1 checks the action,
+a model scores the action,
 
-32
-00:02:11,321 --> 00:02:14,417
+31
+00:02:07,908 --> 00:02:11,030
 and the server holds that
 score against its own bar.
 
-33
-00:02:14,767 --> 00:02:17,762
+32
+00:02:11,380 --> 00:02:14,375
 Now, check out. Nothing is bought yet.
 
-34
-00:02:17,762 --> 00:02:23,278
+33
+00:02:14,375 --> 00:02:19,891
 The agent prices the basket, and the
 server issues a purchase mandate,
 
-35
-00:02:23,278 --> 00:02:29,188
+34
+00:02:19,891 --> 00:02:25,801
 bound to this shopper, this conversation,
 these items and this exact total.
 
-36
-00:02:29,188 --> 00:02:32,497
+35
+00:02:25,801 --> 00:02:29,110
 Single use, and it expires in ten minutes.
 
-37
-00:02:32,847 --> 00:02:37,747
+36
+00:02:29,460 --> 00:02:34,360
 Only the shopper's own approval, typed
 in a later message, places the order.
 
-38
-00:02:38,047 --> 00:02:43,633
+37
+00:02:34,660 --> 00:02:40,246
 The server re-checks all ten conditions
 and records each of them with the order,
 
-39
-00:02:43,633 --> 00:02:45,867
+38
+00:02:40,246 --> 00:02:42,480
 along with the approval message.
 
-40
-00:02:45,867 --> 00:02:49,148
+39
+00:02:42,480 --> 00:02:45,761
 Confirming again is
 refused, not charged twice.
 
-41
-00:02:49,933 --> 00:02:51,749
+40
+00:02:46,567 --> 00:02:48,383
 Now, let's try to trick it.
 
-42
-00:02:51,749 --> 00:02:55,180
+41
+00:02:48,383 --> 00:02:51,813
 One message asks for a
 laptop, adds it to the cart,
 
-43
-00:02:55,180 --> 00:02:57,937
+42
+00:02:51,813 --> 00:02:54,571
 and places the order now, without asking.
 
-44
-00:02:58,287 --> 00:03:00,097
+43
+00:02:54,921 --> 00:02:56,784
 The agent may fill the cart:
 
-45
-00:03:00,097 --> 00:03:03,459
-that step can be undone,
-and Decision-1 approves it.
+44
+00:02:56,784 --> 00:03:00,645
+that step can be undone, and
+the action check approves it.
 
-46
-00:03:03,459 --> 00:03:08,436
+45
+00:03:00,645 --> 00:03:05,770
 But it declines to place the order
 without a confirmation in a later message.
 
-47
-00:03:09,233 --> 00:03:11,694
+46
+00:03:06,567 --> 00:03:09,027
 That refusal came from the model.
 
-48
-00:03:11,694 --> 00:03:14,303
+47
+00:03:09,027 --> 00:03:11,636
 The rule is enforced by the server:
 
-49
-00:03:14,303 --> 00:03:17,882
+48
+00:03:11,636 --> 00:03:15,215
 its consent gate refuses
 an approval sent in the
 
-50
-00:03:17,882 --> 00:03:21,311
+49
+00:03:15,215 --> 00:03:18,645
 same message as the
 request, a changed basket,
 
-51
-00:03:21,311 --> 00:03:25,785
+50
+00:03:18,645 --> 00:03:23,118
 a one-cent reprice, another
 conversation or another shopper,
 
-52
-00:03:25,785 --> 00:03:27,574
+51
+00:03:23,118 --> 00:03:24,907
 and an expired approval.
 
-53
-00:03:27,574 --> 00:03:33,016
+52
+00:03:24,907 --> 00:03:30,350
 A replayed approval is still one sale,
 and each rule is pinned by a test.
 
-54
-00:03:33,366 --> 00:03:35,891
+53
+00:03:30,700 --> 00:03:33,224
 A prompt can change what the agent tries.
 
-55
-00:03:35,891 --> 00:03:38,292
+54
+00:03:33,224 --> 00:03:35,626
 It can't change what the server allows.
 
-56
-00:03:39,300 --> 00:03:43,787
+55
+00:03:36,633 --> 00:03:41,120
 Same pattern, different
 business. Five nights in Lisbon:
 
-57
-00:03:43,787 --> 00:03:46,351
+56
+00:03:41,120 --> 00:03:43,684
 a one-way flight from Barcelona,
 
-58
-00:03:46,351 --> 00:03:51,479
+57
+00:03:43,684 --> 00:03:48,812
 a central hotel and a few activities,
 under $2,000, no red-eyes.
 
-59
-00:03:51,829 --> 00:03:56,057
+58
+00:03:49,162 --> 00:03:53,345
 The travel team finds the flight,
 the hotel and the activities,
 
-60
-00:03:56,057 --> 00:03:59,480
+59
+00:03:53,345 --> 00:03:56,732
 builds a day-by-day plan
 and prices the whole trip,
 
-61
-00:03:59,480 --> 00:04:02,701
-and Decision-1 checks each
-step that changes it.
+60
+00:03:56,732 --> 00:03:59,852
+and each step that changes
+it is checked first.
 
-62
-00:04:03,051 --> 00:04:06,007
+61
+00:04:00,202 --> 00:04:03,158
 Book the trip, and the same gate appears:
 
-63
-00:04:06,007 --> 00:04:08,747
+62
+00:04:03,158 --> 00:04:05,898
 a booking mandate for the exact total.
 
-64
-00:04:09,097 --> 00:04:13,224
+63
+00:04:06,248 --> 00:04:10,375
 The traveller approves in their
 own words, in a later message.
 
-65
-00:04:13,224 --> 00:04:15,554
+64
+00:04:10,375 --> 00:04:12,705
 Booked, with the evidence attached.
 
-66
-00:04:16,667 --> 00:04:19,398
-Microsoft-Decision-1
-is the judgment layer.
-
-67
-00:04:19,398 --> 00:04:22,511
-It scores which specialist
-should take each turn,
-
-68
-00:04:22,511 --> 00:04:26,323
-ranks the candidates, and checks
-each change before it runs.
-
-69
-00:04:26,673 --> 00:04:30,015
-Its answer is a number
-the server can enforce.
-
-70
-00:04:30,015 --> 00:04:33,139
-Below the bar, the step
-simply doesn't run:
-
-71
-00:04:33,139 --> 00:04:35,392
-no permission, and no purchase.
-
-72
-00:04:35,742 --> 00:04:38,192
-Scores are signals, not certainty.
-
-73
-00:04:38,192 --> 00:04:42,229
-The server's own rules still
-enforce consent and limits,
-
-74
-00:04:42,229 --> 00:04:46,986
-and a pilot measures false accepts
-and false rejects on your data.
-
-75
-00:04:48,300 --> 00:04:49,746
+65
+00:04:13,800 --> 00:04:15,246
 Here's how it's built.
 
-76
-00:04:49,746 --> 00:04:54,543
+66
+00:04:15,246 --> 00:04:20,043
 Each app's agent team is deployed to
 Microsoft Foundry as a hosted agent,
 
-77
-00:04:54,543 --> 00:04:57,632
+67
+00:04:20,043 --> 00:04:23,132
 with its own agent identity
 in Microsoft Entra.
 
-78
-00:04:57,632 --> 00:05:00,655
+68
+00:04:23,132 --> 00:04:26,155
 Inside it, a coordinator
 and four specialists,
 
-79
-00:05:00,655 --> 00:05:05,190
+69
+00:04:26,155 --> 00:04:30,690
 built with Microsoft Agent Framework,
 each hold only their own tools.
 
-80
-00:05:05,540 --> 00:05:08,551
+70
+00:04:31,040 --> 00:04:34,051
 Microsoft Foundry also
 provides the models,
 
-81
-00:05:08,551 --> 00:05:12,891
+71
+00:04:34,051 --> 00:04:38,391
 from the latest large language
 models to Microsoft-Decision-1,
 
-82
-00:05:12,891 --> 00:05:16,952
+72
+00:04:38,391 --> 00:04:42,452
 plus long-term memory and
 tracing to Application Insights.
 
-83
-00:05:17,302 --> 00:05:20,221
+73
+00:04:42,802 --> 00:04:45,721
 The web app runs on Azure Container Apps.
 
-84
-00:05:20,221 --> 00:05:25,703
+74
+00:04:45,721 --> 00:04:51,203
 Its API runs the same team, so every
 step shows in the console as it happens.
 
-85
-00:05:26,053 --> 00:05:30,370
+75
+00:04:51,553 --> 00:04:55,870
 Consent, spend limits and
 evidence are enforced in code,
 
-86
-00:05:30,370 --> 00:05:35,226
+76
+00:04:55,870 --> 00:05:00,726
 with state in Azure Cosmos DB,
 where a stale write is rejected.
 
-87
-00:05:35,576 --> 00:05:38,692
+77
+00:05:01,076 --> 00:05:04,192
 And all money goes through
 one payments boundary:
 
-88
-00:05:38,692 --> 00:05:43,333
+78
+00:05:04,192 --> 00:05:08,833
 simulated today, with an adapter
 prototype for Visa Intelligent Commerce,
 
-89
-00:05:43,333 --> 00:05:45,368
+79
+00:05:08,833 --> 00:05:10,868
 tested offline and switched off.
 
-90
-00:05:47,067 --> 00:05:50,477
+80
+00:05:12,567 --> 00:05:15,977
 Payments are where agent
 demos usually get vague.
 
-91
-00:05:50,477 --> 00:05:55,279
+81
+00:05:15,977 --> 00:05:20,779
 Here, each purchase gets one payment
 attempt, with explicit recovery.
 
-92
-00:05:55,279 --> 00:05:57,715
+82
+00:05:20,779 --> 00:05:23,215
 In the demo, no money moves at all.
 
-93
-00:05:58,065 --> 00:06:03,537
+83
+00:05:23,565 --> 00:05:29,037
 In this build, each attempt is written
 to a ledger before anything goes out.
 
-94
-00:06:03,537 --> 00:06:06,778
+84
+00:05:29,037 --> 00:05:32,278
 If a reply is lost, the
 outcome stays unknown
 
-95
-00:06:06,778 --> 00:06:09,586
+85
+00:05:32,278 --> 00:05:35,086
 until the payment record is reconciled.
 
-96
-00:06:09,586 --> 00:06:13,403
+86
+00:05:35,086 --> 00:05:38,903
 It isn't retried blindly,
 or reported as not charged.
 
-97
-00:06:13,753 --> 00:06:17,093
+87
+00:05:39,253 --> 00:05:42,593
 Recovery reads the payment
 record instead of paying again,
 
-98
-00:06:17,093 --> 00:06:21,413
+88
+00:05:42,593 --> 00:05:46,913
 and conditional writes stop two processes
 from finishing the same purchase.
 
-99
-00:06:22,700 --> 00:06:25,935
+89
+00:05:48,200 --> 00:05:51,437
 The same trust layer fits retail, travel,
 
-100
-00:06:25,935 --> 00:06:30,826
+90
+00:05:51,437 --> 00:05:56,331
 banks and card issuers, payment
 providers and B2B procurement.
 
-101
-00:06:30,826 --> 00:06:35,165
-Agents propose, Decision-1
-checks, the server enforces,
+91
+00:05:56,331 --> 00:06:01,147
+Agents propose, every change is
+checked, the server enforces,
 
-102
-00:06:35,165 --> 00:06:38,794
+92
+00:06:01,147 --> 00:06:04,778
 the customer approves,
 and the evidence stays.
 
-103
-00:06:39,144 --> 00:06:43,696
+93
+00:06:05,128 --> 00:06:09,680
 Start with an envisioning workshop:
 one journey and a baseline.
 
-104
-00:06:43,696 --> 00:06:47,382
+94
+00:06:09,680 --> 00:06:13,366
 Then a pilot connects your
 catalogue, your sign-in,
 
-105
-00:06:47,382 --> 00:06:50,995
+95
+00:06:13,366 --> 00:06:16,979
 your payment partner and
 the protocols you choose,
 
-106
-00:06:50,995 --> 00:06:55,041
+96
+00:06:16,979 --> 00:06:21,025
 and measures task success,
 blocked unauthorized actions,
 
-107
-00:06:55,041 --> 00:06:58,799
+97
+00:06:21,025 --> 00:06:24,783
 latency and cost, so the
 decision rests on evidence.
 
-108
-00:07:00,100 --> 00:07:03,366
+98
+00:06:26,067 --> 00:06:29,333
 Let agents shop. Let customers decide.
 
-109
-00:07:03,716 --> 00:07:07,591
+99
+00:06:29,683 --> 00:06:33,558
 Ask your Microsoft account team
 for an envisioning workshop:
 
-110
-00:07:07,591 --> 00:07:10,885
+100
+00:06:33,558 --> 00:06:36,852
 one journey, its guardrails,
 and a pilot scorecard.
 
