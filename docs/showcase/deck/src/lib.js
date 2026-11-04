@@ -98,7 +98,6 @@ async function crop(name, box = { left: 0, top: 0, width: 1, height: 1 }, o = {}
 
 function helpers(pres, opts = {}) {
   const S = pres.shapes;
-  const FOOT = opts.foot || "Trusted agentic commerce on Microsoft Foundry  ·  Reference solution, sandbox PoC";
   const shadow = () => ({ type: "outer", color: "1B2A41", opacity: 0.10, blur: 10, offset: 2, angle: 90 });
   // Product names never split across lines.
   const nb = (t) => t.replace(/Microsoft (Foundry|Entra|Agent Framework|Decision-1)/g, (m) => m.replace(/ /g, "\u00A0"))
@@ -147,19 +146,12 @@ function helpers(pres, opts = {}) {
       line: { color: color || C.faint, width: o.width || 1.5, dashType: o.dash, endArrowType: o.arrow === false ? undefined : (o.arrow || "triangle"), beginArrowType: o.begin },
     });
   }
-  function footer(s, num, source, dark) {
-    const color = dark ? C.nightMuted : C.faint;
-    text(s, FOOT, { x: MX, y: 7.1, w: 6.6, h: 0.24, fontSize: 8.5, color, valign: "middle" });
-    if (source) text(s, source, { x: MX + 6.8, y: 7.1, w: W - MX - 0.5 - (MX + 6.8), h: 0.24, fontSize: 8, color, align: "right", valign: "middle" });
-    if (num) text(s, String(num), { x: W - MX - 0.35, y: 7.1, w: 0.35, h: 0.24, fontSize: 9, color, fontFace: SEMI, align: "right", valign: "middle" });
-  }
-  // A content slide: light backdrop, eyebrow, title, optional lede, footer and speaker notes.
+  // A content slide: light backdrop, eyebrow, title, optional lede and speaker notes. Slides carry no footer.
   function base(s, o) {
     s.background = { data: opts.light };
     if (o.eyebrow) eyebrow(s, o.eyebrow, MX, 0.42, CW, TONES[o.tone || "steel"].deep);
     text(s, o.title, { x: MX, y: 0.68, w: o.titleW || CW, h: 0.72, fontFace: SEMI, fontSize: o.titleSize || 30, color: C.ink, valign: "middle", fit: "shrink" });
     if (o.lede) text(s, o.lede, { x: MX, y: 1.42, w: o.ledeW || CW * 0.86, h: 0.6, fontSize: 14.5, color: C.muted });
-    footer(s, o.num, o.source);
     if (o.notes) s.addNotes(o.notes);
   }
   // A screenshot (from crop()) in a rounded white frame, `w` wide at its own aspect ratio, or fitted into `h`.
@@ -204,7 +196,7 @@ function helpers(pres, opts = {}) {
     text(s, o.title, { x: x + 0.24, y: y + 0.32 + d, w: w - 0.48, h: th, fontFace: SEMI, fontSize: ts, color: C.ink, valign: "top" });
     if (o.body) text(s, o.body, { x: x + 0.24, y: y + 0.4 + d + th, w: w - 0.48, h: h - 0.6 - d - th, fontSize: o.bodySize || 11.5, color: C.muted, valign: "top" });
   }
-  return { S, shadow, text, eyebrow, pill, pillWidth, card, iconCircle, line, footer, base, shot, marker, takeaway, tile, nb };
+  return { S, shadow, text, eyebrow, pill, pillWidth, card, iconCircle, line, base, shot, marker, takeaway, tile, nb };
 }
 
 module.exports = { C, TONES, FONT, SEMI, LIGHT, MONO, W, H, MX, CW, icon, azure, backdrop, crop, helpers, IMG };

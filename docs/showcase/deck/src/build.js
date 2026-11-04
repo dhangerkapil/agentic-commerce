@@ -96,7 +96,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
   pres.subject = "A reference solution: AI agents that shop and book, with consent the server enforces";
   const light = await backdrop("light"), dark = await backdrop("dark");
   const h = L.helpers(pres, { light });
-  const { text, eyebrow, pill, pillWidth, card, iconCircle, line, footer, base, shot, marker, takeaway, tile } = h;
+  const { text, eyebrow, pill, pillWidth, card, iconCircle, line, base, shot, marker, takeaway, tile } = h;
   let n = 0;
   const next = (s, notes, plain) => { n += 1; SIDE.push({ n, text: plain, notes: cite(notes) }); return n; };
 
@@ -172,7 +172,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
       "What if a payment reply goes missing: networks fail, replies get lost and processes restart. A customer shouldn't pay twice or pay for nothing, and nobody should have to guess which happened.",
       F.questionsNote,
     ].filter(Boolean).join("\n\n");
-    base(s, { eyebrow: "The trust gap", title: "Every agent purchase raises the same four questions", num: n + 1, notes, source: F.questionsSource });
+    base(s, { eyebrow: "The trust gap", title: "Every agent purchase raises the same four questions", num: n + 1, notes });
     const qs = [
       ["LuUserCheck", "Who said yes?", "Consent you can prove afterwards, not the model's belief that the customer agreed.", "steel"],
       ["LuScale", "The right thing, at the right price?", "Exactly the items and the total that were approved, even if the cart or the price moved.", "violet"],
@@ -192,7 +192,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
   {
     const s = pres.addSlide();
     const notes = F.ecosystemNotes;
-    base(s, { eyebrow: "Where it fits", title: "Everyone is building rails. If you run the agent, you own its trust", titleSize: 28, num: n + 1, notes, source: F.ecosystemSource });
+    base(s, { eyebrow: "Where it fits", title: "Everyone is building rails. If you run the agent, you own its trust", titleSize: 28, num: n + 1, notes });
     placeDiagram(s, await diagramImg("ecosystem"), 1.55, 6.95, "Where the reference solution fits among AI surfaces, protocols, networks and merchant systems; solid lines are in this reference, dashed lines are pilot work");
     next(s, notes, "Everyone is building rails. If you run the agent, you own its trust. " + (F.ecosystemPlain || ""));
   }
@@ -372,7 +372,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
       "The server's rules: the spend limit, the exact priced total and the consent gate are deterministic code [@limits-code,gate-tests]. A score never grants consent; the purchase mandate and the customer's approval decide.",
       "Honest note for technical audiences: Microsoft's guidance is to validate the model's scores on your own labelled examples, and to use them for relative ordering and thresholds rather than as calibrated ratings [@decision1]. The bars here came from a small initial diagnostic sample (23 of 26 prompts routed correctly), with about plus or minus 0.08 run-to-run variance [@decision-calibration]. That is not a safety measure: strict checks occasionally stop a legitimate step, which is the safe failure, and a pilot measures false accepts and false rejects on your data.",
     ].join("\n\n");
-    base(s, { eyebrow: "Guardrails", title: "Every change is checked before it runs", num: n + 1, notes, source: "learn.microsoft.com: Use Microsoft-Decision-1 in Microsoft Foundry" });
+    base(s, { eyebrow: "Guardrails", title: "Every change is checked before it runs", num: n + 1, notes });
     const uses = [
       ["LuWrench", "Its own tools", "A fixed allowlist per specialist", "No changes at runtime", "steel"],
       ["LuGauge", "A model score", "Decision-1, a Foundry model", "94% vs a 50% server bar", "violet"],
@@ -491,7 +491,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
       "Azure Key Vault holds the payment rail's secrets and signs its requests: the app sends a digest and gets a signature back, so the private key never leaves the vault [@keyvault-keys,keyvault-code]. (The rail itself is switched off in this build.)",
       "Application Insights receives OpenTelemetry traces with IDs, durations, tokens and guardrail names [@tracing]. Prompt and reply capture (AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED) is on by default so turns can be evaluated; turn it off before real customer data flows [@tracing-code]. The web apps on Azure Container Apps scale to zero when idle [@aca-scale]. Each app's Azure Developer CLI (azd) project deploys both its hosted agent and its web app, with images in Azure Container Registry [@azd,host-code].",
     ].join("\n\n");
-    base(s, { eyebrow: "Built on managed Azure services", title: "Managed Azure services your teams already govern", num: n + 1, notes, source: "Status per Microsoft Learn, checked 3 Nov 2026" });
+    base(s, { eyebrow: "Built on managed Azure services", title: "Managed Azure services your teams already govern", num: n + 1, notes });
     const tiles = [
       ["foundry-agent-service", "Foundry Agent Service", "Each agent team runs as a hosted agent, generally available, on Agent Framework 1.0."],
       ["foundry-models", "Foundry Models", "The latest LLMs plan and talk. Microsoft-Decision-1 scores routing and every action."],
@@ -550,7 +550,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     if (!F.where) throw new Error("facts.where is empty: fill it from the research notes before building");
     const s = pres.addSlide();
     const W17 = F.where, notes = W17.notes;
-    base(s, { eyebrow: "Where it fits", title: W17.title, lede: W17.lede, titleSize: 28, num: n + 1, notes, source: W17.source });
+    base(s, { eyebrow: "Where it fits", title: W17.title, lede: W17.lede, titleSize: 28, num: n + 1, notes });
     const cws = [3.05, 3.7, CW - 3.05 - 3.7], y0 = 2.12, rh = 0.6;
     ["Offering", "Fits best when", "How it relates to this reference"].forEach((h, i) => {
       const x = MX + cws.slice(0, i).reduce((a, b) => a + b, 0);
@@ -566,7 +566,9 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
         x += cws[i];
       });
     });
-    next(s, notes, W17.title + ". " + W17.lede + " " + W17.rows.map((r) => r.join(": ")).join(". "));
+    // The comparison is dated: what each offering published, and when. It sits under the table, not in a footer.
+    text(s, W17.source + ".", { x: MX + 0.14, y: y0 + 0.4 + W17.rows.length * rh + 0.08, w: CW - 0.28, h: 0.3, fontSize: 10.5, color: C.muted, italic: true });
+    next(s, notes, W17.title + ". " + W17.lede + " " + W17.rows.map((r) => r.join(": ")).join(". ") + ". " + W17.source + ".");
   }
 
   // ---------------------------------------------------------------- 18 Where it fits by industry
@@ -758,8 +760,8 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
       "Only the customer's approval in a later message lets the server re-check ten conditions [@checks-code]. The payment ledger entry is written before any payment is sent; then the order is written, with a receipt that records each check [@pay-tests].",
       "The bottom lane is an automated server test, run offline with an in-memory store on the same source as the deployed build 439de45, and passed on 4 November 2026: an approval in the same message as the request reaches the consent gate and is refused, and nothing is ordered (test_requesting_and_confirming_in_one_turn_writes_nothing) [@gate-tests]. It tests the server's rule, not the deployed database. In the live trust test on slide 9 the agent declined before it reached the gate, which is the model's behaviour, not the server's rule [@cap-trust].",
     ].join("\n\n");
-    base(s, { eyebrow: "Appendix B", title: "The consent flow, end to end", num: n + 1, notes, source: "Server test: 12 of 12 passed offline (in-memory store, source 439de45, run 4 Nov 2026)" });
-    placeDiagram(s, await diagramImg("consent-flow"), 1.5, 6.95, "Consent flow across the customer, the agent team, Decision-1, the server and the records, with the trust test");
+    base(s, { eyebrow: "Appendix B", title: "The consent flow, end to end", lede: "The bottom lane is the server's own test: 12 of 12 passed offline (in-memory store, source 439de45, run 4 Nov 2026).", ledeW: CW, num: n + 1, notes });
+    placeDiagram(s, await diagramImg("consent-flow"), 2.0, 6.95, "Consent flow across the customer, the agent team, Decision-1, the server and the records, with the trust test");
     next(s, notes, "The consent flow, end to end. Ask, search and rank, add to cart, request checkout. Decision-1 fit score and an action check against a 50% bar. The server issues a mandate bound to you, this conversation, the exact total, these items, single use, 10 minutes. Next message: approve. Re-check 10 conditions. Order, payment ledger, receipt with 10 checks recorded. Server test: request and approve in one message; the consent gate refuses; nothing ordered. Server test: 12 of 12 passed offline (in-memory store, source 439de45, run 4 Nov 2026).");
   }
   {

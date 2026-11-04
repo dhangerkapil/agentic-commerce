@@ -189,6 +189,11 @@ The PYMNTS figure now reads "said they could", since it is a merchant self-repor
   - The detailed architecture still shows it in the flow, routing and checking, because that is what the code does.
 - **Result.** The full film runs 6:40.5 over 12 scenes, and the teaser 1:40.7. All 35 beats score at least 0.85; the lowest, 0.89, is an unchanged line. The new takes are separate live runs: the Shopping take picked a different laptop (order ORD-WR7282, $1,801.05), and the Travel take booked AC-G7UWCJ for $624.50.
 
+**The owner's fourth change, 4 November 2026: no slide footers.** The repeated footer ("Trusted agentic commerce on Microsoft Foundry · Reference solution, sandbox PoC") and the page numbers are gone from every slide in all three decks.
+- **Moved into the slides.** Two footer lines carried review fixes. Slide 17's dated sources (C2) now sit under its comparison as a short note, and slide 25's test scope (C6), "12 of 12 passed offline (in-memory store, source 439de45, run 4 Nov 2026)", is its lede.
+- **Dropped.** The footer source lines on slides 4, 10 and 15. Their sources stay in the speaker notes and appendices G and H.
+- **Kept.** The title and closing slides keep their "field-built reference solution, not a supported Microsoft product" lines. They belong to those slides' design rather than the repeated footer, and the deck goes to customers.
+
 ## What was deliberately not changed
 
 - **The promise of consent.** The tagline became "place an order only when the customer says yes", which the demo and the server tests show. The title slide still qualifies it: field-built PoC, simulated money, not a Microsoft product.

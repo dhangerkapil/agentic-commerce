@@ -47,7 +47,6 @@ module.exports = {
     "For teams that need custom orchestration and controls in their own Azure subscription, this reference shows one implementation: an agent that answers the four questions, with a pluggable rail towards the networks and calls into the brand's own catalogue, orders and inventory. It complements Copilot Checkout and Brand Agents; it is not an implementation of either.",
     "Honest scope: this build does not implement ACP, AP2 or UCP. The agents are built with Microsoft Agent Framework, which supports MCP and A2A [@maf-learn], and the payments boundary is one adapter [@visa-status], so protocol and network adapters are pilot work.",
   ].join("\n\n"),
-  ecosystemSource: "Public announcements, Apr 2025 to Apr 2026 (appendix G and H)",
   ecosystemPlain: "Customers ask in Microsoft Copilot, other AI assistants or your own site and app. Open protocols: MCP, A2A, ACP, AP2, UCP. Networks: Visa Intelligent Commerce, Mastercard Agent Pay, payment providers. Your trusted agent on Microsoft Foundry: consent, guardrails, evidence, one payment attempt per purchase. A pluggable rail to the networks; your catalogue, orders and inventory behind it.",
   where: {
     title: "Buy, build or combine: where this reference fits",
