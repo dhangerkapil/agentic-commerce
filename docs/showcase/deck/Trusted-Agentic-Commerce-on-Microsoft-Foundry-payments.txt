@@ -2,19 +2,26 @@ Trusted agentic commerce on Microsoft Foundry, payments route (13 slides): the d
 Cut by docs/showcase/deck/src/make_exec.py from the main deck's sidecar. This is the readable copy that the repository's scans read.
 
 --- Slide 1
-Trusted agentic commerce on Microsoft Foundry. AI agents that shop and book for your customers, and place an order only when the customer approves it. Consent the server enforces. Microsoft-Decision-1 checks each change. Evidence on every order. Runs in your Azure subscription. Field-built reference solution, not a Microsoft product; simulated catalogue and money, real runs of the deployed agents.
+Trusted agentic commerce on Microsoft Foundry. AI agents that shop and book for your customers, and place an order only when the customer approves it. Consent the server enforces. Every change checked before it runs. Evidence on every order. Runs in your own Azure subscription. Field-built reference solution, not a Microsoft product; simulated catalogue and money, real runs of the deployed agents.
 
 Notes:
 Open with the promise, not the technology: AI agents that can shop and book for a customer, where the server places an order only after the customer approves it in a later message [1]. It is a field-built reference, shown with simulated products and money.
 
-What they are looking at on the right is a real screenshot of the deployed Shopping concierge, waiting for approval: the purchase mandate the server created, and the agent console showing Microsoft-Decision-1's numbers [2].
+The four promises down the left are the deck's spine, and the close comes back to them. Consent the server enforces: only the customer's approval, in a later message, places an order [1]. Every change checked before it runs: Microsoft-Decision-1 scores each proposed change, and the server's own threshold, spend limits and tool boundaries decide whether it runs [2, 3, 4]. Evidence on every order: the server records ten checks with each order and booking [5]. And it runs in the customer's own Azure subscription, deployed with the Azure Developer CLI [6, 7].
 
-Be clear from the first minute: this is a field-built reference solution and a sandbox PoC. The catalogue and the money are simulated; the agents, the models and the controls are real and running on Microsoft Foundry [3].
+What they are looking at on the right is a real screenshot of the deployed Shopping concierge, waiting for approval: the purchase mandate the server created, the cart within its $10,000 agent spend limit, and the agent console showing Microsoft-Decision-1's numbers [8, 3].
+
+Be clear from the first minute: this is a field-built reference solution and a sandbox PoC. The catalogue and the money are simulated; the agents, the models and the controls are real and running on Microsoft Foundry [6].
 
 Sources
 [1] Consent-gate tests: 12 cases passed, offline with an in-memory store, on source identical to the deployed build 439de45, run 4 Nov 2026. In the repository: shopping-concierge/tests/test_consent_gate.py; run log docs/showcase/reviews/evidence/consent-gate-tests-2026-11-04.txt
-[2] Capture: the deployed Shopping concierge waiting for approval, 3 Nov 2026. In the repository: docs/showcase/deck/img/shop-04-approval.jpg
-[3] Release record: build 439de45 deployed, full suites, negative controls, walkthroughs and hosted agents, 24 Oct 2026. In the repository: docs/AGENT-HANDOFF.md
+[2] Decision-1 rollout: live thresholds 0.50 with a 0.15 margin, a 23-of-26 diagnostic sample, about ±0.08 run-to-run variance, and capacity 30, or 30 requests a minute, Oct 2026. In the repository: docs/12-decision1-rollout-and-evaluation.md
+[3] Agent spend limits: $10,000 per order (Shopping) and $25,000 per booking (Travel), build 439de45. In the repository: shopping-concierge/src/shopping_concierge/config.py (AC_ORDER_MAX_TOTAL); travel-concierge/src/travel_concierge/config.py (AC_BOOKING_MAX_TOTAL)
+[4] Orchestration tests: disjoint tool allowlists, runtime tool overrides refused, no consent fabricated by a specialist; offline, in the full suite on 439de45, 24 Oct 2026. In the repository: shopping-concierge/tests/test_orchestration.py
+[5] The ten consent checks recorded on every receipt, build 439de45. In the repository: shopping-concierge/src/shopping_concierge/policy.py (CONSENT_CHECK_LABELS)
+[6] Release record: build 439de45 deployed, full suites, negative controls, walkthroughs and hosted agents, 24 Oct 2026. In the repository: docs/AGENT-HANDOFF.md
+[7] Microsoft Learn: Azure Developer CLI overview, read 4 Nov 2026. https://learn.microsoft.com/en-us/azure/developer/azure-developer-cli/overview
+[8] Capture: the deployed Shopping concierge waiting for approval, 3 Nov 2026. In the repository: docs/showcase/deck/img/shop-04-approval.jpg
 
 
 --- Slide 2

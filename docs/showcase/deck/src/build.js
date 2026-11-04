@@ -108,7 +108,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     text(s, "Trusted\nagentic commerce", { x: MX, y: 1.22, w: 6.1, h: 1.62, fontFace: SEMI, fontSize: 44, color: "FFFFFF", valign: "top", lineSpacingMultiple: 0.92 });
     text(s, "on Microsoft Foundry", { x: MX, y: 2.6, w: 6.1, h: 0.6, fontFace: SEMI, fontSize: 28, color: C.steelGlow, valign: "middle" });
     text(s, "AI agents that shop and book for your customers, and place an order only when the customer approves it.", { x: MX, y: 3.35, w: 5.9, h: 0.8, fontSize: 17, color: C.nightText });
-    const chips = [["LuShieldCheck", "Consent the server enforces"], ["LuGauge", "Microsoft-Decision-1 checks each change"], ["LuReceipt", "Evidence on every order"], ["LuCloud", "Runs in your Azure subscription"]];
+    const chips = [["LuShieldCheck", "Consent the server enforces"], ["LuGauge", "Every change checked before it runs"], ["LuReceipt", "Evidence on every order"], ["LuCloud", "Runs in your own Azure subscription"]];
     let y = 4.4;
     for (const [ic, t] of chips) {
       s.addShape(pres.shapes.OVAL, { x: MX, y, w: 0.42, h: 0.42, fill: { color: "2A3866" }, line: { color: "4A5C94", width: 0.75 } });
@@ -116,18 +116,20 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
       text(s, t, { x: MX + 0.58, y, w: 5.2, h: 0.42, fontSize: 14, color: "E8EEF8", valign: "middle" });
       y += 0.52;
     }
-    const hero = await crop("shop-04-approval", { left: 0.402, top: 0.083, width: 0.59, height: 0.86 });
-    s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: 6.85, y: 0.78, w: 5.95, h: 5.95 / hero.aspect + 0.16, rectRadius: 0.12, fill: { color: "FFFFFF" }, line: { color: "4A5C94", width: 1 },
+    const hero = await crop("shop-04-approval", { left: 0.402, top: 0.083, width: 0.59, height: 0.9 });
+    const heroH = 5.79 / hero.aspect, heroY = 1.0;
+    s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: 6.85, y: heroY, w: 5.95, h: heroH + 0.16, rectRadius: 0.12, fill: { color: "FFFFFF" }, line: { color: "4A5C94", width: 1 },
       shadow: { type: "outer", color: "000000", opacity: 0.45, blur: 18, offset: 6, angle: 90 } });
-    s.addImage({ path: hero.path, x: 6.93, y: 0.86, w: 5.79, h: 5.79 / hero.aspect, altText: "The Shopping concierge waiting for approval: the purchase mandate and the agent console" });
+    s.addImage({ path: hero.path, x: 6.93, y: heroY + 0.08, w: 5.79, h: heroH, altText: "The Shopping concierge waiting for approval: the purchase mandate, the cart within its spend limit, and the agent console" });
     text(s, "Field-built reference solution, not a Microsoft product  ·  simulated catalogue and money  ·  real runs of the deployed agents", { x: MX, y: 6.95, w: 9.5, h: 0.3, fontSize: 9.5, color: C.nightMuted });
     const notes = [
       "Open with the promise, not the technology: AI agents that can shop and book for a customer, where the server places an order only after the customer approves it in a later message [@gate-tests]. It is a field-built reference, shown with simulated products and money.",
-      "What they are looking at on the right is a real screenshot of the deployed Shopping concierge, waiting for approval: the purchase mandate the server created, and the agent console showing Microsoft-Decision-1's numbers [@cap-hero].",
+      "The four promises down the left are the deck's spine, and the close comes back to them. Consent the server enforces: only the customer's approval, in a later message, places an order [@gate-tests]. Every change checked before it runs: Microsoft-Decision-1 scores each proposed change, and the server's own threshold, spend limits and tool boundaries decide whether it runs [@decision-calibration,limits-code,orch-tests]. Evidence on every order: the server records ten checks with each order and booking [@checks-code]. And it runs in the customer's own Azure subscription, deployed with the Azure Developer CLI [@release-record,azd].",
+      "What they are looking at on the right is a real screenshot of the deployed Shopping concierge, waiting for approval: the purchase mandate the server created, the cart within its $10,000 agent spend limit, and the agent console showing Microsoft-Decision-1's numbers [@cap-hero,limits-code].",
       "Be clear from the first minute: this is a field-built reference solution and a sandbox PoC. The catalogue and the money are simulated; the agents, the models and the controls are real and running on Microsoft Foundry [@release-record].",
     ].join("\n\n");
     s.addNotes(notes);
-    next(s, notes, "Trusted agentic commerce on Microsoft Foundry. AI agents that shop and book for your customers, and place an order only when the customer approves it. Consent the server enforces. Microsoft-Decision-1 checks each change. Evidence on every order. Runs in your Azure subscription. Field-built reference solution, not a Microsoft product; simulated catalogue and money, real runs of the deployed agents.");
+    next(s, notes, "Trusted agentic commerce on Microsoft Foundry. AI agents that shop and book for your customers, and place an order only when the customer approves it. Consent the server enforces. Every change checked before it runs. Evidence on every order. Runs in your own Azure subscription. Field-built reference solution, not a Microsoft product; simulated catalogue and money, real runs of the deployed agents.");
   }
 
   // ---------------------------------------------------------------- 2 The shift (market)
