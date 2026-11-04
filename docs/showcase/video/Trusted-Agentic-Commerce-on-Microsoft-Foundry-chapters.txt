@@ -1,0 +1,15 @@
+0:00 Cold open: one request, one approved order
+0:18 Trusted agentic commerce on Microsoft Foundry
+0:26 Agents are a new front door to commerce
+1:03 The four questions every agent purchase raises
+1:27 Two concierges on Microsoft Foundry
+1:55 Live: Shopping, from one sentence to a confirmed order
+3:02 Live: try to trick the agent
+3:22 Enforced by the server, and tested
+3:52 Live: Travel, a whole trip behind the same gate
+4:29 Microsoft-Decision-1: numbers the server enforces
+5:01 How it's built: the architecture
+5:51 One payment attempt, with explicit recovery
+6:27 Tested as if it handled real money, and plain about status
+6:58 Where it fits, and how to start
+7:30 Close and call to action

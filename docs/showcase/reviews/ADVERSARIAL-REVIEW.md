@@ -1,0 +1,137 @@
+# Adversarial reviews of the deck and the film
+
+The deck and the film were reviewed before release by separate reviewers: AI review agents briefed to find faults rather than to approve, and an external Codex review that the owner commissioned. They worked separately from the authors and read only. None of this is a third-party audit.
+
+| Reviewer | Brief |
+|---|---|
+| Claims and confidentiality | Read the deck as a customer architect, a Microsoft marketing lawyer and a competitor would. Find claims that are wrong, unsupported, overstated, inconsistent or confidential. |
+| Visual QA | Check every slide render for overflow, clipping, collisions, contrast, crops, typos and inconsistency. |
+| Film | Review the film as a customer architect, a legal reviewer and a video producer would, frame by frame, against the script and the sources. |
+| External review (Codex) | A market review, a slide review and a film review, each with a skeptical buyer and a payments architect in mind, re-checked every 30 minutes against the exported files. |
+| Customer role-play | Three buyer personas (a retail CDO, a travel CTO and a bank's head of payments) decide whether they would buy. See [CUSTOMER-ROLE-PLAY.md](CUSTOMER-ROLE-PLAY.md). |
+| The owner | Rejected the first set of diagrams ("I don't like the diagrams in slides... Everything must look great"). |
+
+Each finding was either fixed or answered. The tables below record which, so a presenter knows what was challenged and why the material now reads the way it does.
+
+## 1. Claims and confidentiality (deck): 21 findings
+
+| # | Severity | Finding | What changed |
+|---|---|---|---|
+| 1 | Blocker | The README pointed customers at an internal runbook that holds environment details. | The README now says the runbook stays inside Microsoft. Only the deck, the film and the README go to customers. |
+| 2 | Blocker | "Traces without the conversation's words" is false. Prompt and reply capture is on by default (`AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED`), and the deployment doesn't override it. | Slides 14, 15 and 25 and the README now say traces capture prompts for evaluation by default and that one setting turns this off. The out-of-date sentence in the repository's security doc is flagged in the README. |
+| 3 | Blocker | "Microsoft Foundry · Reference solution" on the title slide could read as an official Microsoft reference. | The title slide reads "Field-built PoC · Microsoft Foundry". Its footer says "Field-built reference solution, not a Microsoft product". |
+| 4 | Blocker | The ecosystem diagram implied live Copilot, protocol and network connections. | The redesigned diagram uses solid lines only for what this reference connects and dashed lines for pilot work, with a legend. The notes state that ACP, AP2 and UCP are not implemented and that no Mastercard adapter exists. |
+| 5 | Blocker | "Enterprise ready" and "Nothing exotic to approve" implied production readiness. | The kicker now reads "Built on managed Azure services". The strip says that security review, sign-in and hardening are pilot work. |
+| 6 | Blocker | "Money never moves twice" read as a guarantee, though no real payment has run. | The title now reads "Designed so money never moves twice", with the lede "Tested offline against simulated payment endpoints. In the demo, no money moves." The film's narration and the closing cards changed to match. |
+| 7 | Blocker | "In the customer's own words" overstated what is recorded. The Approve button sends a fixed message, and identity is a demo identity. | The deck, the film and the comparison now say "the approval message" and "a later message from the customer". The notes explain that the demo uses a browser demo identity and that a pilot binds the mandate to the customer's sign-in. |
+| 8 | Major | "Microsoft Decision-1 on every step" is false. Decision-1 routes, ranks and checks each change before it runs. | The title slide, the closing slide and the film now say "checks each change". |
+| 9 | Major | The notes claimed Cosmos DB ETags alone make exactly-once enforceable. | The notes now say conditional writes stop two processes from finishing the same purchase, and that they are not, on their own, an exactly-once guarantee. |
+| 10 | Major | The competitor comparison was unfair in places. | Cells corrected: agent platforms get a partial mark for order evidence and per-agent tool isolation, and commerce platforms get "not documented" for model-scored checks. The title now reads "Others cover parts of the trust problem. This brings all seven together". The footer says "a category view... not a vendor scorecard". |
+| 11 | Major | The four-questions takeaway understated what protocols already provide. | It now reads "Protocols and networks supply identity, tokens and consent formats. Whoever owns the agent still answers all four." |
+| 12 | Major | "Decision-1 fails safe" is only true below the bar. | The objection's answer now covers a wrong score above the bar: consent and the server's rules still gate every purchase. |
+| 13 | Major | The 7% figure overgeneralised the survey. | It now reads "7% of US and UK fashion and sportswear shoppers". The film's narration names the same population. |
+| 14 | Major | Copilot Checkout and Brand Agents lacked their availability qualifiers. | They are now "Copilot Checkout (US) and Brand Agents (beta)". |
+| 15 | Major | "Five tests fail in areas unrelated to commerce" downplayed the failures. | The slide now names them (edge telemetry, two memory-retrieval tests, two repository scans) and says neither full suite is green. |
+| 16 | Major | The cost answer implied the console shows the full cost. | It now says the console estimates each turn's model cost, not the Azure bill, and that the container apps scale to zero. |
+| 17 | Major | Security review appeared only at the pilot stage. | The PoC stage now runs on sample data, with architecture, privacy and security review before any customer data or identity is connected. |
+| 18 | Major | The industry slide implied banks, payments and B2B were demonstrated. | Its footnote now says the pattern is shown working in two simulated domains, retail and travel, and that the others need their own integrations. The Travel slide no longer says "proof". |
+| 19 | Major | "One Azure Developer CLI flow deploys it all" is false: each app is its own azd project. | It now says each app deploys with the Azure Developer CLI. |
+| 20 | Minor | "Independent" adversarial review could be read as a third-party audit. | It now reads "15 rounds of adversarial review by a separate reviewer (not a third-party audit)". |
+| 21 | Minor | The model's official name is `Microsoft-Decision-1`. | The written name now uses the hyphen throughout. The narrator still says "Decision One". |
+
+## 2. Visual QA (deck): 30 findings
+
+| Slides | Finding | What changed |
+|---|---|---|
+| 4, 11, 13, 14, 23 | Diagrams too small to read: 8 to 12 px labels, wasted side margins | All five redesigned in HD by the FAF-Architect-Agent (section 4). They now fill the content width, on transparent backgrounds, with no frame. |
+| 12 | The Trip screenshot touched the takeaway strip and showed a raw itinerary ID. The console crop cut a row. | Both crops tightened. The ID is gone and the rows are complete. |
+| 26 | A sentence started in lower case in the sources | The source text was rewritten. Sources without a link no longer print a dangling URL. |
+| 6, 12 | Pill times didn't match the console durations | Labelled "end to end" ("About 50 seconds end to end"; "~50 s to plan it, end to end"). |
+| 2, 8, 18, footers | Light grey text at 2.6:1 contrast | The faint grey was darkened to #6B7A90. Sources and notes now use body grey. |
+| 5 | Full-app screenshots unreadable at 45% scale | Replaced by tighter crops of the app panel and the agent console. |
+| 9, 10 | Crops cut through rows. Captions were on different baselines. | Crops tightened; both captions share one baseline. |
+| 3, 18 | Card bodies started at different heights | A fixed two-line title box, so every body starts at the same height. |
+| 2, 7, 17, 21 | Single words left on the last line; a header broken inside brackets | Copy shortened, the header rebroken and the label column widened. |
+| 17 | The "not its scope" mark had 1.8:1 contrast | Darkened to #7D8AA0. |
+| 16, 24 | "T1–T4" didn't match the demo script, which had no T2 | The script rows are renumbered T1–T3. Slide 16 says "both live journeys". |
+| 18, 22, 25 | Duplicate kicker; "Objections" vs "Questions" | The kicker is now "Industries". The section is called "Questions and answers" everywhere. |
+| 1 | Shadow band on the hero screenshot; awkward title break | Crop adjusted; the title now breaks as "Trusted / agentic commerce". |
+
+The QA reviewer found that the app's own green, amber and red status colours cover at most about 3% of any slide. They are left unaltered, so every screenshot stays an authentic capture.
+
+## 3. The film
+
+The film reviewer and the external film review both reviewed an earlier 6:10 cut. Their verdict: polished and credible, but not ready to send. These are their findings and what the final 7:44 cut does.
+
+| # | Severity | Finding | What changed |
+|---|---|---|---|
+| 1 | Blocker | The trust test showed the model declining, but the narration and the callout credited the server. | The clip now says only what it shows: "it declines to place the order". A new scene follows it: "The model declined. The server guarantees it." It lists eight named server refusals with their automated tests, 12 of 12 passed on 4 November 2026 on the same code as the deployed build. |
+| 2 | Blocker | The captioned copy was an older cut that still said "independent" review. | Both copies are encoded from the same final master and run 7:45.5. The word is gone. |
+| 3 | Major | The voice is synthetic and not disclosed; "not a supported Microsoft product" showed for about a second. | The title card and the end card disclose an AI-generated voice (Azure AI Speech). The status note now stays on screen for about ten seconds. |
+| 4 | Major | The approval came from a button that sends fixed text, while the receipt says "in your own words". | The shopper and the traveller type their approvals ("Yes, please place the order."), and the narration says "typed in a later message" and "in their own words". |
+| 5 | Major | The protocol row implied that the build supports ACP, AP2 or UCP. | The narration and the status scene say "this build doesn't implement ACP, AP2 or UCP". |
+| 6 | Major | The 693% figure was stretched, and "last holiday season" would date. | "In the 2025 holiday season, visits to U.S. retail sites from generative AI tools grew 693%, from a small base." |
+| 7 | Major | The 7% card showed "0%" for about six seconds before counting up. | It counts up as the card appears. The source line names the sample: 3,328 US and UK adults surveyed in June 2026, published 16 September 2026. |
+| 8 | Major | The proof scene dropped the qualifiers the deck keeps. | "4,256 automated tests passed · 10 known failures, none in checkout or payments" and "15 rounds of adversarial code review · by a separate reviewer, not a third-party audit". "Engineered like payment software" became "tested as if it handled real money". |
+| 9 | Major | The payment caveat was a three-second footnote. | Spoken: "In the demo, no money moves at all." The footnote is larger and stays for the scene. |
+| 10 | Major | A chapter title read "Money never moves twice". | "One payment attempt, with explicit recovery." Every chapter title now uses the official name Microsoft-Decision-1. |
+| 11 | Major | The Rank card's scores differed from the run shown. | The card uses the scores of the film's own Shopping run (3.3, 2.2, 1.8) and says so. |
+| 12 | Major | The hook was slow: almost a quarter of the film passed before the first live result. | An 18-second cold open from the film's own takes comes first: the request, the ranked pick, the exact-total mandate, the confirmed order and the trust test. The title is three seconds of voice. |
+| 13 | Major | Several scenes opened on an empty canvas. | The first visual of each changed scene now lands within half a second of the cut. |
+| 14 | Minor | "Answers all four" overclaimed; "the agent issues a purchase mandate" contradicted the thesis; "with its reasons" implied that Decision-1 explains. | "Shows one way to answer all four"; "the server issues a purchase mandate"; "the agent explains why"; Decision-1 "scores which specialist should take each turn". |
+| 15 | Minor | Three phrases transcribed wrongly ("records everyone", "intra-agent", "anything is set"). | Reworded: "records each of them", "agent identity in Microsoft Entra", "before anything goes out". The final mix was transcribed beat by beat (see below). |
+| 16 | Minor | "Five days in Lisbon" came back as six days and five nights, one way. | The request is typed: five nights, one-way from Barcelona, with the trip home already booked. The plan, the dates and the booking all match it. |
+| 17 | Minor | The disclosure pill covered totals in zoomed shots. | It moves to the bottom-left corner while the camera is zoomed. |
+| 18 | Minor | Captions spelled numbers out and broke after "U.S.". | Captions use numerals ($2,000, 693%, 7%, 31 of 31) and never end a line at "U.S." or "U.K.". |
+| 19 | Minor | Amber graphics were off-palette. | The UNKNOWN box and the status header now use violet and indigo. |
+| 20 | Minor | No music bed. | Declined: the kit has no licensed music. The narration sits at -16.6 LUFS with true peaks at -3.6 dBTP; teams can add a licensed bed. |
+
+**Final checks on the exported films.** All four files decode without errors. The master and the captioned copy run 7:45.5 at 1920×1080, 30 fps, H.264 High with BT.709 tags, AAC stereo at 48 kHz, -16.6 LUFS integrated with true peaks at -3.6 dBTP. The teaser and its captioned copy run 1:11.7 at -16.6 LUFS. The final master was transcribed beat by beat: all 43 beats scored at least 0.85 against the script. On the way, the title line "Trusted agentic commerce, on Microsoft Foundry" kept being heard as "agent at commerce" in the encoded mix. The neural voice renders "agentic" differently from take to take, so the line was re-voiced and the take kept only after it transcribed correctly both on its own and through the film's encoding; it then scored 1.00 in the final mix. Nobody listened to the films with human ears in this process; a presenter should play the first and last 30 seconds before sending. Opening and ending frames were checked at 1280×720 with the sound off: the outcome, the approval, the refusal and the call to action read without pausing. The end card holds the call to action for about 11 seconds.
+
+## 4. Diagrams
+
+The owner rejected the first diagrams. The FAF-Architect-Agent, running on Claude Opus 5.5, redesigned them from scratch in HD, and added a simple architecture for the main story and a 16:9 architecture for the film's camera: seven in all. The brief:
+- Official Azure icons first, at most about 35 words, and no titles inside the image.
+- Each diagram's aspect ratio matched to the slide area it fills.
+- Exports 4,800 px wide on transparent backgrounds, plus a 16:9 version of the architecture for the film's camera.
+- Every finding above built in: solid lines for what this reference does, dashed for pilot work, Decision-1 checking "each change", no Mastercard adapter, and the Visa adapter prototype marked "offline tests only" and "switched off".
+
+A review of the delivered set found four things, which the agent corrected at the same pixel sizes:
+- The detailed architecture numbered "Order" before "Pay". The server writes the payment ledger entry before anything is sent and the order after the rail answers, so step 7 is now "Ledger".
+- The consent flow's bottom lane said "Trust test" and quoted the live prompt. In the live trust test the model declined before reaching the gate, so the lane is now "Server test", with the stimulus the tests use: "Request and approve in one message". Its "50% bar" chip now reads "demo threshold".
+- Only the catalogue was tagged as simulated, which implied that orders and payments were real. One tag now covers the whole "Your systems" group: "simulated in the demo".
+- Gold tags were replaced with a neutral outline, in line with the kit's palette.
+
+A second round, from the external payments-architect review, corrected the payment lifecycle's semantics. A known outcome isn't a successful payment, because a decline is known too. The branch is now "Authorized → Order written once", a "Declined → No order" exit leaves the decision, and recovery reads "If authorized: recover the order", with "declined: release, no order" at reconciliation. The simulated rail's badge "live" became "active demo rail", and the protocol row is tagged "context · pilot work".
+
+The simple architecture leads the main story (slide 14). The detailed one is appendix A.
+
+## 5. External review (Codex)
+
+The external review read the 26-slide deck, the first film and 20 primary market sources. Its verdict: "worth a discovery meeting, not yet a convincing decision to fund a pilot". Each finding was accepted and implemented:
+- **Travel scope (C1, S1, V1).** The deck and the film use a typed five-night, one-way request, with matching dates, items and receipts.
+- **Comparison (C2, S3).** The "covers all seven" category matrix is gone. Slide 17 is now "Buy, build or combine": named offerings, where each fits, and how each relates to this reference, with no scores. The claim that no one else gives brands their own agent is gone.
+- **Payment claims (C3, S2, V3).** "Money never moves twice", "exactly once" and "never spend" are replaced with what this build does: one payment attempt per purchase, and an unknown outcome held for reconciliation. The Visa work is an offline-tested adapter prototype that has never called Visa.
+- **Decision-1 (C4, S8, V8).** Scores are signals, not certainty. The bars came from a small diagnostic sample, and a pilot measures false accepts and false rejects. Slide 10's qualification is larger.
+- **Value and pilot (C5, S4, V6).** A new slide 21 is a pilot scorecard: one journey, five measures against a baseline, who brings what, thresholds agreed in advance, and a go or no-go decision. The film's close asks for an envisioning workshop.
+- **Trust proof (C6, S5, V2).** Slide 9 separates the model declining from a replayed approval that still made one order, and names the server tests. The film adds the gate scene.
+- **Cold open and teaser (C7, V5).** The film opens on the live outcome, and a 70-second teaser is cut for forwarding.
+- **Diagrams and legibility (C8, S7).** HD diagrams, the simple architecture in the main story and the detail in the appendix, an 11-slide executive deck, and (after the customer role-play) a 12-slide payments deck.
+- **Market accuracy (C9).** The 7% survey population, distinct stat types (forecast, referral traffic, survey), and OpenAI's March 2026 shift to discovery with merchant checkout.
+- **Boundaries (C10, S6, S9).** Demo identity, the unsigned export, the Visa prototype and the cost answer are stated where each claim is made.
+- **Next step (C11).** "Ask your Microsoft account team for an envisioning workshop: one journey, its guardrails and a pilot scorecard." No contact or URL is invented.
+
+## What was deliberately not changed
+
+- **The promise of consent.** The tagline became "place an order only when the customer says yes", which the demo and the server tests show. The title slide still qualifies it: field-built PoC, simulated money, not a Microsoft product.
+- **The industry slide's three undemonstrated industries.** They stay because they are where account teams will take this. They are labelled as where the pattern applies, not as demonstrated references.
+- **The four questions.** They remain the deck's spine. The answer to them was made more precise, but the framing stayed.
+
+## Product findings to fix before a pilot
+
+These came up while recording, not in the material itself:
+1. **The "Best match" badge.** In some runs, the badge on the shop grid sits on a different product from both Decision-1's top fit score and the agent's pick. For example, in one run the badge was on a laptop scored 3.5/4 while another scored 3.7/4 and was recommended. It is a display inconsistency, with no effect on consent or payment. The film's recorder only accepted takes where the three agree.
+2. **The security doc on tracing.** [../../08-security.md](../../08-security.md) says traces carry no message text. The code records prompts and replies by default (see finding 2).
+3. **Confirmation IDs in replies.** The agents sometimes print the single-use confirmation ID (cnf-…) in a chat reply. It is simulated and expires after one use or ten minutes, but a pilot should keep it out of replies.
+4. **Trip shape.** The Travel starter asks for "five days" without saying one-way, and a request for a round trip was priced one-way in one run, although the flight tool supports return dates. The kit types an explicit one-way, five-night request; a pilot should test round trips.
+5. **Time zones.** Flight arrival times ignore the time-zone change: a 13:00 Barcelona departure shows Lisbon 15:06, but the local arrival is about 14:06, and the day plan inherits it. Found by the travel CTO persona in the customer role-play; slide 12's notes and appendix F say so.

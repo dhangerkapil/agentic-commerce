@@ -1,0 +1,95 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  .head { left: 130px; top: 96px; width: 1660px; }
+  .ask { left: 130px; top: 300px; width: 860px; padding: 34px 36px; }
+  .ask .who { display: flex; align-items: center; gap: 14px; font: 600 24px/1 var(--head); color: var(--muted); }
+  .ask .who .ic { width: 52px; height: 52px; border-radius: 50%; background: var(--steel-soft); color: var(--steel-deep); display: grid; place-items: center; font-size: 26px; }
+  .bubble { margin-top: 22px; padding: 22px 26px; border-radius: 20px 20px 20px 6px; background: var(--steel-deep); color: #fff; font: 400 32px/1.35 var(--body); min-height: 132px; }
+  .flow { display: flex; align-items: center; gap: 18px; margin-top: 28px; }
+  .flow .n { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-radius: 999px; border: 2px solid var(--c); background: var(--cs); color: var(--cd); font: 600 24px/1 var(--head); white-space: nowrap; }
+  .flow .n .ic { font-size: 26px; display: flex; }
+  .flow .ar { font-size: 30px; color: var(--faint); display: flex; }
+  .stat { left: 1060px; top: 300px; width: 730px; padding: 40px 44px; height: 400px; }
+  .stat .v { font: 700 150px/1 var(--head); color: var(--violet-deep); letter-spacing: -.03em; }
+  .stat b { display: block; font: 600 31px/1.25 var(--head); color: var(--ink); margin-top: 18px; }
+  .stat .src { display: block; font: 400 20px/1.35 var(--body); color: var(--faint); margin-top: 16px; }
+  .rails { left: 130px; top: 770px; width: 1660px; }
+  .rails .row { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
+  .rails .lbl { font: 600 20px/1 var(--head); letter-spacing: .22em; text-transform: uppercase; color: var(--muted); margin-right: 8px; width: 190px; }
+  .rails .chip { font-size: 25px; }
+  .rails .chip img { width: 30px; height: 30px; }
+  .gap { left: 0; top: 0; width: 1920px; height: 1080px; background: radial-gradient(1500px 900px at 85% -10%, #e4ecf8 0%, rgba(228, 236, 248, 0) 60%), #f4f7fb; }
+  .seven { left: 130px; top: 250px; width: 1660px; display: grid; grid-template-columns: 560px 1fr; gap: 80px; align-items: center; }
+  .dots { display: grid; grid-template-columns: repeat(10, 40px); gap: 14px; }
+  .dot { width: 40px; height: 40px; border-radius: 50%; background: #dfe5ee; }
+  .dot { position: relative; }
+  .dot i { position: absolute; inset: 0; border-radius: 50%; background: var(--violet-deep); }
+  .seven .v { font: 700 220px/1 var(--head); color: var(--violet-deep); letter-spacing: -.04em; }
+  .seven b { display: block; font: 600 44px/1.2 var(--head); color: var(--ink); margin-top: 18px; }
+  .seven .src { display: block; font: 400 22px/1.4 var(--body); color: var(--faint); margin-top: 22px; }
+</style></head>
+<body class="light">
+  <div class="abs head">
+    <div class="eyebrow" data-in="fade-up" data-at="hook1-0.2">The shift</div>
+    <div class="headline" style="margin-top:22px" data-in="fade-up" data-at="hook1+0.1">Your next customer may arrive through an AI agent</div>
+  </div>
+  <div class="abs card ask" data-in="fade-up" data-at="hook1+0.3">
+    <div class="who"><span class="ic" data-icon="LuUser"></span>A shopper, to an AI assistant</div>
+    <div class="bubble"><span data-type-at="hook1+0.8" data-cps="38">Find me a laptop for video editing under $2,000, and buy the best one.</span></div>
+    <div class="flow">
+      <div class="n t-steel" data-in="pop" data-at="hook1~a new front door +0.2"><span class="ic" data-icon="LuBot"></span>AI agent</div>
+      <div class="ar" data-icon="LuArrowRight" data-in="fade-in" data-at="hook1~a new front door +0.4"></div>
+      <div class="n t-violet" data-in="pop" data-at="hook1~a new front door +0.5"><span class="ic" data-icon="LuStore"></span>Your store</div>
+      <div class="ar" data-icon="LuArrowRight" data-in="fade-in" data-at="hook1~a new front door +0.7"></div>
+      <div class="n t-indigo" data-in="pop" data-at="hook1~a new front door +0.8"><span class="ic" data-icon="LuCreditCard"></span>Checkout</div>
+    </div>
+  </div>
+  <div class="abs card stat" data-in="fade-up" data-at="hook1~In the 2025">
+    <div class="v"><span data-count="693" data-count-at="hook1~In the 2025 +0.3" data-count-dur="1.6" data-suf="%">0%</span></div>
+    <b>more visits to U.S. retail sites from generative AI tools, 2025 holiday season, from a small base</b>
+    <span class="src">Adobe Analytics, published 7 January 2026</span>
+  </div>
+  <div class="abs rails">
+    <div class="row" style="margin-bottom:18px">
+      <div class="lbl" data-in="fade-in" data-at="hook2-0.1">Rails</div>
+      <div class="chip" data-in="pop" data-at="hook2~Copilot Checkout">Copilot Checkout (US)</div>
+      <div class="chip" data-in="pop" data-at="hook2~Visa Intelligent">Visa Intelligent Commerce</div>
+      <div class="chip" data-in="pop" data-at="hook2~Mastercard Agent Pay">Mastercard Agent Pay</div>
+    </div>
+    <div class="row">
+      <div class="lbl" data-in="fade-in" data-at="hook2~open protocols -0.1">Protocols</div>
+      <div class="chip t-violet" style="background:var(--violet-soft);color:var(--violet-deep);border-color:var(--violet)" data-in="pop" data-at="hook2~open protocols +0.0">MCP</div>
+      <div class="chip t-violet" style="background:var(--violet-soft);color:var(--violet-deep);border-color:var(--violet)" data-in="pop" data-at="hook2~open protocols +0.15">A2A</div>
+      <div class="chip t-violet" style="background:var(--violet-soft);color:var(--violet-deep);border-color:var(--violet)" data-in="pop" data-at="hook2~open protocols +0.3">ACP</div>
+      <div class="chip t-violet" style="background:var(--violet-soft);color:var(--violet-deep);border-color:var(--violet)" data-in="pop" data-at="hook2~open protocols +0.45">AP2</div>
+      <div class="chip t-violet" style="background:var(--violet-soft);color:var(--violet-deep);border-color:var(--violet)" data-in="pop" data-at="hook2~open protocols +0.6">UCP</div>
+    </div>
+  </div>
+  <div class="abs gap" data-in="fade-in" data-at="hook3-0.2" data-dur="0.6"></div>
+  <div class="abs seven" data-in="fade-up" data-at="hook3+0.2">
+    <div class="dots" id="dots"></div>
+    <div>
+      <div class="v"><span data-count="7" data-count-at="hook3+0.2" data-count-dur="0.9" data-suf="%">0%</span></div>
+      <b>of surveyed fashion and sportswear shoppers would let an AI assistant buy without their approval</b>
+      <span class="src">ACI Worldwide and YouGov: 3,328 US and UK adults surveyed in June 2026, published 16 September 2026</span>
+    </div>
+  </div>
+  <script src="icons.js"></script><script src="runtime.js"></script>
+  <script>
+    // 100 dots, seven of them lit in turn as the narration reaches the number.
+    (function () {
+      const box = document.getElementById("dots");
+      for (let i = 0; i < 100; i++) {
+        const d = document.createElement("div");
+        d.className = "dot";
+        if (i < 7) {
+          const on = document.createElement("i");
+          on.dataset.in = "pop"; on.dataset.at = "hook3~only seven +" + (0.1 + i * 0.08).toFixed(2); on.dataset.dur = "0.4";
+          d.appendChild(on);
+        }
+        box.appendChild(d);
+      }
+    })();
+  </script>
+</body></html>

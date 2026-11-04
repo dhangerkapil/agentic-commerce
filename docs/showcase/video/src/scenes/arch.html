@@ -1,0 +1,57 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  body { background: #ffffff; }
+  .bar { position: absolute; left: 0; top: 0; width: 1920px; height: 110px; background: #ffffff; border-bottom: 1.5px solid var(--line); z-index: 2; }
+  .bar .ttl { position: absolute; right: 60px; top: 0; height: 110px; display: flex; align-items: center; gap: 12px;
+              font: 600 22px/1 var(--head); letter-spacing: .24em; text-transform: uppercase; color: var(--steel-deep); }
+  .stage { position: absolute; left: 0; top: 110px; width: 1920px; height: 970px; overflow: hidden; background: #ffffff; }
+  .cam { position: absolute; left: 0; top: 0; width: 1724px; height: 970px; transform-origin: 0 0; will-change: transform; }
+  .cam img { display: block; width: 1724px; height: 970px; }
+  .label { position: absolute; left: 60px; top: 24px; z-index: 3; display: flex; align-items: center; gap: 16px; padding: 12px 26px 12px 14px;
+           border-radius: 999px; background: var(--ink); color: #fff; font: 600 28px/1 var(--head); white-space: nowrap; }
+  .label img, .label .ic { width: 40px; height: 40px; flex: none; }
+  .label .ic { border-radius: 50%; background: rgba(255, 255, 255, .14); display: grid; place-items: center; font-size: 22px; }
+  .label span { font-weight: 400; color: #c5cfe6; }
+</style></head>
+<body>
+  <div class="bar"><div class="ttl"><span data-icon="LuLayers" style="display:flex;font-size:26px"></span>How it's built</div></div>
+  <div class="stage"><div class="cam" id="cam"><img src="../../../diagrams/architecture-video.png" alt=""></div></div>
+  <div class="label" data-in="fade-down" data-at="a1-0.2" data-out="a1~Each app" data-out-dur="0.35"><span class="ic" data-icon="LuLayers"></span>The architecture <span>· one trust layer, two apps</span></div>
+  <div class="label" data-in="fade-down" data-at="a1~Each app +0.45" data-out="a2-0.1"><img src="../../../assets/azure-icons/container-apps.svg" alt="">Azure Container Apps <span>· a coordinator and four specialists</span></div>
+  <div class="label" data-in="fade-down" data-at="a2" data-out="a3-0.1"><img src="../../../assets/azure-icons/foundry.svg" alt="">Microsoft Foundry <span>· GPT-5.4 · Decision-1 · memory (preview)</span></div>
+  <div class="label" data-in="fade-down" data-at="a3" data-out="a4-0.1"><img src="../../../assets/azure-icons/foundry-agent-service.svg" alt="">Foundry hosted agent <span>· its own Entra agent ID</span></div>
+  <div class="label" data-in="fade-down" data-at="a4" data-out="a5-0.1"><img src="../../../assets/azure-icons/cosmos-db.svg" alt="">Trust layer <span>· state in Azure Cosmos DB</span></div>
+  <div class="label" data-in="fade-down" data-at="a5" data-out="end-0.6"><img src="../../../assets/azure-icons/key-vault.svg" alt="">Payments boundary <span>· simulated demo rail · Visa prototype switched off</span></div>
+  <script src="icons.js"></script><script src="runtime.js"></script>
+  <script>
+    // Camera waypoints over the diagram: centre (cx, cy) as fractions of the image, zoom z. Times are narration specs.
+    window.__setup = function (state, at) {
+      const K = [
+        ["0", 0.5, 0.5, 1.0], ["a1-0.1", 0.5, 0.5, 1.0],
+        ["a1~Each app", 0.236, 0.415, 1.85], ["a1@end", 0.245, 0.43, 1.85],
+        ["a2", 0.452, 0.362, 2.1], ["a2@end", 0.452, 0.38, 2.1],
+        ["a3", 0.27, 0.81, 1.95], ["a3@end", 0.29, 0.81, 1.95],
+        ["a4", 0.682, 0.45, 1.6], ["a4@end", 0.682, 0.47, 1.6],
+        ["a5", 0.917, 0.4, 2.0], ["a5@end", 0.917, 0.42, 2.0],
+        ["end-1.2", 0.5, 0.5, 1.0],
+      ].map(([s, cx, cy, z]) => ({ t: at(s), cx, cy, z }));
+      const MOVE = 0.9, W0 = 1724, H0 = 970, SW = 1920, SH = 970, cam = document.getElementById("cam");
+      const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+      // Centres the picture when it is narrower than the view; otherwise keeps (c) in the middle without showing an edge.
+      const place = (w, view, c) => (w <= view ? (view - w) / 2 : Math.min(0, Math.max(view - w, view / 2 - c * w)));
+      state.hooks.push((t) => {
+        let p = K[0];
+        for (let i = 1; i < K.length; i++) {
+          const a = K[i - 1], b = K[i], start = Math.max(a.t, b.t - MOVE);
+          if (t >= b.t) { p = b; continue; }
+          if (t > start) { const k = ease((t - start) / (b.t - start)); p = { cx: a.cx + (b.cx - a.cx) * k, cy: a.cy + (b.cy - a.cy) * k, z: a.z + (b.z - a.z) * k }; }
+          else p = a;
+          break;
+        }
+        const tx = place(p.z * W0, SW, p.cx), ty = place(p.z * H0, SH, p.cy);
+        cam.style.transform = `translate(${tx}px, ${ty}px) scale(${p.z})`;
+      });
+    };
+  </script>
+</body></html>

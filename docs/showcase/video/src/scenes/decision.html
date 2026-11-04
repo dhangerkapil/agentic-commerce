@@ -1,0 +1,79 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  .head { left: 130px; top: 96px; width: 1660px; }
+  .inst { left: 130px; top: 280px; width: 1660px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; }
+  .ins { padding: 30px 32px; height: 330px; }
+  .ins .hd { display: flex; align-items: center; gap: 16px; }
+  .ins .hd .icon-dot { width: 66px; height: 66px; font-size: 32px; background: var(--cs); color: var(--cd); }
+  .ins .hd b { display: block; font: 600 32px/1.1 var(--head); color: var(--ink); }
+  .ins .hd span { display: block; font: 400 21px/1.2 var(--body); color: var(--muted); margin-top: 4px; }
+  .bars { margin-top: 26px; }
+  .bar { display: grid; grid-template-columns: 210px 1fr 76px; align-items: center; gap: 14px; margin-top: 14px; font: 400 21px/1.2 var(--body); color: var(--text); }
+  .bar.top { font-weight: 600; color: var(--ink); }
+  .track { position: relative; height: 14px; border-radius: 7px; background: #e9edf4; }
+  .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 7px; background: var(--c); transform-origin: 0 50%; }
+  .mark { position: absolute; top: -9px; bottom: -9px; width: 3px; background: var(--ink); border-radius: 2px; }
+  .mark::after { content: attr(data-l); position: absolute; top: -26px; left: 50%; transform: translateX(-50%); font: 600 16px/1 var(--head); color: var(--ink); white-space: nowrap; }
+  .val { text-align: right; font: 600 22px/1 var(--head); color: var(--cd); }
+  .sub { margin-top: 20px; font: 400 19px/1.3 var(--body); color: var(--muted); }
+  .big { left: 130px; top: 660px; width: 1100px; padding: 30px 36px; }
+  .big .ttl { display: flex; align-items: center; gap: 14px; font: 600 30px/1.1 var(--head); color: var(--ink); }
+  .big .ttl .ic { font-size: 32px; color: var(--violet-deep); display: flex; }
+  .big .track { height: 22px; border-radius: 11px; margin-top: 70px; }
+  .big .fill { border-radius: 11px; background: var(--violet); }
+  .big .mark { top: -12px; bottom: -12px; width: 4px; }
+  .big .mark::after { top: -32px; font-size: 19px; }
+  .big .pct { position: absolute; right: 36px; top: 30px; font: 700 34px/1 var(--head); color: var(--violet-deep); }
+  .halt { display: flex; align-items: center; gap: 14px; margin-top: 26px; padding: 14px 20px; border-radius: 16px; background: var(--violet-soft);
+          border: 2px solid var(--violet); font: 600 25px/1.2 var(--head); color: var(--violet-deep); width: fit-content; }
+  .halt .ic { font-size: 28px; display: flex; }
+  .side { left: 1270px; top: 660px; width: 520px; }
+  .rule { padding: 28px 30px; border-radius: 22px; background: var(--steel-soft); font: 600 30px/1.32 var(--head); color: var(--ink); }
+  .calib { margin-top: 18px; font: 400 21px/1.4 var(--body); color: var(--muted); font-style: italic; }
+</style></head>
+<body class="light">
+  <div class="abs head">
+    <div class="eyebrow" data-in="fade-up" data-at="dc1-0.2">Microsoft-Decision-1</div>
+    <div class="headline" style="margin-top:22px" data-in="fade-up" data-at="dc1+0.1">Numbers the server can enforce</div>
+  </div>
+  <div class="abs inst">
+    <div class="card ins t-steel" data-in="fade-up" data-at="dc1+0.3">
+      <div class="hd"><div class="icon-dot" data-icon="LuSplit"></div><div><b>Route</b><span>which specialist acts next</span></div></div>
+      <div class="bars">
+        <div class="bar top"><span>Orders</span><div class="track"><div class="fill" style="width:100%" data-in="grow-x" data-at="dc1~which specialist" data-dur="0.9"></div></div><span class="val">100%</span></div>
+        <div class="bar"><span>Coordinator</span><div class="track"><div class="fill" style="width:1%"></div></div><span class="val">0%</span></div>
+        <div class="bar"><span>Cart &amp; pricing</span><div class="track"><div class="fill" style="width:1%"></div></div><span class="val">0%</span></div>
+      </div>
+      <div class="sub">routed: margin 99 points · server bar 50% and 15 points</div>
+    </div>
+    <div class="card ins t-violet" data-in="fade-up" data-at="dc1~ranks the candidates">
+      <div class="hd"><div class="icon-dot" data-icon="LuChartColumn"></div><div><b>Rank</b><span>a fit score for every candidate</span></div></div>
+      <div class="bars">
+        <div class="bar top"><span>Aurelis Aurora</span><div class="track"><div class="fill" style="width:82.5%" data-in="grow-x" data-at="dc1~ranks the candidates +0.3" data-dur="0.9"></div></div><span class="val">3.3/4</span></div>
+        <div class="bar"><span>Meridian Pulse Plus</span><div class="track"><div class="fill" style="width:55%; opacity:.6" data-in="grow-x" data-at="dc1~ranks the candidates +0.45" data-dur="0.9"></div></div><span class="val">2.2/4</span></div>
+        <div class="bar"><span>Meridian Latitude</span><div class="track"><div class="fill" style="width:45%; opacity:.45" data-in="grow-x" data-at="dc1~ranks the candidates +0.6" data-dur="0.9"></div></div><span class="val">1.8/4</span></div>
+      </div>
+      <div class="sub">the scores from the Shopping run in this film</div>
+    </div>
+    <div class="card ins t-indigo" data-in="fade-up" data-at="dc1~and checks each change">
+      <div class="hd"><div class="icon-dot" data-icon="LuGauge"></div><div><b>Check</b><span>before each step that changes something</span></div></div>
+      <div class="bars">
+        <div class="bar top" style="grid-template-columns: 210px 1fr 76px; margin-top: 44px"><span>Request checkout</span>
+          <div class="track"><div class="fill" style="width:94%" data-in="grow-x" data-at="dc1~and checks each change +0.4" data-dur="1.0"></div><div class="mark" style="left:50%" data-l="50% bar"></div></div><span class="val">94%</span></div>
+      </div>
+      <div class="sub" style="margin-top:36px">approved by the server, then the step runs</div>
+    </div>
+  </div>
+  <div class="abs card big" data-in="fade-up" data-at="dc2~Below the bar -0.3">
+    <div class="ttl"><span class="ic" data-icon="LuGauge"></span>A real borderline check · Travel · Create itinerary</div>
+    <div class="pct"><span data-count="47" data-count-at="dc2~Below the bar" data-count-dur="1.1" data-suf="%">0%</span></div>
+    <div class="track"><div class="fill" style="width:47%" data-in="grow-x" data-at="dc2~Below the bar" data-dur="1.1"></div><div class="mark" style="left:50%" data-l="server bar 50%"></div></div>
+    <div class="halt" data-in="pop" data-at="dc2~no permission -0.2"><span class="ic" data-icon="LuBan"></span>Refused by the server · step halted · nothing further ran</div>
+  </div>
+  <div class="abs side">
+    <div class="rule" data-in="fade-up" data-at="dc3+0.1">Decision-1 assesses. The server decides. Consent comes only from the customer.</div>
+    <div class="calib" data-in="fade-in" data-at="dc3~a pilot measures">A small diagnostic sample, not a safety measure: routing 23 of 26 prompts correct; scores vary about ±0.08 run to run. A pilot measures false accepts and false rejects.</div>
+  </div>
+  <script src="icons.js"></script><script src="runtime.js"></script>
+</body></html>

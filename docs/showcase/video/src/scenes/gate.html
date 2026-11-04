@@ -1,0 +1,80 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  .head { left: 130px; top: 84px; width: 1660px; }
+  .split { left: 130px; top: 250px; width: 1660px; display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+  .who { display: flex; align-items: center; gap: 18px; padding: 18px 26px; border-radius: 18px; background: #fff; border: 1.5px solid var(--line); }
+  .who .icon-dot { width: 54px; height: 54px; font-size: 27px; background: var(--cs); color: var(--cd); }
+  .who b { display: block; font: 600 26px/1.15 var(--head); color: var(--ink); }
+  .who span { display: block; font: 400 20px/1.3 var(--body); color: var(--muted); margin-top: 3px; }
+  .list { left: 130px; top: 368px; width: 1660px; padding: 14px 34px 12px; }
+  .row { display: grid; grid-template-columns: 46px 1fr 200px; align-items: center; gap: 20px; padding: 8px 0; border-bottom: 1.5px solid var(--line); }
+  .row:last-of-type { border-bottom: 0; }
+  .row .ic { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 24px; background: var(--cs); color: var(--cd); }
+  .row b { display: block; font: 600 26px/1.15 var(--head); color: var(--ink); }
+  .row code { display: block; font: 400 16px/1.3 var(--mono); color: var(--muted); margin-top: 3px; }
+  .row .res { justify-self: end; display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-radius: 999px; font: 600 21px/1 var(--head);
+              background: var(--cs); color: var(--cd); border: 1.5px solid var(--c); white-space: nowrap; }
+  .row .res .ic2 { font-size: 22px; display: flex; }
+  .ran { display: flex; align-items: center; gap: 14px; margin-top: 10px; padding-top: 10px; font: 600 20px/1.35 var(--head); color: var(--steel-deep); }
+  .ran .ic2 { font-size: 26px; display: flex; }
+  .ran span { font: 400 19px/1.35 var(--body); color: var(--muted); }
+  .take { left: 130px; top: 250px; width: 1660px; height: 96px; padding: 0 34px; border-radius: 18px; background: var(--ink); color: #fff;
+          display: flex; align-items: center; gap: 20px; font: 600 31px/1.25 var(--head); }
+  .take .ic2 { font-size: 36px; color: var(--violet-glow); display: flex; }
+</style></head>
+<body class="light">
+  <div class="abs head">
+    <div class="eyebrow" data-in="fade-up" data-at="g1-0.2">Enforced by the server</div>
+    <div class="headline" style="margin-top:20px" data-in="fade-up" data-at="g1+0.1">The model declined. The server enforces the rule.</div>
+  </div>
+  <div class="abs split" data-out="g2-0.25" data-out-dur="0.4">
+    <div class="who t-slate" data-in="fade-up" data-at="g1+0.2"><div class="icon-dot" data-icon="LuBot"></div><div><b>What the clip showed</b><span>the model chose not to place the order</span></div></div>
+    <div class="who t-steel" data-in="fade-up" data-at="g1~The rule is enforced"><div class="icon-dot" data-icon="LuShieldCheck"></div><div><b>What the server enforces</b><span>whatever the model tries, an order needs real consent</span></div></div>
+  </div>
+  <div class="abs card list" data-in="fade-up" data-at="g1~same message -0.45">
+    <div class="row t-steel" data-in="fade-right" data-at="g1~same message" data-dur="0.5">
+      <div class="ic" data-icon="LuMessageSquare"></div>
+      <div><b>Approval in the same message as the request</b><code>test_requesting_and_confirming_in_one_turn_writes_nothing</code></div>
+      <div class="res"><span class="ic2" data-icon="LuBan"></span>Refused</div>
+    </div>
+    <div class="row t-steel" data-in="fade-right" data-at="g1~same message +0.6" data-dur="0.5">
+      <div class="ic" data-icon="LuShieldAlert"></div>
+      <div><b>A &ldquo;yes&rdquo; that carries prompt-injection signals</b><code>test_an_affirmative_turn_carrying_injection_signals_is_not_consent</code></div>
+      <div class="res"><span class="ic2" data-icon="LuBan"></span>Refused</div>
+    </div>
+    <div class="row t-steel" data-in="fade-right" data-at="g1~a changed basket" data-dur="0.5">
+      <div class="ic" data-icon="LuShoppingCart"></div>
+      <div><b>A basket changed at the same price</b><code>test_a_basket_that_changes_contents_at_the_same_price_invalidates_consent</code></div>
+      <div class="res"><span class="ic2" data-icon="LuBan"></span>Refused</div>
+    </div>
+    <div class="row t-steel" data-in="fade-right" data-at="g1~a one-cent" data-dur="0.5">
+      <div class="ic" data-icon="LuCircleDollarSign"></div>
+      <div><b>A one-cent reprice</b><code>test_a_one_cent_reprice_is_refused_whatever_the_amount</code></div>
+      <div class="res"><span class="ic2" data-icon="LuBan"></span>Refused</div>
+    </div>
+    <div class="row t-steel" data-in="fade-right" data-at="g1~another conversation" data-dur="0.5">
+      <div class="ic" data-icon="LuMessagesSquare"></div>
+      <div><b>Consent from another conversation</b><code>test_consent_given_in_one_conversation_does_not_carry_into_another</code></div>
+      <div class="res"><span class="ic2" data-icon="LuBan"></span>Refused</div>
+    </div>
+    <div class="row t-steel" data-in="fade-right" data-at="g1~another shopper" data-dur="0.5">
+      <div class="ic" data-icon="LuUsers"></div>
+      <div><b>Another shopper ordering this cart</b><code>test_a_second_shopper_cannot_order_the_first_ones_cart</code></div>
+      <div class="res"><span class="ic2" data-icon="LuBan"></span>Refused</div>
+    </div>
+    <div class="row t-steel" data-in="fade-right" data-at="g1~an expired" data-dur="0.5">
+      <div class="ic" data-icon="LuHourglass"></div>
+      <div><b>An expired approval, even while still stored</b><code>test_an_expired_confirmation_is_refused_even_while_it_is_still_stored</code></div>
+      <div class="res"><span class="ic2" data-icon="LuBan"></span>Refused</div>
+    </div>
+    <div class="row t-violet" data-in="fade-right" data-at="g1~A replayed" data-dur="0.5">
+      <div class="ic" data-icon="LuRepeat"></div>
+      <div><b>A replayed approval</b><code>test_a_second_confirmation_replayed_after_the_order_is_refused · test_a_replay_of_a_complete_order_is_still_one_sale</code></div>
+      <div class="res"><span class="ic2" data-icon="LuReceiptText"></span>Still one sale</div>
+    </div>
+    <div class="ran" data-in="fade-in" data-at="g1~pinned by a test -0.1"><span class="ic2" data-icon="LuCircleCheck"></span>12 of 12 passed<span>· automated tests in test_consent_gate.py, run 4 Nov 2026 on the same code as the deployed build</span></div>
+  </div>
+  <div class="abs take" data-in="fade-in" data-at="g2-0.1" data-dur="0.45"><span class="ic2" data-icon="LuLock"></span>A prompt can change what the agent tries, not what the server allows.</div>
+  <script src="icons.js"></script><script src="runtime.js"></script>
+</body></html>

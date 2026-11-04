@@ -1,0 +1,71 @@
+/* Shared look for the video scenes: 1920x1080; light, cool backgrounds; steel blue and muted violet. No red or green. */
+:root {
+  --bg: #f4f7fb; --surface: #ffffff; --line: #dce3ee;
+  --ink: #1b2a41; --ink-deep: #121c2e; --text: #334155; --muted: #5b6b82; --faint: #8e9aaf;
+  --steel: #4a7ba8; --steel-deep: #2f5e8a; --steel-soft: #e6eef7; --steel-glow: #a9c4e2;
+  --violet: #7e73b8; --violet-deep: #574c93; --violet-soft: #eeebf8; --violet-glow: #c6bdeb;
+  --sky: #5d9bd5; --sky-deep: #2f6fae; --sky-soft: #e5f0fa; --sky-glow: #b3d4f2;
+  --indigo: #5a67b0; --indigo-deep: #3b4688; --indigo-soft: #e8eaf7; --indigo-glow: #b8bfea;
+  --slate: #6f8098; --slate-deep: #46566e; --slate-soft: #edf1f6; --slate-glow: #c3cedc;
+  --gold: #b8975a; --gold-deep: #7d6232; --gold-soft: #f6efe1; --gold-glow: #e2cf9f;
+  --head: "Segoe UI Variable Display", "Segoe UI Semibold", "Segoe UI", sans-serif;
+  --body: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; animation-play-state: paused; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; }
+body { font-family: var(--body); color: var(--text); background: var(--bg); position: relative; -webkit-font-smoothing: antialiased; }
+body.light { background: radial-gradient(1500px 900px at 85% -10%, #e4ecf8 0%, rgba(228, 236, 248, 0) 60%),
+                          radial-gradient(1200px 800px at -10% 110%, #ece8f8 0%, rgba(236, 232, 248, 0) 55%), var(--bg); }
+body.dark { background: radial-gradient(1400px 900px at 18% 8%, #2b3a6b 0%, #1a2448 42%, #0e1530 100%); color: #f1f4fb; }
+.abs { position: absolute; }
+.eyebrow { font: 600 21px/1 var(--head); letter-spacing: .3em; text-transform: uppercase; color: var(--steel-deep); }
+body.dark .eyebrow { color: var(--steel-glow); }
+.headline { font: 600 62px/1.08 var(--head); color: var(--ink); letter-spacing: -.01em; }
+body.dark .headline { color: #ffffff; }
+.lede { font: 400 29px/1.38 var(--body); color: var(--muted); }
+body.dark .lede { color: #c5cfe6; }
+.card { background: var(--surface); border: 1.5px solid var(--line); border-radius: 22px; box-shadow: 0 18px 42px -26px rgba(18, 28, 46, .45); }
+body.dark .card { background: rgba(255, 255, 255, .07); border-color: rgba(169, 196, 226, .28); box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .6); }
+.chip { display: inline-flex; align-items: center; gap: 10px; padding: 9px 20px; border-radius: 999px; font: 600 23px/1.2 var(--head);
+        background: var(--steel-soft); color: var(--steel-deep); border: 1.5px solid var(--steel); white-space: nowrap; }
+body.dark .chip { background: rgba(169, 196, 226, .14); color: #e8eef8; border-color: rgba(169, 196, 226, .55); }
+.icon-dot { width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; font-size: 34px; flex: none; }
+.icon-dot svg { display: block; }
+.mono { font-family: var(--mono); }
+.typing::after { content: "\258D"; color: var(--violet); margin-left: 2px; }
+.footer-note { position: absolute; left: 120px; right: 120px; bottom: 40px; font: 400 18px/1.4 var(--body); color: var(--muted); }
+body.dark .footer-note { color: #9fb0d0; }
+
+/* tone helpers: a card sets --c (line), --cd (deep), --cs (soft fill), --cg (glow) */
+.t-steel { --c: var(--steel); --cd: var(--steel-deep); --cs: var(--steel-soft); --cg: var(--steel-glow); }
+.t-violet { --c: var(--violet); --cd: var(--violet-deep); --cs: var(--violet-soft); --cg: var(--violet-glow); }
+.t-sky { --c: var(--sky); --cd: var(--sky-deep); --cs: var(--sky-soft); --cg: var(--sky-glow); }
+.t-indigo { --c: var(--indigo); --cd: var(--indigo-deep); --cs: var(--indigo-soft); --cg: var(--indigo-glow); }
+.t-slate { --c: var(--slate); --cd: var(--slate-deep); --cs: var(--slate-soft); --cg: var(--slate-glow); }
+.t-gold { --c: var(--gold); --cd: var(--gold-deep); --cs: var(--gold-soft); --cg: var(--gold-glow); }
+
+/* ambient background shapes */
+.blob { position: absolute; border-radius: 50%; filter: blur(80px); opacity: .5; animation: drift 26s ease-in-out 0s infinite alternate both; }
+@keyframes drift { from { transform: translate(0, 0) scale(1); } to { transform: translate(60px, -40px) scale(1.12); } }
+
+/* entrances */
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-up { from { opacity: 0; transform: translateY(36px); } to { opacity: 1; transform: none; } }
+@keyframes fade-down { from { opacity: 0; transform: translateY(-30px); } to { opacity: 1; transform: none; } }
+@keyframes fade-left { from { opacity: 0; transform: translateX(60px); } to { opacity: 1; transform: none; } }
+@keyframes fade-right { from { opacity: 0; transform: translateX(-60px); } to { opacity: 1; transform: none; } }
+@keyframes pop { 0% { opacity: 0; transform: scale(.82); } 70% { opacity: 1; transform: scale(1.03); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes zoom-in { from { opacity: 0; transform: scale(1.12); } to { opacity: 1; transform: none; } }
+@keyframes grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes grow-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes draw { from { stroke-dashoffset: var(--len, 1000); } to { stroke-dashoffset: 0; } }
+@keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(126, 115, 184, 0); } 50% { box-shadow: 0 0 0 16px rgba(126, 115, 184, .22); } }
+@keyframes dim { from { opacity: 1; } to { opacity: .22; } }
+@keyframes light-up { from { opacity: .3; filter: grayscale(1); } to { opacity: 1; filter: none; } }
+@keyframes ring { from { opacity: .9; transform: scale(.6); } to { opacity: 0; transform: scale(1.9); } }
+/* exits */
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes fade-out-up { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-40px); } }
+@keyframes fade-out-down { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(40px); } }
+@keyframes fade-out-left { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(-80px); } }

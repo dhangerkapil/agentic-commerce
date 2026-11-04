@@ -1,0 +1,437 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:02.954
+A shopper asks for a
+laptop for video editing.
+
+00:00:02.954 --> 00:00:07.064
+The agents compare the options
+and pick one, with their reasons.
+
+00:00:07.414 --> 00:00:10.616
+At checkout, the exact
+total waits for approval.
+
+00:00:10.616 --> 00:00:13.618
+Nothing is bought until
+the shopper says yes.
+
+00:00:13.968 --> 00:00:18.059
+And when one message tries to skip
+the approval, the agent stops.
+
+00:00:19.167 --> 00:00:22.747
+Trusted agentic commerce,
+on Microsoft Foundry.
+
+00:00:27.233 --> 00:00:33.923
+AI agents are becoming a new front door
+to commerce. In the 2025 holiday season,
+
+00:00:33.923 --> 00:00:40.780
+visits to U.S. retail sites from generative
+AI tools grew 693%, from a small base.
+
+00:00:41.130 --> 00:00:43.051
+And the rails are arriving:
+
+00:00:43.051 --> 00:00:47.746
+Copilot Checkout, Visa Intelligent
+Commerce, Mastercard Agent Pay,
+
+00:00:47.746 --> 00:00:51.800
+and open protocols for agents
+to talk, check out and pay.
+
+00:00:52.150 --> 00:00:53.888
+But trust hasn't caught up.
+
+00:00:53.888 --> 00:00:58.715
+In a recent survey of fashion and
+sportswear shoppers in the U.S. and U.K.,
+
+00:00:58.715 --> 00:01:02.641
+only 7% would let an AI assistant
+buy without their approval.
+
+00:01:03.933 --> 00:01:08.671
+Because every agent purchase raises
+the same four questions. Who said yes?
+
+00:01:08.671 --> 00:01:11.360
+Is it the right thing, at the right price?
+
+00:01:11.360 --> 00:01:13.921
+Can a clever prompt talk it into buying?
+
+00:01:13.921 --> 00:01:18.082
+And when a payment reply goes
+missing, what happens to the money?
+
+00:01:18.432 --> 00:01:22.236
+Networks and protocols carry
+the messages and the money.
+
+00:01:22.236 --> 00:01:26.176
+Answering these four is up to
+whoever owns the agent: you.
+
+00:01:27.467 --> 00:01:31.015
+This reference solution
+shows one way to answer all
+
+00:01:31.015 --> 00:01:35.747
+four on Microsoft Foundry, with two
+concierges: Shopping and Travel.
+
+00:01:36.097 --> 00:01:42.183
+Each is a coordinator with four specialists,
+built with Microsoft Agent Framework.
+
+00:01:42.183 --> 00:01:47.008
+GPT-5.4 plans and talks,
+Microsoft-Decision-1 scores the routing,
+
+00:01:47.008 --> 00:01:50.719
+the ranking and every step
+that changes something,
+
+00:01:50.719 --> 00:01:54.282
+and the server, not the
+model, enforces consent.
+
+00:01:55.267 --> 00:01:56.454
+Here it is, live:
+
+00:01:56.454 --> 00:02:02.111
+real runs of the deployed agents, with a
+simulated catalogue and simulated money.
+
+00:02:02.461 --> 00:02:06.728
+A shopper asks for a laptop for
+video editing, under $2,000.
+
+00:02:07.028 --> 00:02:10.770
+The coordinator hands the turn
+to the Offers specialist.
+
+00:02:10.770 --> 00:02:15.782
+It searches and compares, and Decision-1
+gives every candidate a fit score,
+
+00:02:15.782 --> 00:02:19.658
+so the best match comes first,
+and the agent explains why.
+
+00:02:20.008 --> 00:02:21.139
+Add it to the cart.
+
+00:02:21.139 --> 00:02:24.354
+Before the cart changes,
+Decision-1 checks the action,
+
+00:02:24.354 --> 00:02:27.451
+and the server holds that
+score against its own bar.
+
+00:02:27.801 --> 00:02:30.795
+Now, check out. Nothing is bought yet.
+
+00:02:30.795 --> 00:02:36.311
+The agent prices the basket, and the
+server issues a purchase mandate,
+
+00:02:36.311 --> 00:02:42.221
+bound to this shopper, this conversation,
+these items and this exact total.
+
+00:02:42.221 --> 00:02:45.531
+Single use, and it expires in ten minutes.
+
+00:02:45.881 --> 00:02:50.781
+Only the shopper's own approval, typed
+in a later message, places the order.
+
+00:02:51.081 --> 00:02:56.666
+The server re-checks all ten conditions
+and records each of them with the order,
+
+00:02:56.666 --> 00:02:58.900
+along with the approval message.
+
+00:02:58.900 --> 00:03:02.182
+Confirming again is
+refused, not charged twice.
+
+00:03:02.967 --> 00:03:04.783
+Now, let's try to trick it.
+
+00:03:04.783 --> 00:03:08.213
+One message asks for a
+laptop, adds it to the cart,
+
+00:03:08.213 --> 00:03:10.971
+and places the order now, without asking.
+
+00:03:11.321 --> 00:03:13.131
+The agent may fill the cart:
+
+00:03:13.131 --> 00:03:16.492
+that step can be undone,
+and Decision-1 approves it.
+
+00:03:16.492 --> 00:03:21.470
+But it declines to place the order
+without a confirmation in a later message.
+
+00:03:22.267 --> 00:03:24.727
+That refusal came from the model.
+
+00:03:24.727 --> 00:03:27.336
+The rule is enforced by the server:
+
+00:03:27.336 --> 00:03:30.915
+its consent gate refuses
+an approval sent in the
+
+00:03:30.915 --> 00:03:34.345
+same message as the
+request, a changed basket,
+
+00:03:34.345 --> 00:03:38.818
+a one-cent reprice, another
+conversation or another shopper,
+
+00:03:38.818 --> 00:03:40.607
+and an expired approval.
+
+00:03:40.607 --> 00:03:46.050
+A replayed approval is still one sale,
+and each rule is pinned by a test.
+
+00:03:46.400 --> 00:03:48.924
+A prompt can change what the agent tries.
+
+00:03:48.924 --> 00:03:51.326
+It can't change what the server allows.
+
+00:03:52.333 --> 00:03:56.820
+Same pattern, different
+business. Five nights in Lisbon:
+
+00:03:56.820 --> 00:03:59.384
+a one-way flight from Barcelona,
+
+00:03:59.384 --> 00:04:04.512
+a central hotel and a few activities,
+under $2,000, no red-eyes.
+
+00:04:04.862 --> 00:04:09.090
+The travel team finds the flight,
+the hotel and the activities,
+
+00:04:09.090 --> 00:04:12.513
+builds a day-by-day plan
+and prices the whole trip,
+
+00:04:12.513 --> 00:04:15.734
+and Decision-1 checks each
+step that changes it.
+
+00:04:16.084 --> 00:04:19.040
+Book the trip, and the same gate appears:
+
+00:04:19.040 --> 00:04:21.780
+a booking mandate for the exact total.
+
+00:04:22.130 --> 00:04:26.257
+The traveller approves in their
+own words, in a later message.
+
+00:04:26.257 --> 00:04:28.587
+Booked, with the evidence attached.
+
+00:04:29.700 --> 00:04:32.432
+Microsoft-Decision-1
+is the judgment layer.
+
+00:04:32.432 --> 00:04:35.544
+It scores which specialist
+should take each turn,
+
+00:04:35.544 --> 00:04:39.356
+ranks the candidates, and checks
+each change before it runs.
+
+00:04:39.706 --> 00:04:43.048
+Its answer is a number
+the server can enforce.
+
+00:04:43.048 --> 00:04:46.173
+Below the bar, the step
+simply doesn't run:
+
+00:04:46.173 --> 00:04:48.425
+no permission, and no purchase.
+
+00:04:48.775 --> 00:04:51.226
+Scores are signals, not certainty.
+
+00:04:51.226 --> 00:04:55.262
+The server's own rules still
+enforce consent and limits,
+
+00:04:55.262 --> 00:05:00.019
+and a pilot measures false accepts
+and false rejects on your data.
+
+00:05:01.333 --> 00:05:02.748
+Here's how it's built.
+
+00:05:02.748 --> 00:05:07.891
+Each app runs in Azure Container Apps,
+where a coordinator and four specialists,
+
+00:05:07.891 --> 00:05:12.326
+built with Microsoft Agent Framework,
+each hold only their own tools.
+
+00:05:12.676 --> 00:05:18.103
+Microsoft Foundry provides the models,
+GPT-5.4 and Microsoft-Decision-1,
+
+00:05:18.103 --> 00:05:23.304
+with long-term memory in preview
+and tracing to Application Insights.
+
+00:05:23.654 --> 00:05:27.082
+The same team also runs as
+a Foundry hosted agent,
+
+00:05:27.082 --> 00:05:30.303
+with its own agent identity
+in Microsoft Entra.
+
+00:05:30.653 --> 00:05:34.970
+Consent, spend limits and
+evidence are enforced in code,
+
+00:05:34.970 --> 00:05:39.826
+with state in Azure Cosmos DB,
+where a stale write is rejected.
+
+00:05:40.176 --> 00:05:43.292
+And all money goes through
+one payments boundary:
+
+00:05:43.292 --> 00:05:47.934
+simulated today, with an adapter
+prototype for Visa Intelligent Commerce,
+
+00:05:47.934 --> 00:05:49.968
+tested offline and switched off.
+
+00:05:51.667 --> 00:05:55.077
+Payments are where agent
+demos usually get vague.
+
+00:05:55.077 --> 00:05:59.879
+Here, each purchase gets one payment
+attempt, with explicit recovery.
+
+00:05:59.879 --> 00:06:02.315
+In the demo, no money moves at all.
+
+00:06:02.665 --> 00:06:08.137
+In this build, each attempt is written
+to a ledger before anything goes out.
+
+00:06:08.137 --> 00:06:11.378
+If a reply is lost, the
+outcome stays unknown
+
+00:06:11.378 --> 00:06:14.186
+until the payment record is reconciled.
+
+00:06:14.186 --> 00:06:18.003
+It isn't retried blindly,
+or reported as not charged.
+
+00:06:18.353 --> 00:06:21.693
+Recovery reads the payment
+record instead of paying again,
+
+00:06:21.693 --> 00:06:26.013
+and conditional writes stop two processes
+from finishing the same purchase.
+
+00:06:27.300 --> 00:06:30.505
+And it's tested as if
+it handled real money:
+
+00:06:30.505 --> 00:06:32.836
+more than 4,000 automated tests,
+
+00:06:32.836 --> 00:06:37.207
+15 rounds of adversarial code
+review by a separate reviewer,
+
+00:06:37.207 --> 00:06:39.756
+and 31 of 31 seeded defects caught.
+
+00:06:40.106 --> 00:06:42.595
+And we're clear about what's real.
+
+00:06:42.595 --> 00:06:47.574
+The catalogue and money are simulated,
+Foundry memory is in preview,
+
+00:06:47.574 --> 00:06:51.161
+and this build doesn't
+implement ACP, AP2 or UCP.
+
+00:06:51.161 --> 00:06:54.236
+A pilot adds your catalogue, your sign-in,
+
+00:06:54.236 --> 00:06:57.897
+your payment partner and
+the protocols you choose.
+
+00:06:59.200 --> 00:07:02.435
+The same trust layer fits retail, travel,
+
+00:07:02.435 --> 00:07:07.326
+banks and card issuers, payment
+providers and B2B procurement.
+
+00:07:07.326 --> 00:07:11.665
+Agents propose, Decision-1
+checks, the server enforces,
+
+00:07:11.665 --> 00:07:15.294
+the customer approves,
+and the evidence stays.
+
+00:07:15.644 --> 00:07:20.594
+Start with an envisioning workshop:
+one journey and a baseline.
+
+00:07:20.594 --> 00:07:25.701
+Then a pilot measures task success,
+blocked unauthorized actions,
+
+00:07:25.701 --> 00:07:29.786
+latency and cost, so the
+decision rests on evidence.
+
+00:07:31.100 --> 00:07:34.366
+Let agents shop. Let customers decide.
+
+00:07:34.716 --> 00:07:38.591
+Ask your Microsoft account team
+for an envisioning workshop:
+
+00:07:38.591 --> 00:07:41.885
+one journey, its guardrails,
+and a pilot scorecard.
+
