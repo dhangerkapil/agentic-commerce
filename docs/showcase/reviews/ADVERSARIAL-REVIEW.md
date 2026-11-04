@@ -132,7 +132,7 @@ The Codex review kept checking the exported files every 30 minutes. Its last res
 - **T2.** The cold open, which the teaser reuses, captions its payment excerpts "Simulated payments · Visa adapter prototype tested offline only; switched off", so the teaser stands alone.
 - **D1, optional.** The film's recovery card now reads "An owned recovery reads the payment record", matching the deck's notes.
 
-Every slide's speaker notes now cite their sources: numbered markers in the text, and the slide's own source list at the end, so a slide keeps its citations when it is copied into a shorter deck. There are 60 sources: 37 public ones, with dates and URLs, all checked on 4 November 2026, and 23 pieces of dated, scoped evidence from this solution (captures of the deployed apps, the consent-gate run log, tests, code and records). Appendices G and H list the public ones. Citing every claim turned up six statements that needed tightening:
+Every slide's speaker notes now cite their sources: numbered markers in the text, and the slide's own source list at the end, so a slide keeps its citations when it is copied into a shorter deck. There are 61 sources: 37 public ones, with dates and URLs, all checked on 4 November 2026, and 24 pieces of dated, scoped evidence from this solution (captures of the deployed apps, the consent-gate run log, tests, code and records). Appendices G and H list the public ones. Citing every claim turned up six statements that needed tightening:
 - The 31-of-31 mutation controls ran against `c952c41`, the build just before the deployed `439de45`. A second run against `439de45` was stopped after 19 of 36 controls, all caught.
 - "Never called Visa" became "never called Visa Intelligent Commerce", because a separate Cybersource sandbox authorization and reversal did take place.
 - "Tokens are signed in Key Vault" became a description of the switched-off rail's signing design: a digest in, a signature out.
@@ -141,6 +141,12 @@ Every slide's speaker notes now cite their sources: numbered markers in the text
 - A stop by Decision-1 is shown in the agent console, not the trust panel.
 
 A separate visual reviewer then checked every changed slide. It found no blockers. The one major finding was slide 9's screenshot cutting a line of the agent's reply in half; it was re-cropped to the full reply. Two punctuation slips and slide 4's appendix pointer were also fixed.
+
+The 03:30 check of those exports found two more points, both taken:
+- **SCA1.** The SCA answers (slide 7's notes and the appendix E card) now say a pilot integrates the payment partner's SCA flow: two or more independent factors, with dynamic linking to the amount and payee. A passkey may be part of that flow. They cite Articles 4, 5 and 9 of Regulation 2018/389, read in the adopted text; the regulation is dated as adopted 27 Nov 2017 and published 13 Mar 2018.
+- **Cosmos DB.** "Every write is conditional on the version read" was wrong, not just under-cited: the store's default write is an unconditional upsert. The notes now say the writes that decide a purchase are conditional: an order is created only if its id is free, a mandate is redeemed by a delete only one caller can win, and a record is replaced only on a matching ETag. They cite the store code.
+
+The PYMNTS figure now reads "said they could", since it is a merchant self-report. Two notes that called the consent gate "the guarantee" now say "the rule", as the film does.
 
 ## What was deliberately not changed
 

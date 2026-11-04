@@ -66,6 +66,7 @@ A slide deck, an executive deck and a payments deck, with speaker notes that cit
 | "Each purchase gets one payment attempt; an unknown outcome waits for reconciliation. Tested offline; in the demo no money moves" | That it guarantees exactly-once payment, or "money never moves twice", on a live network |
 | "The model declined in the trust test; the server's consent gate refuses a bypass whatever the model does, and offline tests prove it" | That one trust test proves immunity to every prompt injection, or that the gate tests ran against the deployed database |
 | "Decision-1's scores are signals; the bars came from a small diagnostic sample, and a pilot measures false accepts and false rejects" | That Decision-1 is never wrong, or that a score is a probability of safety |
+| "The approval is a later chat message, not strong customer authentication; a pilot integrates the payment partner's SCA flow" | That the mandate or the chat approval meets SCA or dynamic linking |
 | "It complements Copilot Checkout and Brand Agents; Agentforce Commerce is an alternative on that stack" | That nobody else offers branded agents, or that this covers everything others don't |
 | "This build doesn't implement ACP, AP2 or UCP; adapters sit behind one boundary" | That it supports those protocols today |
 | "Foundry memory is in preview" | That every component is generally available |
