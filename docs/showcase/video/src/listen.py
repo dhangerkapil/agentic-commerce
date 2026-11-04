@@ -38,7 +38,9 @@ def wav_bytes(x: np.ndarray) -> bytes:
 speech = Speech()
 lines = ["# What a viewer hears", "", f"Transcribed from `{mp4.name}` ({meta['duration_s']:.1f} s), one clip per narration beat.", ""]
 flags = []
-for scene in narration["scenes"]:
+by_id = {s["id"]: s for s in narration["scenes"]}
+# The film's own scenes, in play order; narration.json also holds scenes only a short cut plays, such as the cold open.
+for scene in (by_id[sid] for sid in offsets):
     base = offsets[scene["id"]]
     lines += [f"## {scene['id']} (starts {int(base // 60)}:{base % 60:04.1f})", ""]
     for b in scene["beats"]:

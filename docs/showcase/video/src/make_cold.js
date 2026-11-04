@@ -1,4 +1,5 @@
-// Builds the cold open's frames from the recorded live takes, so its footage is exactly what the film shows later.
+// Builds the "cold" scene's frames from the recorded live takes: the teaser's live demo, which follows the shift, so its
+// footage is exactly what the full film shows in its live chapters. (The full film no longer plays this scene.)
 // Usage: node make_cold.js <work-dir>     (after record_demo.js has recorded shop and trust, and narrate.py has run)
 // Writes <work>/frames/cold/ (copied frames, short crossfades between excerpts) and its list.ffconcat.
 const fs = require("fs");

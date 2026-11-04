@@ -2,6 +2,7 @@
   "title": "Trusted agentic commerce on Microsoft Foundry",
   "voice": "en-US-Andrew:DragonHDLatestNeural",
   "scene_gap": 0.6,
+  "film": ["hook", "questions", "title", "intro", "shop", "trust", "gate", "travel", "decision", "arch", "money", "proof", "fit", "close"],
   "scenes": [
     {
       "id": "cold",
@@ -12,7 +13,7 @@
           "id": "co1",
           "text": "A shopper asks for a laptop for video editing. The agents compare the options and pick one, with their reasons.",
           "say": "A shopper asks for a laptop for video editing. | The agents compare the options, | and pick one, with their reasons.",
-          "visual": "Cold open, from the live Shopping chapter: the request, the run sped up with its badge, then the top pick and its Decision-1 fit score."
+          "visual": "The teaser's live demo, after the shift, from the live Shopping chapter: the request, the run sped up with its badge, then the top pick and its Decision-1 fit score."
         },
         {
           "id": "co2",
@@ -47,7 +48,7 @@
       "id": "hook",
       "kind": "scene",
       "page": "hook.html",
-      "lead": 0.3,
+      "lead": 1.0,
       "tail": 1,
       "beats": [
         {

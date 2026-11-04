@@ -1,68 +1,94 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:02.954
+00:00:01.000 --> 00:00:07.690
+AI agents are becoming a new front door
+to commerce. In the 2025 holiday season,
+
+00:00:07.690 --> 00:00:14.547
+visits to U.S. retail sites from generative
+AI tools grew 693%, from a small base.
+
+00:00:14.897 --> 00:00:16.818
+And the rails are arriving:
+
+00:00:16.818 --> 00:00:21.512
+Copilot Checkout, Visa Intelligent
+Commerce, Mastercard Agent Pay,
+
+00:00:21.512 --> 00:00:25.567
+and open protocols for agents
+to talk, check out and pay.
+
+00:00:25.917 --> 00:00:27.655
+But trust hasn't caught up.
+
+00:00:27.655 --> 00:00:32.482
+In a recent survey of fashion and
+sportswear shoppers in the U.S. and U.K.,
+
+00:00:32.482 --> 00:00:36.408
+only 7% would let an AI assistant
+buy without their approval.
+
+00:00:37.400 --> 00:00:40.354
 A shopper asks for a
 laptop for video editing.
 
-00:00:02.954 --> 00:00:07.064
+00:00:40.354 --> 00:00:44.464
 The agents compare the options
 and pick one, with their reasons.
 
-00:00:07.414 --> 00:00:10.616
+00:00:44.814 --> 00:00:48.016
 At checkout, the exact
 total waits for approval.
 
-00:00:10.616 --> 00:00:13.618
+00:00:48.016 --> 00:00:51.018
 Nothing is bought until
 the shopper says yes.
 
-00:00:13.968 --> 00:00:18.059
+00:00:51.368 --> 00:00:55.459
 And when one message tries to skip
 the approval, the agent stops.
 
-00:00:19.167 --> 00:00:22.747
-Trusted agentic commerce,
-on Microsoft Foundry.
-
-00:00:26.933 --> 00:00:29.394
+00:00:55.967 --> 00:00:58.427
 That refusal came from the model.
 
-00:00:29.394 --> 00:00:32.003
+00:00:58.427 --> 00:01:01.036
 The rule is enforced by the server:
 
-00:00:32.003 --> 00:00:35.582
+00:01:01.036 --> 00:01:04.615
 its consent gate refuses
 an approval sent in the
 
-00:00:35.582 --> 00:00:39.011
+00:01:04.615 --> 00:01:08.045
 same message as the
 request, a changed basket,
 
-00:00:39.011 --> 00:00:43.485
+00:01:08.045 --> 00:01:12.518
 a one-cent reprice, another
 conversation or another shopper,
 
-00:00:43.485 --> 00:00:45.274
+00:01:12.518 --> 00:01:14.307
 and an expired approval.
 
-00:00:45.274 --> 00:00:50.716
+00:01:14.307 --> 00:01:19.750
 A replayed approval is still one sale,
 and each rule is pinned by a test.
 
-00:00:51.066 --> 00:00:53.591
+00:01:20.100 --> 00:01:22.624
 A prompt can change what the agent tries.
 
-00:00:53.591 --> 00:00:55.992
+00:01:22.624 --> 00:01:25.026
 It can't change what the server allows.
 
-00:00:57.300 --> 00:01:00.566
+00:01:26.333 --> 00:01:29.599
 Let agents shop. Let customers decide.
 
-00:01:00.916 --> 00:01:04.791
+00:01:29.949 --> 00:01:33.824
 Ask your Microsoft account team
 for an envisioning workshop:
 
-00:01:04.791 --> 00:01:08.085
+00:01:33.824 --> 00:01:37.118
 one journey, its guardrails,
 and a pilot scorecard.
 

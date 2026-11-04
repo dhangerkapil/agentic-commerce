@@ -2,7 +2,7 @@
 
 Three buyer personas reviewed the near-final kit independently: the executive deck, the full deck with speaker notes, the film's script with timestamps, and its contact sheets. Each was briefed to be candid and specific, to tie every point to a slide or a timestamp, and to decide whether they would buy. They are AI personas, not customers, and they name no real company.
 
-> **Editor's note, 4 November 2026.** The quotes below are of the kit as these personas read it, and slide numbers refer to that version. Since then, "never called Visa" reads "never called Visa Intelligent Commerce", because a separate Cybersource sandbox authorization and reversal, a processor check, did take place. The gate tests are labelled as run offline with an in-memory store. Each short deck now ends with two sources slides, and every slide's speaker notes cite their sources. [ADVERSARIAL-REVIEW.md](ADVERSARIAL-REVIEW.md) lists every change.
+> **Editor's note, 4 November 2026.** The quotes below are of the kit as these personas read it, and slide numbers refer to that version. Since then, "never called Visa" reads "never called Visa Intelligent Commerce", because a separate Cybersource sandbox authorization and reversal, a processor check, did take place. The gate tests are labelled as run offline with an in-memory store. Each short deck now ends with two sources slides, and every slide's speaker notes cite their sources. Both films now open on the shift to agentic commerce rather than on the cold open the personas saw. [ADVERSARIAL-REVIEW.md](ADVERSARIAL-REVIEW.md) lists every change.
 
 ## The verdicts
 
@@ -29,7 +29,7 @@ All three said the same thing in different words. The pattern is credible and un
 
 ## What we didn't change, and why
 
-- **Industry editions** (a retail-only film, a travel-led executive deck). The chapters let a presenter play only the relevant parts, and the 72-second teaser covers forwarding. Separate editions per industry are worth doing once a first customer conversation shows which industry leads.
+- **Industry editions** (a retail-only film, a travel-led executive deck). The chapters let a presenter play only the relevant parts, and the teaser covers forwarding. Separate editions per industry are worth doing once a first customer conversation shows which industry leads.
 - **Pilot price and calendar on a slide.** Neither can be stated honestly before the customer's scope is known. The envisioning workshop produces them, and the deck says so.
 - **Live demonstrations of an API replay and a dropped rail reply.** These need test harnesses outside the sales kit, which this work didn't touch. They are good asks for a technical deep dive, and the server tests that prove the rules are named on slide 9 and in the film.
 

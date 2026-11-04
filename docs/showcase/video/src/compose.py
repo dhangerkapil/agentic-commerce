@@ -1,7 +1,9 @@
 """Composes the final video from rendered scene frames, the live demo recording and the narration.
 
 Usage:  python compose.py <work-dir> <out-dir> [--captioned] [--sheets]
+        python compose.py <work-dir> <out-dir> --only hook,cold,gate,close --suffix=-teaser --captioned   (a short cut)
         python compose.py <work-dir> <out-dir> --captioned-only      (re-burns only the captioned copy)
+The full film plays the scenes in script.json's "film" list, in that order; a short cut plays --only, in its order.
 Writes: <out>/Trusted-Agentic-Commerce-on-Microsoft-Foundry.mp4 (1080p H.264 + AAC, -16 LUFS), .srt and .vtt captions, thumbnail.jpg,
         -chapters.txt, SCRIPT.md and video_meta.json;
         --captioned adds a version with burned-in captions; --sheets writes contact sheets to <work>/review/.
@@ -129,7 +131,7 @@ def wrap2(text: str, width: int = 42) -> str:
     return text[:cut] + "\n" + text[cut + 1:]
 
 
-SCENE_TITLES = {"cold": "Cold open: one request, one approved order", "title": "Trusted agentic commerce on Microsoft Foundry", "hook": "Agents are a new front door to commerce",
+SCENE_TITLES = {"cold": "Live: one request, one approved order", "title": "Trusted agentic commerce on Microsoft Foundry", "hook": "The shift: agents are a new front door to commerce",
                 "questions": "The four questions every agent purchase raises", "intro": "Two concierges on Microsoft Foundry",
                 "shop": "Live: Shopping, from one sentence to a confirmed order", "trust": "Live: try to trick the agent", "gate": "Enforced by the server, and tested",
                 "travel": "Live: Travel, a whole trip behind the same gate", "decision": "Microsoft-Decision-1: numbers the server enforces",
@@ -164,7 +166,7 @@ def main() -> None:
     parser.add_argument("--captioned", action="store_true")
     parser.add_argument("--captioned-only", action="store_true", help="re-burn only the captioned copy from the existing master and .srt")
     parser.add_argument("--sheets", action="store_true")
-    parser.add_argument("--only", help="comma-separated scene ids for a short cut, e.g. cold,title,gate,close")
+    parser.add_argument("--only", help="comma-separated scene ids for a short cut, in play order, e.g. hook,cold,gate,close")
     parser.add_argument("--suffix", default="", help="file-name suffix for a short cut, e.g. -teaser")
     args = parser.parse_args()
     work, out = Path(args.work), Path(args.out)
@@ -175,11 +177,14 @@ def main() -> None:
         return
     narration = json.loads((work / "narration.json").read_text(encoding="utf-8"))
     name = NAME + args.suffix
-    if args.only:
-        keep = args.only.split(",")
+    # The full film plays script.json's "film" list, in that order; a short cut plays --only, in its order. Scenes in
+    # narration.json that neither names, such as the cold open the teaser uses, are left out.
+    film = json.loads((Path(__file__).resolve().parent / "script.json").read_text(encoding="utf-8")).get("film")
+    keep = args.only.split(",") if args.only else film
+    if keep:
         narration["scenes"] = [s for i in keep for s in narration["scenes"] if s["id"] == i]
         if len(narration["scenes"]) != len(keep):
-            raise SystemExit(f"--only names a scene that isn't in narration.json: {keep}")
+            raise SystemExit(f"a scene to play isn't in narration.json: {keep}")
 
     clips, offsets, total_frames = [], [], 0
     for scene in narration["scenes"]:

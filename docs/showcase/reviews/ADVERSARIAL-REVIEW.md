@@ -66,7 +66,7 @@ The film reviewer and the external film review both reviewed an earlier 6:10 cut
 | # | Severity | Finding | What changed |
 |---|---|---|---|
 | 1 | Blocker | The trust test showed the model declining, but the narration and the callout credited the server. | The clip now says only what it shows: "it declines to place the order". A new scene follows it: "The model declined. The server enforces the rule." It lists eight named server refusals with their automated tests: 12 of 12 passed offline, with an in-memory store, on 4 November 2026, on the deployed build's source (439de45). |
-| 2 | Blocker | The captioned copy was an older cut that still said "independent" review. | Both copies are encoded from the same final master and run 7:45.5. The word is gone. |
+| 2 | Blocker | The captioned copy was an older cut that still said "independent" review. | Both copies are encoded from the same final master and run the same length. The word is gone. |
 | 3 | Major | The voice is synthetic and not disclosed; "not a supported Microsoft product" showed for about a second. | The title card and the end card disclose an AI-generated voice (Azure AI Speech). The status note now stays on screen for about ten seconds. |
 | 4 | Major | The approval came from a button that sends fixed text, while the receipt says "in your own words". | The shopper and the traveller type their approvals ("Yes, please place the order."), and the narration says "typed in a later message" and "in their own words". |
 | 5 | Major | The protocol row implied that the build supports ACP, AP2 or UCP. | The narration and the status scene say "this build doesn't implement ACP, AP2 or UCP". |
@@ -76,7 +76,7 @@ The film reviewer and the external film review both reviewed an earlier 6:10 cut
 | 9 | Major | The payment caveat was a three-second footnote. | Spoken: "In the demo, no money moves at all." The footnote is larger and stays for the scene. |
 | 10 | Major | A chapter title read "Money never moves twice". | "One payment attempt, with explicit recovery." Every chapter title now uses the official name Microsoft-Decision-1. |
 | 11 | Major | The Rank card's scores differed from the run shown. | The card uses the scores of the film's own Shopping run (3.3, 2.2, 1.8) and says so. |
-| 12 | Major | The hook was slow: almost a quarter of the film passed before the first live result. | An 18-second cold open from the film's own takes comes first: the request, the ranked pick, the exact-total mandate, the confirmed order and the trust test. The title is three seconds of voice. |
+| 12 | Major | The hook was slow: almost a quarter of the film passed before the first live result. | An 18-second cold open from the film's own takes came first: the request, the ranked pick, the exact-total mandate, the confirmed order and the trust test. Later, at the owner's request, both films open on the shift to agentic commerce instead (section 6). The full film drops the cold open, whose footage its live chapters already show, and reaches the live Shopping run at 1:37 rather than 1:55; the teaser keeps the excerpt as its live demo, straight after the shift. |
 | 13 | Major | Several scenes opened on an empty canvas. | The first visual of each changed scene now lands within half a second of the cut. |
 | 14 | Minor | "Answers all four" overclaimed; "the agent issues a purchase mandate" contradicted the thesis; "with its reasons" implied that Decision-1 explains. | "Shows one way to answer all four"; "the server issues a purchase mandate"; "the agent explains why"; Decision-1 "scores which specialist should take each turn". |
 | 15 | Minor | Three phrases transcribed wrongly ("records everyone", "intra-agent", "anything is set"). | Reworded: "records each of them", "agent identity in Microsoft Entra", "before anything goes out". The final mix was transcribed beat by beat (see below). |
@@ -86,7 +86,7 @@ The film reviewer and the external film review both reviewed an earlier 6:10 cut
 | 19 | Minor | Amber graphics were off-palette. | The UNKNOWN box and the status header now use violet and indigo. |
 | 20 | Minor | No music bed. | Declined: the kit has no licensed music. The narration sits at -16.6 LUFS with true peaks at -3.6 dBTP; teams can add a licensed bed. |
 
-**Final checks on the exported films.** All four files decode without errors. The master and the captioned copy run 7:45.5 at 1920×1080, 30 fps, H.264 High with BT.709 tags, AAC stereo at 48 kHz, -16.6 LUFS integrated with true peaks at -3.6 dBTP. The teaser and its captioned copy run 1:11.7 at -16.6 LUFS. The final master was transcribed beat by beat: all 43 beats scored at least 0.85 against the script. On the way, the title line "Trusted agentic commerce, on Microsoft Foundry" kept being heard as "agent at commerce" in the encoded mix. The neural voice renders "agentic" differently from take to take, so the line was re-voiced and the take kept only after it transcribed correctly both on its own and through the film's encoding; it then scored 1.00 in the final mix. Nobody listened to the films with human ears in this process; a presenter should play the first and last 30 seconds before sending. Opening and ending frames were checked at 1280×720 with the sound off: the outcome, the approval, the refusal and the call to action read without pausing. The end card holds the call to action for about 11 seconds.
+**Final checks on the exported films.** All four files decode without errors. The master and the captioned copy run 7:27.6 at 1920×1080, 30 fps, H.264 High with BT.709 tags, AAC stereo at 48 kHz, -16.6 LUFS integrated with true peaks at -4.2 dBTP. The teaser and its captioned copy run 1:40.7 at -16.5 LUFS. The final master was transcribed beat by beat: all 40 beats scored at least 0.85 against the script. On the way, the title line "Trusted agentic commerce, on Microsoft Foundry" kept being heard as "agent at commerce" in the encoded mix. The neural voice renders "agentic" differently from take to take, so the line was re-voiced and the take kept only after it transcribed correctly both on its own and through the film's encoding; it then scored 1.00 in the final mix. Nobody listened to the films with human ears in this process; a presenter should play the first and last 30 seconds before sending. Opening and ending frames were checked with the sound off: the shift's headline, its dated sources, the disclosure line and the call to action read without pausing. The end card holds the call to action for about 11 seconds.
 
 ## 4. Diagrams
 
@@ -115,7 +115,7 @@ The external review read the 26-slide deck, the first film and 20 primary market
 - **Decision-1 (C4, S8, V8).** Scores are signals, not certainty. The bars came from a small diagnostic sample, and a pilot measures false accepts and false rejects. Slide 10's qualification is larger.
 - **Value and pilot (C5, S4, V6).** A new slide 21 is a pilot scorecard: one journey, five measures against a baseline, who brings what, thresholds agreed in advance, and a go or no-go decision. The film's close asks for an envisioning workshop.
 - **Trust proof (C6, S5, V2).** Slide 9 separates the model declining from a replayed approval that still made one order, and names the server tests. The film adds the gate scene. Wherever the gate tests appear (slides 9 and 25, both short decks, the film's gate scene and the teaser), they are labelled as run offline with an in-memory store, on source 439de45, on 4 November 2026, and the notes cite the run log in [evidence/](evidence/).
-- **Cold open and teaser (C7, V5).** The film opens on the live outcome, and a 70-second teaser is cut for forwarding.
+- **Cold open and teaser (C7, V5).** The film first opened on the live outcome, with a short teaser cut for forwarding. At the owner's request, both films now open on the shift to agentic commerce, and the teaser keeps the live excerpt as its demo (section 6).
 - **Diagrams and legibility (C8, S7).** HD diagrams, the simple architecture in the main story and the detail in the appendix, a 12-slide executive deck, and (after the customer role-play) a 13-slide payments deck, each ending with the two sources slides.
 - **Market accuracy (C9).** The 7% survey population, distinct stat types (forecast, referral traffic, survey), and OpenAI's March 2026 shift to discovery with merchant checkout.
 - **Boundaries (C10, S6, S9).** Demo identity, the unsigned export, the Visa prototype and the cost answer are stated where each claim is made.
@@ -129,7 +129,7 @@ The Codex review kept checking the exported files every 30 minutes. Its last res
 - **C2.** Slide 17's footer covers Sep 2025 to Jul 2026, and the research companion lists the Brand agents overview (updated 17 July 2026).
 - **N1.** In the short decks, a note that points to appendix A now names the main deck's slide 24.
 - **N2.** The closing notes no longer cite the 7% statistic, which the payments deck doesn't carry, and they ask for the same envisioning workshop as the slide.
-- **T2.** The cold open, which the teaser reuses, captions its payment excerpts "Simulated payments · Visa adapter prototype tested offline only; switched off", so the teaser stands alone.
+- **T2.** The teaser's live demo excerpt captions its payment excerpts "Simulated payments · Visa adapter prototype tested offline only; switched off", so the teaser stands alone.
 - **D1, optional.** The film's recovery card now reads "An owned recovery reads the payment record", matching the deck's notes.
 
 Every slide's speaker notes now cite their sources: numbered markers in the text, and the slide's own source list at the end, so a slide keeps its citations when it is copied into a shorter deck. There are 61 sources: 37 public ones, with dates and URLs, all checked on 4 November 2026, and 24 pieces of dated, scoped evidence from this solution (captures of the deployed apps, the consent-gate run log, tests, code and records). Appendices G and H list the public ones. Citing every claim turned up six statements that needed tightening:
@@ -147,6 +147,14 @@ The 03:30 check of those exports found two more points, both taken:
 - **Cosmos DB.** "Every write is conditional on the version read" was wrong, not just under-cited: the store's default write is an unconditional upsert. The notes now say the writes that decide a purchase are conditional: an order is created only if its id is free, a mandate is redeemed by a delete only one caller can win, and a record is replaced only on a matching ETag. They cite the store code.
 
 The PYMNTS figure now reads "said they could", since it is a merchant self-report. Two notes that called the consent gate "the guarantee" now say "the rule", as the film does.
+
+**The owner's changes, 4 November 2026.**
+- **The title slide.** Its promises no longer single out Microsoft-Decision-1, which is one part of the checks: "Every change checked before it runs" replaces "Microsoft-Decision-1 checks each change". The film's title card says the same.
+- **Both films now open on the shift to agentic commerce.**
+  - The full film runs the shift, the four questions, the title, the two concierges and the live runs, for 7:27.6. Its cold open is gone, since the same footage plays in the live chapters.
+  - The teaser runs the shift, a live demo excerpt, the server's tested rules and the call to action, for 1:40.7. It is longer than the earlier 1:11.7 because the shift (37 seconds) replaces the title.
+  - The opening scene names the film and discloses the AI-generated voice from the first second, since the title card no longer opens the film.
+  - Narration, captions and every recorded take are unchanged; the film was re-timed, not re-voiced.
 
 ## What was deliberately not changed
 
