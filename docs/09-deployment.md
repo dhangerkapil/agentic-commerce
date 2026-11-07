@@ -844,6 +844,29 @@ procedure in [Deploying](#deploying) held; this run added the following.
 Calibration and end-to-end results are in
 [docs/12](12-decision1-rollout-and-evaluation.md#second-estate-live-calibration-and-end-to-end-2026-10-21).
 
+### Store access through a network security perimeter (2026-11-06)
+
+A presenter's first run failed in both apps: Travel showed "The booking store could not be read" and Shopping "500 — Internal Server Error", and each page paused itself until the outcome was known, as designed. The containers logged `Forbidden ... blocked by your Cosmos DB account firewall settings` on every store call. A tag write on 5 November replaced the shared commerce resource group's tags and dropped the exclusion tag recorded above. On 6 November the same governance policy's next pass set `publicNetworkAccess=Disabled` on the Cosmos account and on the payment vault.
+
+| Decision | Reason |
+|---|---|
+| Both resources joined a network security perimeter in the shared commerce resource group, in **Enforced** mode. Its one profile has one inbound rule, for this subscription. `publicNetworkAccess` stays `Disabled` | The modify policy leaves `Disabled` and `SecuredByPerimeter` alone, so the next remediation pass cannot undo this. A subscription rule admits the two Container App identities, and Cosmos stays Entra-only, so its RBAC still decides what an identity may read ([Learn: Cosmos DB and network security perimeter](https://learn.microsoft.com/azure/cosmos-db/how-to-configure-nsp); [access modes](https://learn.microsoft.com/azure/private-link/network-security-perimeter-transition)) |
+| REJECTED: re-adding the exclusion tag and re-enabling public network access | It reopens the account to the internet, and the tag had already been removed once without notice |
+| REJECTED: private endpoints | The Container Apps environments are not VNet-integrated. Rebuilding them is a redeployment, not a fix for a demo the next day |
+
+Known limits:
+- Network security perimeter support for Cosmos DB is in public preview on Learn; for Key Vault it is generally available.
+- The subscription rule admits any managed identity in this subscription, not only the two apps. RBAC on each resource is what still separates them.
+- Whether the Foundry-hosted agents' own identities pass the subscription rule was not checked. The web UIs never call them.
+
+Verified after the change:
+- Session reads in both APIs report a durable store.
+- Over the API, one complete Shopping journey placed an order and one complete Travel journey made a booking. The Travel planning turn was stopped once by Decision-1 first, which is the documented safe failure.
+- Both UIs, in a fresh browser profile, loaded without a pause banner and answered a starter.
+- After a revision restart, the payment readiness list reports the vault reachable again.
+
+A browser that already paused keeps that state in the tab's session storage. Use **Check status** once the store is reachable, or open the link in a new tab.
+
 ---
 
 ## What would still have to be proved

@@ -261,7 +261,10 @@ test behind it, which is not a coincidence.
 > by `scripts/provision_payment_vault.sh` (dry run by default) in the shared commerce
 > resource group, RBAC mode, Entra-only. The PoC subscription kept
 > `publicNetworkAccess=Enabled` (read back after creation), which the non-VNet Container
-> Apps need; the script stops if a policy forces it off. Each solution's API identity holds
+> Apps need; the script stops if a policy forces it off. Since 2026-11-06 a governance
+> policy holds the vault and the Cosmos account at `Disabled`, and both are reached through
+> a network security perimeter that admits this subscription's identities instead
+> ([docs/09](docs/09-deployment.md#store-access-through-a-network-security-perimeter-2026-11-06)). Each solution's API identity holds
 > Key Vault Secrets User and Crypto User on it and nothing else; the hosted agents hold
 > nothing, since a demo identity is refused before any vault read. Names reach the
 > containers through azd variables (`AC_PAYMENT_KEY_VAULT_URL`, `AC_VISA_ORG_ID`,
