@@ -94,6 +94,9 @@ REPORT_ACQUIRABLE = REPORT_DELIVERABLE | {"reporting"}
 REPORT_INPUT_FIELDS = frozenset({
     "instructionId", "transactionReferenceId", "transactionStatus", "amount", "currency",
     "responseCode", "authorizationCode", "orderId", "orderStatus", "merchantName", "processedAt",
+    # ICC's confirmation names the session, the enrolled card and the cryptogram by their ids;
+    # each is a reference Visa issued, never the card number, token or cryptogram itself.
+    "clientCorrelationId", "instrumentIdentifierId", "dynamicDataId",
 })
 #: Where an earlier attempt's outcome report is kept once the purchase is attempted again.
 EARLIER_REPORTS = "earlierReports"

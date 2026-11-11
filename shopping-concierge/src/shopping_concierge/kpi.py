@@ -1229,8 +1229,9 @@ def render_markdown(data: dict[str, Any]) -> str:
         f"# {data['solution_title']} — KPI report",
         "",
         "> **Simulated.** Inventory, prices and therefore every currency figure below "
-        "come from a generated catalogue. No merchant was contacted and no payment was "
-        "taken. Model cost is estimated from token counts at the configured rate, not "
+        "come from a generated catalogue. No merchant was contacted and no money moved: "
+        "payments are simulated, or sandbox authorizations that are never captured. "
+        "Model cost is estimated from token counts at the configured rate, not "
         "billed. See `docs/07-kpis-and-roi.md` for what this does and does not "
         "demonstrate.",
         "",

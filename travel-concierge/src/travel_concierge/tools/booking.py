@@ -401,6 +401,10 @@ async def _resume_committed_booking(
         "disclaimer": (
             "Sandbox booking. No supplier was contacted and no payment was taken."
             if paid_simulated else
+            "Sandbox booking. No supplier was contacted; the payment was authorized through Visa "
+            "Intelligent Commerce Connect at the Visa Acceptance sandbox, with Visa's sandbox test "
+            "card and sandbox passkey value, and not captured."
+            if held and paid.get("provider") == "visa_icc" else
             "Sandbox booking. No supplier was contacted; the payment was authorized in the "
             "Visa and Cybersource sandbox and not captured."
             if held else
@@ -1462,6 +1466,10 @@ async def confirm_booking(itinerary_id: str, confirmation_id: str) -> dict[str, 
         "disclaimer": (
             "Sandbox booking. No supplier was contacted and no payment was taken."
             if payment.simulated else
+            "Sandbox booking. No supplier was contacted; the payment was authorized through Visa "
+            "Intelligent Commerce Connect at the Visa Acceptance sandbox, with Visa's sandbox test "
+            "card and sandbox passkey value, and not captured."
+            if payment.provider == "visa_icc" else
             "Sandbox booking. No supplier was contacted; the payment was authorized in the "
             "Visa and Cybersource sandbox and not captured."
         ),

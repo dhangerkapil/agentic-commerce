@@ -1375,6 +1375,8 @@ class OfflinePlanner:
         if result.get("status") == "error":
             return _error_line(result)
 
+        from .payments import payment_disclosure
+
         lines = [result["message"], ""]
         for item in result["line_items"]:
             lines.append(f"- {item['label']} — ${item['amount_usd']:,.2f}")
@@ -1382,7 +1384,7 @@ class OfflinePlanner:
             f"\n**Total ${result['total_usd']:,.2f} USD.** "
             f"Reply *confirm* within {result['expires_in_seconds'] // 60} minutes and "
             "I'll complete it. This is a sandbox booking — no supplier is contacted and "
-            "no payment is taken."
+            f"{payment_disclosure()}."
         )
         return "\n".join(lines)
 

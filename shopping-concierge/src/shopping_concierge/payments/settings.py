@@ -17,10 +17,18 @@ from dataclasses import dataclass, field
 
 SIMULATED = "simulated"
 VISA_SANDBOX = "visa_sandbox"
+#: Visa Intelligent Commerce Connect: Visa's agentic tokens through Visa Acceptance's REST
+#: APIs, sandbox only.
+VISA_ICC = "visa_icc"
 #: What an unrecognised ``AC_PAYMENT_PROVIDER`` resolves to: a provider that refuses
 #: every purchase, so the mistake is loud rather than a silent fall-back to simulation.
 INVALID = "invalid"
-PROVIDERS = (SIMULATED, VISA_SANDBOX)
+PROVIDERS = (SIMULATED, VISA_SANDBOX, VISA_ICC)
+#: The only hosts an ICC call may go to: Visa Acceptance's test hosts. Production is a
+#: separate onboarding and is deliberately not selectable by configuration.
+ICC_SANDBOX_HOSTS = ("apitest.visaacceptance.com", "apitest.cybersource.com")
+#: The cryptogram types Visa issues with an ICC credential.
+ICC_CRYPTOGRAM_TYPES = ("TAVV", "DAVV")
 
 #: The only Visa MCP origin this code will contact. Production is a separate onboarding
 #: and is deliberately not selectable by configuration.
@@ -40,6 +48,7 @@ _VAULT_URL = re.compile(r"^https://[a-z0-9][a-z0-9-]{1,22}[a-z0-9]\.vault\.azure
 _ORG_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}[a-z0-9]$")
 _KEY_NAME = re.compile(r"^[A-Za-z0-9-]{1,127}$")
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
+_MERCHANT_URL = re.compile(r"^https://[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?(/[^\s]{0,200})?$")
 
 
 def _int(name: str, default: int) -> int:
@@ -64,7 +73,7 @@ def _float(name: str, default: float) -> float:
 
 @dataclass(frozen=True)
 class PaymentSettings:
-    #: ``simulated`` (default) or ``visa_sandbox``.
+    #: ``simulated`` (default), ``visa_sandbox`` or ``visa_icc``.
     provider_raw: str = field(
         default_factory=lambda: os.environ.get("AC_PAYMENT_PROVIDER", SIMULATED)
     )
@@ -111,11 +120,38 @@ class PaymentSettings:
     merchant_name: str = field(
         default_factory=lambda: os.environ.get("AC_PAYMENT_MERCHANT_NAME", "")
     )
+    #: The merchant's web address. Visa's ICC credential request refuses one without it
+    #: (``merchantDescriptor.url: must not be empty``, sandbox, 11 November 2026).
     merchant_url: str = field(
-        default_factory=lambda: os.environ.get("AC_PAYMENT_MERCHANT_URL", "")
+        default_factory=lambda: os.environ.get("AC_PAYMENT_MERCHANT_URL", "").strip()
     )
     merchant_country: str = field(
         default_factory=lambda: os.environ.get("AC_PAYMENT_MERCHANT_COUNTRY", "US")
+    )
+    #: The ICC host. Empty: the host the processor credentials name. Either way, one of
+    #: :data:`ICC_SANDBOX_HOSTS`.
+    icc_host: str = field(default_factory=lambda: os.environ.get("AC_ICC_HOST", "").strip().lower())
+    #: The cryptogram type asked for with each credential: what the processor expects.
+    icc_cryptogram_type: str = field(
+        default_factory=lambda: os.environ.get("AC_ICC_CRYPTOGRAM_TYPE", "TAVV").strip().upper()
+    )
+    #: How long a purchase intent's mandate is valid. Minutes, not hours: it is created after
+    #: the customer approved, and used at once.
+    icc_mandate_ttl_s: int = field(default_factory=lambda: _int("AC_ICC_MANDATE_TTL_S", 600))
+    #: At most this many ICC purchases are attempted per hour by one process. The sandbox is
+    #: for testing, and Visa's terms forbid load on it; a public demo must not be a way to make it.
+    icc_max_purchases_per_hour: int = field(
+        default_factory=lambda: _int("AC_ICC_MAX_PURCHASES_PER_HOUR", 30)
+    )
+    #: The secret holding Visa's sandbox test assurance value (the passkey result the
+    #: sandbox accepts for tests). Kept in the vault, never in code.
+    icc_assurance_secret: str = field(
+        default_factory=lambda: os.environ.get("AC_ICC_ASSURANCE_SECRET", "icc-sandbox-assurance")
+    )
+    #: The secret holding the sandbox test card, when the credential file carries none: one of
+    #: the cards Visa Acceptance publishes for network-token provisioning. Never a customer's.
+    icc_test_card_secret: str = field(
+        default_factory=lambda: os.environ.get("AC_ICC_TEST_CARD_SECRET", "icc-sandbox-test-card")
     )
 
     @property
@@ -150,6 +186,20 @@ class PaymentSettings:
             out.append("AC_PAYMENT_CALL_TIMEOUT_S must be 1 to 120 seconds")
         if not re.fullmatch(r"[A-Z]{2}", self.merchant_country or ""):
             out.append("AC_PAYMENT_MERCHANT_COUNTRY must be a two-letter country code")
+        if self.merchant_url and not _MERCHANT_URL.fullmatch(self.merchant_url):
+            out.append("AC_PAYMENT_MERCHANT_URL is not an https URL")
+        if self.icc_host and self.icc_host not in ICC_SANDBOX_HOSTS:
+            out.append("AC_ICC_HOST is not a Visa Acceptance test host")
+        if self.icc_cryptogram_type not in ICC_CRYPTOGRAM_TYPES:
+            out.append("AC_ICC_CRYPTOGRAM_TYPE must be TAVV or DAVV")
+        if not 60 <= self.icc_mandate_ttl_s <= 3600:
+            out.append("AC_ICC_MANDATE_TTL_S must be 60 to 3600")
+        if not 1 <= self.icc_max_purchases_per_hour <= 500:
+            out.append("AC_ICC_MAX_PURCHASES_PER_HOUR must be 1 to 500")
+        if not _KEY_NAME.fullmatch(self.icc_assurance_secret or ""):
+            out.append("AC_ICC_ASSURANCE_SECRET is not a Key Vault secret name")
+        if not _KEY_NAME.fullmatch(self.icc_test_card_secret or ""):
+            out.append("AC_ICC_TEST_CARD_SECRET is not a Key Vault secret name")
         return out
 
     def secret_name(self, purpose: str) -> str:
@@ -165,6 +215,25 @@ def payment_settings() -> PaymentSettings:
     if _settings is None:
         _settings = PaymentSettings()
     return _settings
+
+
+#: What a purchase does with money on the simulated rail, and on a misconfigured one,
+#: which refuses every payment.
+NO_PAYMENT = "no payment is taken"
+
+
+def payment_disclosure() -> str:
+    """What an approved purchase does with money on the selected rail, as one clause for
+    the shopper-facing disclaimer and the model's instructions. Never more than the rail
+    does: a sandbox authorization can still be declined, and nothing is ever captured."""
+    provider = payment_settings().provider
+    if provider == VISA_ICC:
+        return ("the approved total goes to Visa's sandbox for authorization through Visa Intelligent "
+                "Commerce Connect, on Visa Acceptance's test card, and is never captured")
+    if provider == VISA_SANDBOX:
+        return ("the approved total goes to the Visa and Cybersource sandbox for authorization, and is "
+                "never captured")
+    return NO_PAYMENT
 
 
 def reset_payment_settings() -> None:

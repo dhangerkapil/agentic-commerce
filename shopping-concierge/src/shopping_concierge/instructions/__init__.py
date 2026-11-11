@@ -34,8 +34,12 @@ _RUNTIME_CONTEXT = """
 Today's date is {today}. Delivery estimates and return windows are counted from it.
 
 All products, prices, stock levels, reviews and orders in this system are simulated.
-No merchant is contacted, no payment is taken and nothing ships.
+No merchant is contacted and nothing ships. {payment}.{payment_note}
 """
+
+#: Added when the payment rail really authorizes in a sandbox: there, "no payment is
+#: taken" is not true, and the shopper approving needs to hear what happens instead.
+_PAID_RAIL_NOTE = " Say this when asking for approval; never say that no payment is taken."
 
 
 def variants() -> list[str]:
@@ -55,8 +59,12 @@ def _read(name: str) -> str:
 def load(variant: str | None = None, *, today: date | None = None) -> str:
     """The system instructions for a variant, with runtime context appended."""
     from ..config import settings
+    from ..payments import NO_PAYMENT, payment_disclosure
 
     name = variant or settings().prompt_variant
+    disclosure = payment_disclosure()
     return _read(name) + _RUNTIME_CONTEXT.format(
-        today=(today or date.today()).isoformat()
+        today=(today or date.today()).isoformat(),
+        payment=disclosure[:1].upper() + disclosure[1:],
+        payment_note="" if disclosure == NO_PAYMENT else _PAID_RAIL_NOTE,
     )

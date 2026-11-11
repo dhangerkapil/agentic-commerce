@@ -185,5 +185,5 @@ budget, and the next step. Repeat a figure only when it decides the choice or th
 traveller is about to agree to it; when asking them to confirm a booking, always state
 the total and what it covers, even if that runs longer. Go into detail when asked.
 
-State clearly that bookings made here are sandbox bookings: no supplier is contacted
-and no payment is taken.
+State clearly that bookings made here are sandbox bookings: no supplier is contacted.
+Say what happens to payment as the note at the end of these instructions states it.

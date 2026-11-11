@@ -44,7 +44,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, pkcs12
 from cryptography.x509.oid import NameOID
 
-from .jose import JoseError, LocalSigner, jwe_decrypt, jws_rs256
+from .jose import JoseError, LocalSigner, jwe_decrypt, jwe_encrypt, jws_rs256
 from .keyvault import SecretSource
 from .secret import SecretValue
 
@@ -175,6 +175,14 @@ class Credentials:
     signing_kid: str = field(repr=False)
     response_key: rsa.RSAPrivateKey = field(repr=False)
     response_kid: str = field(repr=False)
+    #: Visa Acceptance's request-encryption certificate's public key, from the signing bundle,
+    #: and the id a request names it by. ``None`` when the bundle carries no such certificate:
+    #: then nothing that needs an encrypted request (ICC, TMS) can be sent.
+    request_encryption_key: rsa.RSAPublicKey | None = field(default=None, repr=False)
+    request_encryption_kid: str = field(default="", repr=False)
+    #: The optional sandbox settings the credential file carries beside the keys (the test
+    #: card, the passkey frame's settings), by name. Values stay wrapped.
+    sandbox: dict[str, SecretValue] = field(default_factory=dict, repr=False, compare=False)
 
     def describe(self) -> dict[str, str]:
         """Safe to log: the host, and a digest of the merchant id."""
@@ -182,6 +190,33 @@ class Credentials:
             "host": self.host,
             "merchant_ref": "m-" + hashlib.sha256(self.merchant_id.encode("utf-8")).hexdigest()[:12],
         }
+
+
+#: The optional names :attr:`Credentials.sandbox` keeps: sandbox settings, never keys.
+SANDBOX_NAMES = (
+    "CYBERSOURCE_SANDBOX_TEST_CARD_NUMBER", "CYBERSOURCE_SANDBOX_TEST_CARD_EXPIRY",
+    "CYBERSOURCE_SANDBOX_TEST_CARD_CVV", "CYBERSOURCE_SANDBOX_FINGERPRINT_SESSION_ID",
+    "VTS_CLIENT_APP_ID", "VTS_IFRAME_API_KEY", "CYBERSOURCE_TOKEN_REQUESTOR_ID", "CYBERSOURCE_RELATIONSHIP_ID",
+)
+
+
+def _is_ca(cert: x509.Certificate) -> bool:
+    try:
+        return bool(cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca)
+    except x509.ExtensionNotFound:
+        return False
+
+
+def _request_encryption_cert(bundle: _Bundle, signing_cert: x509.Certificate) -> x509.Certificate | None:
+    """The certificate in the signing bundle that a request body is encrypted to: Visa
+    Acceptance's own (``CyberSource_SJC_US`` in a Business Center bundle), not our certificate
+    and not the authority that issued it. ``None`` unless exactly one qualifies."""
+    candidates = [
+        c for c in bundle.certificates
+        if c != signing_cert and "cybersource" in _cn(c).lower() and not _is_ca(c)
+        and "certauth" not in _cn(c).lower() and isinstance(c.public_key(), rsa.RSAPublicKey)
+    ]
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def build_credentials(env: dict[str, str], signing_p12: bytes, response_p12: bytes) -> Credentials:
@@ -209,9 +244,16 @@ def build_credentials(env: dict[str, str], signing_p12: bytes, response_p12: byt
         raise CredentialError("CYBERSOURCE_RESPONSE_MLE_KEY_ID does not match the response MLE certificate")
     if _spki(response.key.public_key()) == _spki(signing.key.public_key()):
         raise CredentialError("signing and response MLE keys must differ")
+    encryption_cert = _request_encryption_cert(signing, signing_cert)
+    encryption_key = encryption_cert.public_key() if encryption_cert is not None else None
+    encryption_kid = ""
+    if encryption_cert is not None:
+        encryption_kid = _subject_serial(encryption_cert) or format(encryption_cert.serial_number, "x")
     return Credentials(
         merchant_id=merchant, host=host, signing_key=signing.key, signing_kid=signing_kid,
         response_key=response.key, response_kid=env["CYBERSOURCE_RESPONSE_MLE_KEY_ID"],
+        request_encryption_key=encryption_key, request_encryption_kid=encryption_kid,  # type: ignore[arg-type]
+        sandbox={name: SecretValue(env[name]) for name in SANDBOX_NAMES if env.get(name)},
     )
 
 
@@ -321,12 +363,29 @@ class SandboxClient:
             raise JoseError("encrypted response is not addressed to our response key")
         return json.loads(plaintext)
 
+    def encrypt_request(self, payload: dict | None) -> str:
+        """``payload`` as a compact JWE to Visa Acceptance's request-encryption certificate."""
+        if payload is None:
+            raise ValueError("an encrypted request needs a body")
+        key = self._creds.request_encryption_key
+        if key is None or not self._creds.request_encryption_kid:
+            raise CredentialError("the signing bundle has no request-encryption certificate")
+        header = {"alg": "RSA-OAEP-256", "enc": "A256GCM", "cty": "JWT",
+                  "kid": self._creds.request_encryption_kid, "iat": int(self._clock())}
+        return jwe_encrypt(json.dumps(payload, separators=(",", ":")).encode("utf-8"), key, header)
+
     async def call(self, operation: str, method: str, path: str, payload: dict | None = None, *,
-                   response_mle: bool = False) -> ProviderAnswer:
+                   response_mle: bool = False, request_mle: bool = False, accept: str = "") -> ProviderAnswer:
+        """One request, answered or not. With ``request_mle`` the body is encrypted to Visa
+        Acceptance's request-encryption certificate (message-level encryption) and sent as
+        ``{"encryptedRequest": ...}``; the JWT's digest covers that encrypted body. A request
+        that cannot be encrypted raises :class:`CredentialError` before anything is signed or sent."""
         method = method.upper()
         url = _sandbox_url(self._creds.host, path)
+        if request_mle:
+            payload = {"encryptedRequest": self.encrypt_request(payload)}
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8") if payload is not None else None
-        headers = {"Accept": "application/hal+json;charset=utf-8"}
+        headers = {"Accept": accept or "application/hal+json;charset=utf-8"}
         if body is not None:
             headers["Content-Type"] = "application/json;charset=utf-8"
         headers["Authorization"] = await self.authorization(method, path, body, response_mle=response_mle)

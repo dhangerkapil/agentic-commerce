@@ -179,7 +179,7 @@ export function OrderPlaced({ order, onEvidence, rail }: { order: Order; onEvide
       <div className="receipt-head">
         <span className="receipt-badge" aria-hidden="true"><Icon name="check" size={20} strokeWidth={2.6} /></span>
         <div>
-          <p className="kicker">{paid ? 'Sandbox order · Visa sandbox payment' : 'Sandbox order'}</p>
+          <p className="kicker">{paid ? `Sandbox order · ${order.payment?.provider === 'visa_icc' ? 'Visa ICC sandbox payment' : 'Visa sandbox payment'}` : 'Sandbox order'}</p>
           <h3 id="receipt-title">Order confirmed</h3>
         </div>
       </div>

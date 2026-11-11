@@ -26,6 +26,13 @@ _SEGMENT = re.compile(r"[A-Za-z0-9_-]*")
 OAEP_SHA256 = padding.OAEP(
     mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None
 )
+OAEP_SHA1 = padding.OAEP(
+    mgf=padding.MGF1(algorithm=hashes.SHA1()), algorithm=hashes.SHA1(), label=None
+)
+#: The key wrappings an encrypted *answer* may use. ``RSA-OAEP`` (SHA-1) is what Visa
+#: Acceptance's sandbox wraps its encrypted answers with (observed on 11 November 2026, the
+#: key id naming our response key). This module only ever *encrypts* with ``RSA-OAEP-256``.
+_KEY_UNWRAP = {"RSA-OAEP-256": OAEP_SHA256, "RSA-OAEP": OAEP_SHA1}
 
 
 class JoseError(ValueError):
@@ -112,11 +119,13 @@ def jwe_encrypt(plaintext: bytes, public_key: rsa.RSAPublicKey, header: dict[str
 
 
 def jwe_decrypt(token: str, private_key: rsa.RSAPrivateKey) -> tuple[dict[str, Any], bytes]:
-    """The protected header and plaintext of a compact JWE this module produced.
+    """The protected header and plaintext of a compact JWE addressed to ``private_key``.
 
     The application never needs this for Visa's token, which only Visa decrypts. It
     exists so that tests can open a token minted against a test key and check every
-    header field and claim, and for responses addressed to our own key.
+    header field and claim, and for responses addressed to our own key — which Visa
+    Acceptance wraps with ``RSA-OAEP`` (see :data:`_KEY_UNWRAP`). Content encryption is
+    A256GCM either way, with the protected header as its additional authenticated data.
     """
     parts = token.split(".") if isinstance(token, str) else []
     if len(parts) != 5:
@@ -125,10 +134,10 @@ def jwe_decrypt(token: str, private_key: rsa.RSAPrivateKey) -> tuple[dict[str, A
     header = json.loads(b64url_decode(protected))
     if not isinstance(header, dict):
         raise JoseError("header is not a JSON object")
-    if header.get("alg") != "RSA-OAEP-256" or header.get("enc") != "A256GCM":
+    if header.get("alg") not in _KEY_UNWRAP or header.get("enc") != "A256GCM":
         raise JoseError("unexpected algorithms")
     try:
-        cek = private_key.decrypt(b64url_decode(wrapped), OAEP_SHA256)
+        cek = private_key.decrypt(b64url_decode(wrapped), _KEY_UNWRAP[header["alg"]])
         plaintext = AESGCM(cek).decrypt(
             b64url_decode(iv), b64url_decode(ciphertext) + b64url_decode(tag),
             protected.encode("ascii"),

@@ -97,6 +97,9 @@
     },
     "visaSignerKeyName": {
       "value": "${AC_VISA_SIGNER_KEY_NAME}"
+    },
+    "paymentMerchantUrl": {
+      "value": "${AC_PAYMENT_MERCHANT_URL}"
     }
   }
 }

@@ -198,7 +198,7 @@ export function BookingConfirmed({
       <div className="receipt-head">
         <span className="receipt-badge" aria-hidden="true"><Icon name="check" size={20} strokeWidth={2.6} /></span>
         <div>
-          <p className="kicker">{paid ? 'Sandbox booking · Visa sandbox payment' : 'Sandbox booking'}</p>
+          <p className="kicker">{paid ? `Sandbox booking · ${booking.payment?.provider === 'visa_icc' ? 'Visa ICC sandbox payment' : 'Visa sandbox payment'}` : 'Sandbox booking'}</p>
           <h3 id="receipt-title">Booking confirmed</h3>
         </div>
       </div>

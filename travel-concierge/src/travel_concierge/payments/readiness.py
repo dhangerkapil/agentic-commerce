@@ -26,7 +26,7 @@ from typing import Any
 
 from . import contract
 from .assurance import ceremony_verifier_written
-from .settings import SIMULATED, VISA_SANDBOX, payment_settings
+from .settings import SIMULATED, VISA_ICC, VISA_SANDBOX, payment_settings
 from .token import CLAIMS, REQUIRED, VIC
 
 #: The last :func:`observe` result: names and outcomes only. ``None`` until one has run.
@@ -56,7 +56,54 @@ def _observed_states() -> dict[str, str]:
     jwks = seen.get("visa_jwks") or {}
     if jwks:
         out["visa_encryption_key"] = "ok" if jwks.get("valid") else "invalid"
+    # ICC: what the processor credentials carry, and Visa's sandbox passkey value in the vault.
+    if vault.get("reachable"):
+        processor_seen = seen.get("processor") or {}
+        if processor_seen.get("loads"):
+            out["request_encryption_certificate"] = "ok" if processor_seen.get("request_encryption") else "missing"
+            out["sandbox_test_card"] = "ok" if processor_seen.get("test_card") else "missing"
+        elif "loads" in processor_seen:
+            out["request_encryption_certificate"] = out["sandbox_test_card"] = "invalid"
+        passkey = seen.get("icc_assurance") or {}
+        out["sandbox_passkey_value"] = "ok" if passkey.get("valid") else ("invalid" if passkey.get("present") else "missing")
     return out
+
+
+def icc_summary(seen: dict[str, str] | None = None) -> dict[str, Any]:
+    """The ICC rail's prerequisites. Each is checked here, by this deployment's identity, or by
+    the first purchase: Visa enabling ICC on the merchant's sandbox account cannot be read in
+    advance, and is shown as the first purchase's answers, never assumed."""
+    ps = payment_settings()
+    seen = seen or {}
+    items = [
+        _item("key_vault", "ok" if ps.key_vault_url else "missing", "deployment",
+              "Where the Business Center keys, the sandbox test card and the sandbox passkey value are kept."),
+        _item("processor_credentials", seen.get("processor_credentials", "not_checked"), "engineering",
+              "The Business Center signing and response keys; ok means they load here."),
+        _item("request_encryption_certificate", seen.get("request_encryption_certificate", "not_checked"), "visa",
+              "Visa Acceptance's request-encryption certificate, which comes in the signing key's bundle."),
+        _item("sandbox_test_card", seen.get("sandbox_test_card", "not_checked"), "deployment",
+              "One of the test cards Visa Acceptance publishes for network-token provisioning, from the credential "
+              "file or its own vault secret. Never a customer's card."),
+        _item("sandbox_passkey_value", seen.get("sandbox_passkey_value", "not_checked"), "visa",
+              "Visa's sandbox test passkey value, kept in Key Vault. It stands in for the "
+              "customer's own Visa Payment Passkey, which this build does not collect."),
+        _item("merchant_url", "ok" if ps.merchant_url else "missing", "deployment",
+              "The merchant's https web address, which every Visa credential request names."),
+    ]
+    blocked = [p["name"] for p in items if p["state"] != "ok"]
+    return {
+        "implemented": True,
+        "selected": ps.provider == VISA_ICC,
+        "ready": not blocked and not ps.problems(),
+        "settings_problems": ps.problems(),
+        "prerequisites": items,
+        "blocked_by": blocked,
+        "passkey": "sandbox_test_value",
+        "card": "sandbox_test_card",
+        "capture": False,
+        "observed_at": (_observed or {}).get("observed_at") if seen else None,
+    }
 
 
 def summary() -> dict[str, Any]:
@@ -115,6 +162,7 @@ def summary() -> dict[str, Any]:
     return {
         "provider": ps.provider,
         "simulated": ps.provider == SIMULATED,
+        "visa_icc": icc_summary(seen),
         "visa_sandbox": {
             "implemented": True,
             "selected": ps.provider == VISA_SANDBOX,
@@ -171,13 +219,29 @@ async def probe(*, transport: Any = None, jwks_transport: Any = None) -> dict[st
                 "processor_secrets_present": [n for n in VAULT_SECRETS if n in names],
             }
             if all(n in names for n in VAULT_SECRETS):
-                # Loaded and parsed, then dropped: only whether that worked is kept.
+                # Loaded and parsed, then dropped: only whether that worked is kept, and — for
+                # ICC — whether the bundle carries the request-encryption certificate and the
+                # credential file a usable sandbox test card.
                 try:
-                    await load_vault(vault)
-                    result["processor"] = {"loads": True}
+                    creds = await load_vault(vault)
+                    from .icc import sandbox_card, sandbox_card_from_secret
+
+                    card = sandbox_card(creds) is not None
+                    if not card and ps.icc_test_card_secret in names:
+                        card = sandbox_card_from_secret(await vault.get(ps.icc_test_card_secret)) is not None
+                    result["processor"] = {"loads": True, "request_encryption": creds.request_encryption_key is not None,
+                                           "test_card": card}
+                    del creds
                 except Exception as exc:  # noqa: BLE001 - an outcome, never raised at startup
                     known = isinstance(exc, (CredentialError, VaultError))
                     result["processor"] = {"loads": False, "error": str(exc) if known else type(exc).__name__}
+            if ps.icc_assurance_secret in names:
+                from .icc import sandbox_assurance
+
+                result["icc_assurance"] = {"present": True,
+                                           "valid": sandbox_assurance(await vault.get(ps.icc_assurance_secret)) is not None}
+            else:
+                result["icc_assurance"] = {"present": False, "valid": False}
             if ps.signer_key_name:
                 kid, public = await vault.public_key(ps.signer_key_name)
                 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat

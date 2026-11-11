@@ -15,7 +15,7 @@ import { orderEvidence } from './evidence'
 import { AgentConsole } from './components/AgentConsole'
 import { Conversation } from './components/Conversation'
 import { ConfirmationGate, MandateBanner, OrderBanner, OrderPlaced, holdDeadline } from './components/Transaction'
-import { railControl, railSentence } from './payment'
+import { paymentNote, railControl, railSentence } from './payment'
 import { OutcomeCard, OutcomeUnknown } from './components/Recovery'
 import type { OutcomeState } from './components/Recovery'
 import * as recovery from './recovery'
@@ -406,6 +406,27 @@ const noop = () => undefined
     visa_sandbox: { ...rail.visa_sandbox!, selected: true, ready: true, blocked_by: [] },
   })
   expect('trust: only a selected, ready Visa rail is on', ready.state === 'Visa sandbox' && ready.on)
+  // The ICC sandbox rail: on when ready, and it always says what it pays with.
+  const iccBlock = {
+    implemented: true, selected: true, ready: true, prerequisites: [], blocked_by: [],
+    passkey: 'sandbox_test_value', card: 'sandbox_test_card', capture: false,
+  }
+  const iccOn = railControl({ provider: 'visa_icc', simulated: false, visa_icc: iccBlock })
+  expect('trust: a ready ICC rail is on and names the sandbox test card and passkey value',
+    iccOn.state === 'Visa ICC sandbox' && iccOn.on && iccOn.text.includes("Visa's sandbox test card and sandbox passkey value")
+    && iccOn.text.includes('not your card and not your passkey') && iccOn.text.includes('never captured'))
+  const iccOff = railControl({
+    provider: 'visa_icc', simulated: false,
+    visa_icc: { ...iccBlock, ready: false, blocked_by: ['sandbox_passkey_value'],
+      prerequisites: [{ name: 'sandbox_passkey_value', state: 'missing', owner: 'visa', detail: '' }] },
+  })
+  expect('trust: an ICC rail that is not ready refuses and names what it waits on',
+    iccOff.state === 'Blocked' && !iccOff.on && iccOff.text.includes('Visa (missing here): sandbox passkey value'))
+  const iccPaid = { provider: 'visa_icc', simulated: false, status: 'authorized' }
+  expect('rail: an ICC payment says where it was authorized and with what, from its own record',
+    railSentence(rail, iccPaid).includes('Visa Intelligent Commerce Connect sandbox')
+    && railSentence(rail, iccPaid).includes("Visa's sandbox test card and sandbox passkey value")
+    && paymentNote(iccPaid) === 'Visa ICC sandbox — authorized, not captured')
   expect('trust: a build without the rail block reads as simulated',
     railControl(undefined).state === 'Simulated' && !railControl(undefined).on)
   expect('rail: a misconfigured rail refuses', railSentence({ provider: 'invalid', simulated: false }).includes('misconfigured'))

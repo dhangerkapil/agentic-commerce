@@ -47,7 +47,7 @@ export interface PaymentPrerequisite {
 
 /** The payment rail, as `/api/config` reports it. */
 export interface PaymentRail {
-  /** `simulated`, `visa_sandbox` or `invalid`. */
+  /** `simulated`, `visa_sandbox`, `visa_icc` or `invalid`. */
   provider: string
   simulated: boolean
   visa_sandbox?: {
@@ -57,6 +57,20 @@ export interface PaymentRail {
     settings_problems?: string[]
     prerequisites: PaymentPrerequisite[]
     blocked_by: string[]
+  }
+  /** Visa Intelligent Commerce Connect, sandbox: what it pays with, and what it still needs. */
+  visa_icc?: {
+    implemented: boolean
+    selected: boolean
+    ready: boolean
+    settings_problems?: string[]
+    prerequisites: PaymentPrerequisite[]
+    blocked_by: string[]
+    /** `sandbox_test_value`: Visa's sandbox passkey value stands in for the traveller's own passkey. */
+    passkey?: string
+    /** `sandbox_test_card`: Visa Acceptance's sandbox test card, never the traveller's. */
+    card?: string
+    capture?: boolean
   }
 }
 

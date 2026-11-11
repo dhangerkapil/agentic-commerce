@@ -155,12 +155,16 @@ param decisionGuardrailsMode string = 'off'
 @description('Wall-clock budget for the tool-calling loop of one turn, in seconds. Container Apps ends HTTP requests at 240 seconds, so keep this below that.')
 param requestTimeoutS string = '120'
 
-@description('Which payment rail pays for a consented order. `simulated` moves no money; `visa_sandbox` refuses every purchase until each Visa prerequisite exists.')
+@description('Which payment rail pays for a consented order. `simulated` moves no money; `visa_sandbox` refuses every purchase until each Visa prerequisite exists; `visa_icc` pays through Visa Intelligent Commerce Connect\'s sandbox with Visa Acceptance\'s test card and Visa\'s sandbox passkey value, authorized and never captured.')
 @allowed([
   'simulated'
   'visa_sandbox'
+  'visa_icc'
 ])
 param paymentProvider string = 'simulated'
+
+@description('The merchant URL a Visa credential request names. Empty: this app\'s own public address. Visa\'s ICC credential request refuses one without it.')
+param paymentMerchantUrl string = ''
 
 @description('The customer organization\'s payment vault (https://<name>.vault.azure.net/). Names only reach the container; values stay in the vault.')
 param paymentKeyVaultUrl string = ''
@@ -623,6 +627,11 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'AC_VISA_SIGNER_KEY_NAME'
               value: visaSignerKeyName
+            }
+            {
+              name: 'AC_PAYMENT_MERCHANT_URL'
+              // Empty: this app's own public address, which serves the shop's pages.
+              value: empty(paymentMerchantUrl) ? 'https://${apiServiceName}.${containerEnv.properties.defaultDomain}' : paymentMerchantUrl
             }
             {
               name: 'AZURE_CLIENT_ID'

@@ -11,7 +11,10 @@
 
 The simulated provider does what the application always did. The Visa sandbox provider
 implements Visa Intelligent Commerce through the hosted MCP server and authorizes at the
-Cybersource sandbox. Its purchase flow, for one consented cart or itinerary:
+Cybersource sandbox. The ICC sandbox provider (:class:`IccSandboxProvider`) keeps that
+provider's record keeping and reaches Visa's agentic tokens through Intelligent Commerce
+Connect's REST APIs instead; see its docstring and
+:mod:`.icc`. The Visa sandbox provider's purchase flow, for one consented cart or itinerary:
 
 1. **Instruction** (before consent is redeemed, once the consumer has authenticated with
    Visa): ``initiate-purchase-instruction`` with the consumer id, the enrolled card, the
@@ -85,13 +88,13 @@ import logging
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, TypeVar
 
 from .. import store, telemetry
-from . import assurance, contract, fence, ledger, processor
+from . import assurance, contract, fence, icc, ledger, processor
 from .assurance import AssuranceError, AssuranceEvidence
 from .contract import ContractError
 from .jose import Signer
@@ -99,7 +102,8 @@ from .jwks import JwksError, encryption_key
 from .keyvault import FolderSecretSource, KeyVaultClient, KeyVaultSigner, SecretSource, VaultError
 from .mcp import CloseResult, McpError, McpSession, SessionOwner
 from .principal import PaymentPrincipal, consumer_id, current, same_owner
-from .settings import INVALID, SIMULATED, VISA_SANDBOX, PaymentSettings, payment_settings
+from .secret import SecretValue
+from .settings import INVALID, SIMULATED, VISA_ICC, VISA_SANDBOX, PaymentSettings, payment_settings
 from .token import DISCOVERY, VIC, TokenError, VisaCredentialBundle, load_bundle, mint
 
 logger = logging.getLogger(__name__)
@@ -2079,13 +2083,611 @@ class VisaSandboxProvider:
         return {"delivered": outcome == "reported", "report": outcome, "attempt": attempt, "remaining": len(ready) - 1}
 
 
+@dataclass(frozen=True)
+class _IccAttempt:
+    """What one ICC purchase attempt sends on every call: one correlation id, the device
+    profile and the consumer reference. Never a credential."""
+
+    correlation: str
+    device: dict[str, Any]
+    consumer: str
+
+
+class IccSandboxProvider(VisaSandboxProvider):
+    """Visa Intelligent Commerce Connect, sandbox: Visa's agentic tokens through Visa Acceptance's
+    REST APIs, authorized at the Visa Acceptance sandbox, never captured.
+
+    It keeps the Visa rail's record keeping as it is — the payment record written before every
+    step, one attempt per purchase, an unknown outcome reconciled and never repeated, the
+    finalization claim around the order or booking write, the reversal, and the one shared
+    acquisition behind every outcome report — and replaces the transport: REST calls signed
+    with the Business Center key and encrypted to Visa Acceptance (:mod:`.icc`), instead of MCP
+    tools. Everything happens after the customer approved the exact total: card token,
+    enrollment (reused while it stays valid), a purchase intent limited to that total, the
+    credential, the authorization, and the confirmation of what the processor actually said.
+
+    Sandbox only, and it says so: the card is Visa Acceptance's sandbox test card from the
+    vault, and the passkey result is Visa's sandbox test value, which the sandbox accepts
+    for testing only. The consumer's own passkey is a separate step this build does not
+    collect.
+    """
+
+    name = VISA_ICC
+    simulated = False
+    #: The steps that come before any credential exists. However they end, no money can move.
+    PRE_CREDENTIAL_OPS = frozenset({"tokenize", "enroll", "instruction"})
+    #: The owner a demo identity's records carry on this rail (see :meth:`_principal`).
+    DEMO_TENANT = "sandbox-demo"
+    DEMO_ORG = "icc-sandbox"
+    ENROLLMENT_KIND = "icc_enrollment"
+
+    def __init__(
+        self,
+        *,
+        settings: PaymentSettings | None = None,
+        secrets: SecretSource | None = None,
+        processor_transport: Any = None,
+        processor_credentials: Callable[[], Awaitable[processor.Credentials]] | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        super().__init__(settings=settings, secrets=secrets, processor_transport=processor_transport,
+                         processor_credentials=processor_credentials, clock=clock)
+        #: When this process started each recent ICC purchase attempt: the hourly limit's count.
+        self._recent: list[float] = []
+
+    # -- who pays -------------------------------------------------------------------------
+
+    def _principal(self) -> PaymentPrincipal:
+        """The caller, bound to this conversation.
+
+        A verified customer of this deployment's directory pays as themselves, as on the Visa
+        rail. A demo identity may pay here too, and only on this rail: the card is Visa
+        Acceptance's sandbox test card from the vault, never the caller's, and nothing is
+        captured. Its records carry a fixed sandbox tenant and organization, so every ownership
+        check still binds them to that demo user and, where it applies, to the conversation.
+        """
+        principal = current()
+        if principal is None:
+            raise PaymentRefusal(
+                "payment_identity_not_bound", "No caller is bound to this request.", _REMEDY_NOT_ENABLED,
+            )
+        if not principal.user_id or not principal.session_id or principal.session_id.startswith("anon-"):
+            raise PaymentRefusal(
+                "payment_session_unbound", "The purchase is not tied to a conversation.", _REMEDY_NOT_ENABLED,
+            )
+        if principal.session_id != telemetry.current_context().session_id:
+            raise PaymentRefusal(
+                "payment_session_mismatch", "The bound caller belongs to another conversation.",
+                _REMEDY_NOT_ENABLED,
+            )
+        if not principal.verified:
+            return replace(principal, tenant_id=self.DEMO_TENANT, org_id=self.DEMO_ORG)
+        if not principal.tenant_id:
+            raise PaymentRefusal("payment_tenant_unknown", "The caller's directory could not be established.",
+                                 _REMEDY_NOT_ENABLED)
+        return principal if principal.org_id else replace(principal, org_id=self.DEMO_ORG)
+
+    @staticmethod
+    def _consumer_reference(principal: PaymentPrincipal) -> str:
+        """The consumer as ICC sees them: a digest of tenant, application and subject."""
+        message = f"icc-consumer|{principal.tenant_id}|{principal.app}|{principal.user_id}"
+        return "cust-" + hashlib.sha256(message.encode("utf-8")).hexdigest()[:24]
+
+    def _admit(self) -> None:
+        """Refuse, before anything is sent, once this process has made its hourly number of attempts."""
+        now = self._clock()
+        self._recent = [t for t in self._recent if now - t < 3600.0]
+        if len(self._recent) >= self.settings.icc_max_purchases_per_hour:
+            raise PaymentRefusal(
+                "payment_sandbox_rate_limited",
+                "This demo has made its hourly number of Visa sandbox payments, so this one was not attempted.",
+                "Tell the customer no payment was attempted and nothing was charged, and to try again later.",
+            )
+
+    # -- what the vault provides ------------------------------------------------------
+
+    async def _icc_credentials(self) -> processor.Credentials:
+        creds = await self.processor_credentials()
+        host = self.settings.icc_host or creds.host
+        return creds if host == creds.host else replace(creds, host=host)
+
+    async def _assurance(self) -> icc.Assurance | None:
+        source = self._secret_source()
+        if source is None:
+            return None
+        return icc.sandbox_assurance(await source.get(self.settings.icc_assurance_secret))
+
+    async def _sandbox_card(self, creds: processor.Credentials) -> icc.SandboxCard | None:
+        """The sandbox test card: from the credential file, else from its own vault secret."""
+        card = icc.sandbox_card(creds)
+        if card is not None:
+            return card
+        source = self._secret_source()
+        if source is None:
+            return None
+        return icc.sandbox_card_from_secret(await source.get(self.settings.icc_test_card_secret))
+
+    # -- the provider interface -------------------------------------------------------
+
+    async def preflight(self, purchase: Purchase) -> None:
+        """Every prerequisite, checked before the customer's approval is used."""
+        problems = self.settings.problems()
+        if problems:
+            raise PaymentRefusal("payment_provider_misconfigured", "; ".join(problems), _REMEDY_NOT_ENABLED)
+        principal = self._principal()
+        if self._processor_credentials is None and self._secret_source() is None:
+            raise PaymentRefusal(
+                "payment_prerequisite_missing", "The Visa Acceptance sandbox keys are not configured.",
+                _REMEDY_NOT_ENABLED, missing=["AC_PAYMENT_KEY_VAULT_URL"],
+            )
+        if not self.settings.merchant_url:
+            raise PaymentRefusal(
+                "payment_prerequisite_missing",
+                "No merchant web address is configured, and Visa's credential request requires one.",
+                _REMEDY_NOT_ENABLED, missing=["AC_PAYMENT_MERCHANT_URL"],
+            )
+        self._admit()
+        existing = await ledger.read(purchase.business_ref, principal.user_id)
+        if existing and existing.get("state") in ledger.BLOCKING:
+            raise PaymentRefusal(
+                "payment_outcome_unknown",
+                "An earlier payment for this purchase has no known outcome; it is not repeated.",
+                "Tell the customer the earlier attempt is being reconciled, and not to confirm again.",
+            )
+        if existing and existing.get("state") == ledger.AUTHORIZED:
+            raise PaymentRefusal(
+                "payment_already_authorized",
+                "An earlier payment for this purchase was authorized and is held (not captured). Nothing new "
+                "was sent.",
+                "Tell the customer the earlier payment is authorized and held, not captured, and not to confirm "
+                "again, approve again or start over.",
+            )
+        try:
+            creds = await self._icc_credentials()
+        except (processor.CredentialError, VaultError) as exc:
+            raise PaymentRefusal("payment_processor_unavailable", str(exc), _REMEDY_NOT_ENABLED) from None
+        if creds.request_encryption_key is None:
+            raise PaymentRefusal(
+                "payment_prerequisite_missing",
+                "The signing bundle has no Visa Acceptance request-encryption certificate.",
+                _REMEDY_NOT_ENABLED, missing=["request_encryption_certificate"],
+            )
+        try:
+            card = await self._sandbox_card(creds)
+            assurance = await self._assurance()
+        except VaultError as exc:
+            raise PaymentRefusal("payment_prerequisite_unreadable", str(exc), _REMEDY_NOT_ENABLED) from None
+        if card is None:
+            raise PaymentRefusal(
+                "payment_prerequisite_missing", "No Visa Acceptance sandbox test card is configured.",
+                _REMEDY_NOT_ENABLED, missing=[self.settings.icc_test_card_secret],
+            )
+        if assurance is None:
+            raise PaymentRefusal(
+                "payment_assurance_required",
+                "No passkey result is available for this purchase: neither the customer's own nor Visa's "
+                "sandbox test value.",
+                _REMEDY_NOT_ENABLED, missing=[self.settings.icc_assurance_secret],
+            )
+
+    async def execute(self, purchase: Purchase) -> PaymentOutcome:
+        """Pay for ``purchase``. Called only after a successful preflight and redemption."""
+        principal = self._principal()
+        try:
+            claim = await ledger.claim(
+                business_ref=purchase.business_ref, principal=principal,
+                purchase=purchase.summary(), provider=self.name, recovery=purchase.recovery,
+            )
+        except ledger.NoReplay as exc:
+            return await self._refused_repeat(purchase, principal, exc)
+        except Exception:  # noqa: BLE001 - an unreadable record is an unknown, never a fresh start
+            logger.exception("payments: the purchase record could not be claimed or read")
+            return PaymentOutcome(
+                self.name, False, "unknown", "POSSIBLE",
+                "The payment record for this purchase could not be read, so whether an earlier payment "
+                "for it exists, and holds money, is not known. Nothing new was sent.",
+                code="payment_record_unavailable",
+                references={"ledger": ledger.purchase_doc_id(purchase.business_ref), "newAttempt": "not_sent"},
+                new_attempt=False,
+            )
+        self._recent.append(self._clock())
+        refs = {"ledger": str(claim.doc["id"]), "attempt": str(claim.attempt),
+                "card": "sandbox_test_card", "passkey": icc.SANDBOX_ASSURANCE}
+        client: processor.SandboxClient | None = None
+        try:
+            creds = await self._icc_credentials()
+            card = await self._sandbox_card(creds)
+            assurance = await self._assurance()
+            if card is None or assurance is None:
+                raise icc.IccError("icc_prerequisite_missing", "the sandbox test card or passkey value is missing")
+            refs["passkey"] = assurance.source
+            client = processor.SandboxClient(creds, transport=self._processor_transport,
+                                             timeout_s=self.settings.call_timeout_s, clock=self._clock)
+            from ..config import settings as app_settings
+
+            correlation = str(uuid.uuid4())
+            attempt = _IccAttempt(
+                correlation=correlation,
+                device=icc.device_information(
+                    correlation, application=app_settings().solution_title,
+                    fingerprint_session=(creds.sandbox.get("CYBERSOURCE_SANDBOX_FINGERPRINT_SESSION_ID")
+                                         or SecretValue("")).reveal(),
+                ),
+                consumer=self._consumer_reference(principal),
+            )
+            enrollment = await self._icc_enrollment(client, claim, principal, card, assurance, attempt, refs)
+            if isinstance(enrollment, PaymentOutcome):
+                return enrollment
+            instruction = await self._icc_instruction(client, claim, purchase, enrollment, assurance, attempt, refs)
+            if isinstance(instruction, PaymentOutcome):
+                return instruction
+            return await self._icc_issue_authorize_report(client, claim, purchase, enrollment, instruction, attempt, refs)
+        except (icc.IccError, processor.CredentialError, processor.DestinationError, VaultError) as exc:
+            code = getattr(exc, "code", "") or type(exc).__name__
+            return await self._settle_interrupted(claim, code, "The payment did not complete: " + str(exc), refs)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - an outcome, never a retry
+            logger.exception("payments: unexpected failure during an ICC purchase attempt")
+            return await self._settle_interrupted(
+                claim, "payment_internal_error", "The payment did not complete because of an internal error.", refs,
+            )
+        finally:
+            if client is not None:
+                await _close_client(client)
+
+    @classmethod
+    def _state_after_error(cls, claim: ledger.Claim) -> tuple[str, str]:
+        """As on the Visa rail, from the steps that can move money. The steps before a
+        credential exists — card token, enrollment, purchase intent — cannot: an attempt that
+        stopped among them holds nothing, however they ended."""
+        steps = claim.doc.get("steps") or []
+        money = [s for s in steps if s.get("op") not in cls.PRE_CREDENTIAL_OPS]
+        if claim.doc.get("state") == ledger.AUTHORIZED or money:
+            return VisaSandboxProvider._state_after_error(ledger.Claim({**claim.doc, "steps": money}))
+        if all(s.get("state") == "not_executed" for s in steps):
+            return ledger.NOT_SENT, "NONE"
+        return ledger.FAILED_SAFE, "NONE"
+
+    async def _icc_stopped(
+        self, claim: ledger.Claim, outcome: str, code: str, message: str, refs: dict[str, str],
+    ) -> PaymentOutcome:
+        """End an attempt that stopped before any credential existed: nothing was charged."""
+        state = ledger.NOT_SENT if outcome == icc.NOT_EXECUTED else ledger.FAILED_SAFE
+        try:
+            await ledger.settle(claim, state=state, exposure="NONE", failure=code)
+        except Exception:  # noqa: BLE001 - the record still blocks, which is the safe side
+            logger.exception("payments: could not record an ICC attempt that stopped before a credential")
+        status = "not_sent" if state == ledger.NOT_SENT else "failed_safe"
+        return PaymentOutcome(self.name, False, status, "NONE", message, code=code, references=refs)
+
+    async def _icc_step(
+        self, client: processor.SandboxClient, claim: ledger.Claim, op: str, path: str, request: dict[str, Any],
+        *, fingerprint: Any, client_reference: str, refs: dict[str, str],
+    ) -> tuple[str, processor.ProviderAnswer]:
+        """One recorded ICC call: the step is written before it is sent, and its answer after."""
+        step = await ledger.begin_step(claim, op, request_fingerprint=ledger.fingerprint(fingerprint),
+                                       client_reference=client_reference)
+        answer = await icc.call(client, op, path, request)
+        outcome = icc.outcome(answer)
+        fields: dict[str, Any] = {"delivery": answer.delivery, "httpStatus": answer.status,
+                                  "correlation": answer.correlation_id or "", "reason": icc.reason(answer)}
+        status = icc.answer_status(answer.body)
+        if status:
+            fields["answerStatus"] = status
+        if outcome != icc.SUCCEEDED:
+            fields["providerError"] = icc.error_text(answer)
+            logger.warning("payments: ICC %s ended %s (HTTP %s, correlation %s): %s", op, outcome, answer.status,
+                           answer.correlation_id or "none", fields["providerError"] or answer.error or "no detail")
+        await ledger.end_step(claim, step, state=outcome, **fields)
+        if answer.correlation_id:
+            refs["visaCorrelation"] = answer.correlation_id
+        return outcome, answer
+
+    async def _icc_enrollment(
+        self, client: processor.SandboxClient, claim: ledger.Claim, principal: PaymentPrincipal,
+        card: icc.SandboxCard, assurance: icc.Assurance, attempt: _IccAttempt, refs: dict[str, str],
+    ) -> dict[str, Any] | PaymentOutcome:
+        """The consumer's enrolled card: reused while it stays valid, else tokenized and enrolled now."""
+        doc_id = enrollment_doc_id(attempt.consumer)
+        existing = await store.read(ledger.CONTAINER, doc_id, principal.user_id)
+        if (
+            existing and existing.get("kind") == self.ENROLLMENT_KIND and existing.get("state") == "active"
+            and same_owner(existing.get("owner"), principal, same_session=False)
+            and existing.get("cardLast4") == card.last4 and existing.get("merchant") == self._merchant_ref()
+            and icc.safe_id(existing.get("instrumentIdentifierId"))
+        ):
+            refs["enrollment"] = "reused"
+            return existing
+        request = icc.tokenize_request(card)
+        outcome, answer = await self._icc_step(
+            client, claim, "tokenize", icc.TMS_TOKENIZE, request,
+            fingerprint={"card": card.last4, "expiry": f"{card.month}/{card.year}"},
+            client_reference=attempt.correlation, refs=refs,
+        )
+        request.clear()
+        if outcome != icc.SUCCEEDED:
+            return await self._icc_stopped(
+                claim, outcome, "icc_tokenization_" + ("refused" if outcome == icc.NOT_EXECUTED else "unknown"),
+                "Visa Acceptance did not tokenize the sandbox test card, so nothing was sent to Visa and nothing "
+                "was charged.", refs)
+        tokenized_card, instrument = icc.tokenized_card(answer.body)
+        request = icc.enrollment_request(correlation=attempt.correlation, device=attempt.device,
+                                         consumer=attempt.consumer, instrument=instrument, assurance=assurance,
+                                         now=int(self._clock()))
+        outcome, answer = await self._icc_step(
+            client, claim, "enroll", icc.ICC_TOKENS, request,
+            fingerprint={"instrument": instrument, "consumer": attempt.consumer, "passkey": assurance.source},
+            client_reference=attempt.correlation, refs=refs,
+        )
+        if outcome != icc.SUCCEEDED:
+            return await self._icc_stopped(
+                claim, outcome, "icc_enrollment_" + ("refused" if outcome == icc.NOT_EXECUTED else "unknown"),
+                "Visa did not enroll the card for agent payments, so no purchase intent was created and nothing "
+                "was charged.", refs)
+        status = icc.answer_status(answer.body)
+        if status and status != "ACTIVE":
+            return await self._icc_stopped(
+                claim, icc.NOT_EXECUTED, "icc_enrollment_" + status.lower(),
+                "Visa enrolled the card but has not activated it for agent payments, so nothing was charged.", refs)
+        doc = {
+            "id": doc_id, "userId": principal.user_id, "kind": self.ENROLLMENT_KIND, "state": "active",
+            "owner": principal.owner(), "consumer": attempt.consumer, "merchant": self._merchant_ref(),
+            "instrumentIdentifierId": instrument, "tokenizedCardId": tokenized_card, "cardLast4": card.last4,
+            "assurance": assurance.source, "correlation": attempt.correlation, "enrollmentStatus": status or "ACTIVE",
+            "enrolledAt": self._clock(),
+        }
+        try:
+            await ledger.save_record(doc)
+        except Exception:  # noqa: BLE001 - the enrollment stands; the next purchase enrolls again
+            logger.exception("payments: could not keep the ICC enrollment for reuse")
+        refs["enrollment"] = "new"
+        return doc
+
+    def _merchant_ref(self) -> str:
+        """Which merchant account an enrollment belongs to, without naming it."""
+        return "m-" + hashlib.sha256(f"{self.settings.icc_host}|{self._merchant()['name']}".encode("utf-8")).hexdigest()[:12]
+
+    async def _icc_instruction(
+        self, client: processor.SandboxClient, claim: ledger.Claim, purchase: Purchase, enrollment: dict[str, Any],
+        assurance: icc.Assurance, attempt: _IccAttempt, refs: dict[str, str],
+    ) -> dict[str, Any] | PaymentOutcome:
+        """The purchase intent: one mandate, limited to the approved total, valid for minutes."""
+        mandate = f"mdt-{claim.transaction_reference}"
+        now = int(self._clock())
+        expires = now + self.settings.icc_mandate_ttl_s
+        request = icc.instruction_request(
+            correlation=attempt.correlation, device=attempt.device, consumer=attempt.consumer,
+            instrument=str(enrollment["instrumentIdentifierId"]), assurance=assurance, mandate_id=mandate,
+            amount=purchase.amount, currency=purchase.currency, expires_at=expires,
+            description=purchase.description, now=now,
+        )
+        outcome, answer = await self._icc_step(
+            client, claim, "instruction", icc.ICC_INSTRUCTIONS, request,
+            fingerprint={"mandate": mandate, "amount": purchase.amount, "currency": purchase.currency,
+                         "expires": expires},
+            client_reference=mandate, refs=refs,
+        )
+        if outcome != icc.SUCCEEDED:
+            return await self._icc_stopped(
+                claim, outcome, "icc_instruction_" + ("refused" if outcome == icc.NOT_EXECUTED else "unknown"),
+                "Visa did not create the purchase intent, so no payment credential was issued and nothing was "
+                "charged.", refs)
+        instruction = icc.instruction_id(answer.body)
+        if not instruction:
+            raise icc.IccError("instruction_answer_incomplete", "the purchase intent answer has no instruction id")
+        refs["instructionId"] = instruction
+        return {"instructionId": instruction, "mandateId": mandate, "expiresAt": expires}
+
+    async def _icc_issue_authorize_report(
+        self, client: processor.SandboxClient, claim: ledger.Claim, purchase: Purchase, enrollment: dict[str, Any],
+        instruction: dict[str, Any], attempt: _IccAttempt, refs: dict[str, str],
+    ) -> PaymentOutcome:
+        """Credential, authorization and confirmation: the Visa rail's sequence over ICC."""
+        merchant = self._merchant()
+        transaction_ref = claim.transaction_reference
+        refs["transactionReference"] = transaction_ref
+        instrument = str(enrollment["instrumentIdentifierId"])
+        request = icc.credentials_request(
+            correlation=attempt.correlation, instrument=instrument, reference=transaction_ref,
+            mandate_id=instruction["mandateId"], amount=purchase.amount, currency=purchase.currency,
+            merchant=merchant, cryptogram_type=self.settings.icc_cryptogram_type,
+        )
+        outcome, answer = await self._icc_step(
+            client, claim, "issue_credentials", icc.instruction_path(instruction["instructionId"], "credentials"),
+            request, fingerprint=request, client_reference=transaction_ref, refs=refs,
+        )
+        if outcome == icc.NOT_EXECUTED:
+            await ledger.settle(claim, state=ledger.NOT_SENT, exposure="NONE")
+            return PaymentOutcome(self.name, False, "not_sent", "NONE",
+                                  "Visa did not issue a payment credential; nothing was charged.",
+                                  code="credential_not_issued", references=refs)
+        if outcome != icc.SUCCEEDED:
+            await ledger.settle(claim, state=ledger.UNKNOWN, exposure="NONE")
+            return PaymentOutcome(self.name, False, "unknown", "NONE",
+                                  "It is not known whether Visa issued the payment credential. Nothing was charged "
+                                  "with it, and it is not requested again.",
+                                  code="credential_outcome_unknown", references=refs)
+        try:
+            issued = icc.issued_credential(answer.body)
+        except icc.IccError as exc:
+            await ledger.settle(claim, state=ledger.FAILED_SAFE, exposure="NONE", failure=exc.code)
+            return PaymentOutcome(self.name, False, "failed_safe", "NONE",
+                                  "The issued credential could not be read, so it was not used; nothing was charged.",
+                                  code=exc.code, references=refs)
+        finally:
+            answer.body = None
+        if issued.dynamic_data_id:
+            refs["dynamicDataId"] = issued.dynamic_data_id
+        credential = issued.credential
+        payload_to_send = processor.network_token_authorization(
+            reference=transaction_ref, amount=purchase.amount, currency=purchase.currency, credential=credential,
+        )
+        fingerprint = ledger.fingerprint({
+            "reference": transaction_ref, "amount": purchase.amount, "currency": purchase.currency,
+            "attempt": claim.attempt,
+        })
+        try:
+            step = await ledger.begin_step(claim, "authorize", request_fingerprint=fingerprint,
+                                           client_reference=transaction_ref)
+            answer_p = await processor.authorize(client, payload_to_send)
+        finally:
+            payload_to_send.clear()
+            del credential, issued
+        result = processor.classify_authorization(answer_p)
+        state, status, exposure, message = self._money_after_authorization(result)
+        if result.transaction_id:
+            refs["processorTransactionId"] = result.transaction_id
+        owes_report = status in ("authorized", "declined")
+        report_inputs = ledger.report_inputs(
+            instructionId=instruction["instructionId"], transactionReferenceId=transaction_ref,
+            transactionStatus="APPROVED" if result.state == "AUTHORIZED" else "DECLINED",
+            amount=purchase.amount, currency=purchase.currency,
+            responseCode=result.response_code, authorizationCode=result.approval_code,
+            orderId=purchase.business_ref,
+            orderStatus="COMPLETED" if result.state == "AUTHORIZED" else "CANCELLED",
+            merchantName=merchant["name"], processedAt=str(int(self._clock())),
+            clientCorrelationId=attempt.correlation, instrumentIdentifierId=instrument,
+            dynamicDataId=refs.get("dynamicDataId", ""),
+        ) if owes_report else {}
+        try:
+            await ledger.end_step(claim, step, state=result.state.lower(), exposure=result.exposure,
+                                  processorTransactionId=result.transaction_id, reason=result.reason,
+                                  correlation=answer_p.correlation_id, httpStatus=answer_p.status)
+        except Exception:  # noqa: BLE001 - the stored record still blocks; see _state_after_error
+            logger.exception("payments: could not record the authorization's answer")
+        try:
+            await ledger.settle(claim, state=state, exposure=exposure,
+                                processorTransactionId=result.transaction_id,
+                                report="pending" if owes_report else "not_applicable",
+                                **({"reportInputs": report_inputs} if report_inputs else {}))
+        except Exception:  # noqa: BLE001 - as above
+            logger.exception("payments: could not record the payment's state")
+        report = "not_applicable"
+        if owes_report:
+            report = await self._report_once(None, claim, report_inputs, earlier=None, by="inline")  # type: ignore[arg-type]
+        refs["report"] = report
+        return PaymentOutcome(self.name, False, status, exposure, message,
+                              code=(result.reason or "").lower(), references=refs)
+
+    @staticmethod
+    def _money_after_authorization(result: processor.ProcessorResult) -> tuple[str, str, str, str]:
+        if result.state == "AUTHORIZED":
+            return (ledger.AUTHORIZED, "authorized", "HELD",
+                    "Authorized at the Visa Acceptance sandbox through Visa Intelligent Commerce Connect (not "
+                    "captured), with Visa's sandbox test card and sandbox passkey value.")
+        if result.exposure == "NOT_AUTHORIZED":
+            return ledger.DECLINED, "declined", "NOT_AUTHORIZED", "The payment was declined; nothing is held."
+        if result.state == "NOT_SENT":
+            return ledger.NOT_SENT, "not_sent", "NONE", "The authorization was not sent; nothing was charged."
+        return (ledger.UNKNOWN, "unknown", result.exposure,
+                "The payment's outcome is not known. It is not attempted again; it is reconciled from the "
+                "processor's records.")
+
+    async def _report(
+        self, session: McpSession | None, claim: ledger.Claim, inputs: dict[str, str], *,
+        earlier: int | None = None, acquisition: str,
+    ) -> str:
+        """The confirmation of the processor's real outcome, over ICC, under ``acquisition``. One attempt.
+
+        The same discipline as the Visa rail's report: sent only after its step is recorded on
+        the version the acquisition produced, and an uncertain report never sent again.
+        """
+        held = ledger.holder(claim.doc, earlier)
+        if held.get("report") != "reporting" or (held.get("reportAcquisition") or {}).get("id") != acquisition:
+            return "report_in_progress"
+        client_reference = uuid.uuid4().hex
+        client: processor.SandboxClient | None = None
+        try:
+            request = icc.confirmation_request(inputs)
+            path = icc.instruction_path(inputs["instructionId"], "confirmations")
+            creds = await self._icc_credentials()
+            client = processor.SandboxClient(creds, transport=self._processor_transport,
+                                             timeout_s=self.settings.call_timeout_s, clock=self._clock)
+        except Exception:  # noqa: BLE001 - nothing was recorded or sent; the report stays owed
+            logger.exception("payments: the confirmation could not be prepared; it was not sent")
+            if client is not None:
+                await _close_client(client)
+            return await self._release_report(claim, earlier=earlier, acquisition=acquisition,
+                                              client_reference=client_reference, lost=False)
+        try:
+            try:
+                step = await ledger.begin_step(claim, "report", request_fingerprint=ledger.fingerprint(request),
+                                               client_reference=client_reference, earlier=earlier)
+            except Exception as exc:  # noqa: BLE001 - not recorded on this actor's version, so not sent
+                logger.warning("payments: the report step was not recorded; the report was not sent", exc_info=True)
+                return await self._release_report(claim, earlier=earlier, acquisition=acquisition,
+                                                  client_reference=client_reference,
+                                                  lost=isinstance(exc, store.PreconditionFailed))
+            try:
+                answer = await icc.call(client, "report", path, request)
+                outcome = icc.outcome(answer)
+                delivery, status, correlation = answer.delivery, answer.status, answer.correlation_id or ""
+            except Exception:  # noqa: BLE001 - it may have left; an uncertain report is never resent
+                logger.exception("payments: the confirmation call failed after it was recorded")
+                outcome, delivery, status, correlation = icc.UNKNOWN, processor.SENT_UNKNOWN, None, ""
+        finally:
+            await _close_client(client)
+        report = {icc.SUCCEEDED: "reported", icc.NOT_EXECUTED: "not_reported"}.get(outcome, "report_" + outcome)
+
+        def finish(doc: dict[str, Any]) -> None:
+            reporting = ledger.holder(doc, earlier)
+            reporting["steps"][step].update({k: v for k, v in {
+                "state": outcome, "endedAt": time.time(), "delivery": delivery, "httpStatus": status,
+                "correlation": correlation}.items() if v is not None})
+            reporting["report"] = report
+
+        try:
+            await ledger.commit(claim, finish)
+        except Exception:  # noqa: BLE001 - the step stays dispatching, which is never sent again
+            logger.exception("payments: could not record the confirmation's answer (%s, correlation %s)",
+                             report, correlation or "none")
+        return report
+
+    async def deliver_owed_report(self, business_ref: str) -> dict[str, Any]:
+        """As on the Visa rail — manual, owner-checked, one report per call — over ICC."""
+        principal = self._principal()
+        doc = await ledger.read(business_ref, principal.user_id)
+        if not doc or not same_owner(doc.get("owner"), principal, same_session=False):
+            return {"delivered": False, "reason": "not_found"}
+        if doc.get("state") == ledger.DISPATCHING:
+            return {"delivered": False, "reason": "attempt_in_progress", "attempt": int(doc.get("attempt") or 1)}
+        slots: list[tuple[int | None, dict[str, Any]]] = [
+            (i, e) for i, e in enumerate(doc.get(ledger.EARLIER_REPORTS) or []) if isinstance(e, dict)
+        ] + [(None, doc)]
+        verdicts = [(earlier, holder, self._undeliverable(holder)) for earlier, holder in slots]
+        ready = [(earlier, holder) for earlier, holder, why in verdicts if not why]
+        if not ready:
+            owed = [(holder, why) for _, holder, why in verdicts if holder.get("report") in ledger.REPORT_OUTSTANDING]
+            holder, why = owed[0] if owed else (doc, verdicts[-1][2])
+            return {"delivered": False, "reason": why, "report": str(holder.get("report") or ""),
+                    "attempt": int(holder.get("attempt") or 1)}
+        earlier, holder = ready[0]
+        report, attempt, inputs = str(holder["report"]), int(holder.get("attempt") or 1), dict(holder["reportInputs"])
+        outcome = await self._report_once(None, ledger.Claim(doc), inputs, earlier=earlier, by="manual")  # type: ignore[arg-type]
+        if outcome == "report_in_progress":
+            return {"delivered": False, "reason": "report_in_progress", "report": report, "attempt": attempt}
+        return {"delivered": outcome == "reported", "report": outcome, "attempt": attempt, "remaining": len(ready) - 1}
+
+    # -- the MCP-only operations of the Visa rail do not exist here -------------------
+
+    async def discover(self, *, conversation: str = "") -> dict[str, Any]:
+        return {"rail": self.name, "discovery": "not_applicable"}
+
+    async def create_instruction(self, *, hold: dict[str, Any], evidence: AssuranceEvidence | None) -> dict[str, Any]:
+        raise AssuranceError("payment_rail_icc", "On this rail the purchase intent is created after approval.")
+
+    async def cancel_instruction(self, *, hold_id: str, evidence: AssuranceEvidence | None) -> dict[str, Any]:
+        raise AssuranceError("payment_rail_icc", "On this rail no purchase intent exists before approval.")
+
+
 _provider: Any = None
 
 #: The rails whose every payment has a payment record, written before anything is sent, under
 #: the purchase's business reference. For a purchase on one of them the record is the
 #: authority on its money, and an absent record is an unknown outcome, not a payment that
 #: never happened.
-RECORD_KEEPING_RAILS = frozenset({VisaSandboxProvider.name})
+RECORD_KEEPING_RAILS = frozenset({VisaSandboxProvider.name, IccSandboxProvider.name})
 
 
 def keeps_records(rail_name: str) -> bool:
@@ -2304,6 +2906,7 @@ def get_provider() -> Any:
         _provider = (
             SimulatedProvider() if chosen == SIMULATED
             else VisaSandboxProvider() if chosen == VISA_SANDBOX
+            else IccSandboxProvider() if chosen == VISA_ICC
             else RefusingProvider()
         )
     return _provider
@@ -2329,6 +2932,9 @@ async def intake_assurance(*, hold_id: str, intent: str, result: dict[str, Any])
         return {"accepted": False, "code": code, "message": message}
 
     rail = get_provider()
+    if isinstance(rail, IccSandboxProvider):
+        return refused("assurance_not_taken_on_icc",
+                       "This rail takes no browser ceremony result: its purchase intent is created after approval.")
     if not isinstance(rail, VisaSandboxProvider):
         return refused("payment_rail_not_visa", "This deployment does not use the Visa rail.")
     try:

@@ -1804,6 +1804,10 @@ async def confirm_checkout(confirmation_id: str, cart_id: str | None = None) -> 
                 "This is a sandbox order: no merchant was contacted, no payment was taken "
                 "and nothing ships."
                 if payment.simulated else
+                "The payment was authorized through Visa Intelligent Commerce Connect at the Visa "
+                "Acceptance sandbox, with Visa's sandbox test card and sandbox passkey value, and "
+                "not captured. No merchant was contacted and nothing ships."
+                if payment.provider == "visa_icc" else
                 "The payment was authorized in the Visa and Cybersource sandbox and not "
                 "captured. No merchant was contacted and nothing ships."
             )

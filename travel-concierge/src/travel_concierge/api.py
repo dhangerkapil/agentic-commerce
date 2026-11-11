@@ -433,7 +433,7 @@ def create_app() -> FastAPI:
         version=boot.application_version,
         description=(
             "Agentic commerce on Microsoft Foundry. All inventory, pricing and "
-            "bookings are simulated; no supplier is contacted and no payment is taken."
+            f"bookings are simulated; no supplier is contacted and {payments.payment_disclosure()}."
         ),
         lifespan=lifespan,
     )
@@ -656,7 +656,7 @@ def create_app() -> FastAPI:
             "payments": payments.summary(),
             "disclaimer": (
                 "Sandbox. Inventory, prices and bookings are generated — no supplier "
-                "is contacted and no payment is taken."
+                f"is contacted and {payments.payment_disclosure()}."
             ),
             # What the feedback controls should ask and what shape they take. Served
             # rather than hard-coded in the client so that adding a metric is one
