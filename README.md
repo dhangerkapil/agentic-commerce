@@ -217,8 +217,11 @@ written, and that the console counted missing verdicts as passed checks. Fixed:
 
 The [corrections record](docs/12-decision1-rollout-and-evaluation.md#phase-1-acceptance-corrections-2026-10-22)
 lists each finding, change and test. The presenter path is the
-[demo runbook](docs/DEMO-RUNBOOK.md). Everything is simulated: no payment, card, payment-network or
-processor operation exists in this PoC.
+[demo runbook](docs/DEMO-RUNBOOK.md). Inventory, prices, orders and bookings are simulated, and in this
+phase no payment, card, payment-network or processor operation existed. Since 11 November 2026 the deployed
+demos pay through Visa Intelligent Commerce Connect's sandbox with Visa Acceptance's published test card,
+authorized and never captured; no customer card is collected and no money moves
+([docs/13](docs/13-visa-prerequisites.md#icc-sandbox-build-11-november-2026)).
 The rest of this section describes the first estate.
 
 Both solutions implement the supplied Decision-model reference pattern: a real

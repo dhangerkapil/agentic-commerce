@@ -266,9 +266,15 @@ test behind it, which is not a coincidence.
 > a network security perimeter that admits this subscription's identities instead
 > ([docs/09](docs/09-deployment.md#store-access-through-a-network-security-perimeter-2026-11-06)). Each solution's API identity holds
 > Key Vault Secrets User and Crypto User on it and nothing else; the hosted agents hold
-> nothing, since a demo identity is refused before any vault read. Names reach the
+> nothing, and they have no payment settings, so they stay on the simulated rail. Names reach the
 > containers through azd variables (`AC_PAYMENT_KEY_VAULT_URL`, `AC_VISA_ORG_ID`,
 > `AC_VISA_SIGNER_KEY_NAME`). Only the signing key is non-exportable: it signs inside the
 > vault and its private half never leaves it. Every other secret value is read by the API's
 > own identity into the trusted backend's memory for the call that needs it, and is never
-> written to a log, the ledger, the model or the browser.
+> written to a log, the ledger, the model or the browser. Since 2026-11-11 the vault also
+> holds the two sandbox values the Visa ICC rail uses: `icc-sandbox-test-card`, one of Visa
+> Acceptance's published test cards for network-token provisioning, and
+> `icc-sandbox-assurance`, Visa's sandbox passkey value. Neither is
+> a customer's; both were written through the management plane, since the data plane is
+> reachable only through the perimeter
+> ([docs/09](docs/09-deployment.md#payment-rail-visa-icc-sandbox-2026-11-11)).

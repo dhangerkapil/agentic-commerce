@@ -867,6 +867,58 @@ Verified after the change:
 
 A browser that already paused keeps that state in the tab's session storage. Use **Check status** once the store is reachable, or open the link in a new tab.
 
+### Payment rail: Visa ICC sandbox (2026-11-11)
+
+Both demos pay through Visa Intelligent Commerce Connect (ICC) in Visa's sandbox. Both APIs now
+select `AC_PAYMENT_PROVIDER=visa_icc`, on the Container Apps and in each azd environment. After the shopper or
+traveller approves the exact total, the API pays it in Visa's sandbox with Visa Acceptance's published test card
+and Visa's sandbox passkey value, authorized and never captured. What the rail does and what the sandbox
+answered: [docs/13](13-visa-prerequisites.md#icc-sandbox-build-11-november-2026).
+
+| Setting or secret | Here | Note |
+|---|---|---|
+| `AC_PAYMENT_PROVIDER` | `visa_icc` | `simulated` switches back; nothing else changes |
+| `AC_PAYMENT_MERCHANT_URL` | each app's own address | Visa refuses a credential request without it. Empty in the template means the app's own `https://<app>.<environment domain>` |
+| `AC_PAYMENT_KEY_VAULT_URL` | the shared payment vault | Unchanged. Both API identities already hold Key Vault Secrets User on it |
+| `icc-sandbox-test-card` (vault secret) | a published Visa Acceptance test card for network-token provisioning | Expires at the end of December 2026 |
+| `icc-sandbox-assurance` (vault secret) | Visa's sandbox passkey value | Sandbox only |
+| `AC_ICC_HOST`, `AC_ICC_CRYPTOGRAM_TYPE`, `AC_ICC_MANDATE_TTL_S`, `AC_ICC_MAX_PURCHASES_PER_HOUR` | defaults | The credentials' host, `TAVV`, 600 seconds, 30 an hour |
+
+| Decision | Reason |
+|---|---|
+| A third rail, `visa_icc`, beside `simulated` and `visa_sandbox` | ICC is Cybersource REST with request and response encryption, not Visa's MCP server. Built as a subclass, it keeps the Visa rail's ledger, recovery and outcome reporting |
+| The two Container Apps APIs only | They run the agent teams the web demos use. The Foundry-hosted agents have no payment settings and keep the simulated rail |
+| Demo identities may pay, behind an hourly cap | The demos have no sign-in. Every payment uses the sandbox test card, never a shopper's card, and the cap keeps a public page from loading Visa's sandbox |
+| The approval stays the exact total; nothing smaller is authorized | Authorizing less than the shopper approved would break the consent record's promise. A sandbox decline is shown as a decline |
+| REJECTED: Visa's passkey frame in the browser now | A genuine passkey needs a cardholder step in the browser, which this build does not have yet. The sandbox accepts its sandbox passkey value without it |
+| REJECTED: capturing | The authorization proves the issued credential works. Nothing settles, and nothing needs refunding |
+
+Known limits:
+- The Cybersource sandbox declined totals above USD 1,000 (processor response 303) and authorized smaller ones
+  with the same card and flow. A demo that should end in an authorization keeps the total under USD 1,000. A
+  larger total shows the decline path: nothing is ordered or booked, the decline is reported to Visa and the
+  approval is spent.
+- The test card expires at the end of December 2026. After that, every ICC payment is refused until another
+  published card is put in `icc-sandbox-test-card`.
+- The signed credential payload's signature is not verified: Visa has not given the key.
+- Live sandbox calls cannot be made from a laptop: the payment vault is reachable only through the network
+  perimeter. `python -m <package>.payments.icc_probe` runs one sandbox purchase from inside a Container App
+  (`az containerapp exec`) and prints each call's status, correlation ID and answer shape, never a value.
+
+Verified after the change (11 November, UTC):
+- `/api/config` on both APIs reports `visa_icc` with every ICC prerequisite `ok`, as each API's own identity
+  observed it at startup: the vault, the processor credentials, the request-encryption certificate, the test
+  card, the sandbox passkey value and the merchant URL. The disclaimer describes the sandbox authorization.
+- Over each API, a complete journey paid through ICC: a Shopping order (USD 206.10) and a Travel booking
+  (USD 776.30), each authorized and held, its confirmation reported to Visa, and a repeated approval paying
+  nothing.
+- Settings set with `az containerapp update` survived `azd deploy`. The template and the azd environments now
+  carry them, so `azd provision` keeps them too.
+- In the VS Code integrated browser, with the UI's own buttons, one purchase in each app: Shopping order
+  `ORD-9Q5ENC` (USD 428.52, the monitor starter's best match) and Travel booking `AC-VC3YM4` (USD 721.25). The
+  approval card and the receipt showed the ICC wording quoted in the
+  [demo runbook](DEMO-RUNBOOK.md#on-the-icc-rail-since-11-november-2026).
+
 ---
 
 ## What would still have to be proved

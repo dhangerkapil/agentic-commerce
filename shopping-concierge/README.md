@@ -29,8 +29,10 @@ yourself.
 ![Shopping Concierge](../docs/img/ui-shopping-02-recommendation.png)
 
 > **Simulated catalogue.** 144 products across 8 categories, with generated stock,
-> pricing and reviews. Nothing here contacts a real retailer, no payment is taken and
-> no order is real. Every surface that shows money says so.
+> pricing and reviews. Nothing here contacts a real retailer and no order is real. On the
+> simulated rail no payment is taken; on the Visa ICC sandbox rail, which the deployed demo
+> selects, the approved total is authorized in Visa's sandbox with Visa Acceptance's test
+> card and never captured. Every surface that shows money says which.
 
 The customer view keeps the conversation and cart visible, stacking customer panels
 on smaller screens. Agent activity and tool diagnostics are available through

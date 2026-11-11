@@ -29,7 +29,9 @@ produced by a command in this repository that you can run yourself.
 
 > **Simulated inventory.** Flights, hotels, activities, prices and bookings are
 > generated from a local catalogue of 18 destinations. Nothing here contacts a real
-> travel supplier and no booking is real. Every surface that shows money says so.
+> travel supplier and no booking is real. On the Visa ICC sandbox rail, which the deployed
+> demo selects, the approved total is authorized in Visa's sandbox with Visa Acceptance's
+> test card and never captured. Every surface that shows money says so.
 
 The customer view keeps the conversation and itinerary visible, stacking them on
 smaller screens. Agent activity and tool diagnostics are available through **Details**.
