@@ -288,6 +288,10 @@ carries the command that produces it, and
 
 ## Reading order
 
+- **Presenter showing the solution to a customer:**
+  [`docs/14-customer-demo-runbook.md`](docs/14-customer-demo-runbook.md), the story, each app's Azure architecture
+  with Visa Intelligent Commerce Connect, the click-by-click demo with what to say, straight answers, recovery and
+  the evidence, with sources.
 - **Presenter demonstrating the deployed UIs:** [`docs/DEMO-RUNBOOK.md`](docs/DEMO-RUNBOOK.md),
   the click-by-click path for both apps with expected results and safe recovery.
 - **Stakeholder, ten minutes:** the executive overview above, then

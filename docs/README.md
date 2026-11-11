@@ -32,6 +32,10 @@ source from the already-deployed D136 candidates.
 | 11 | [Decision-1 multi-agent integration](11-decision1-multi-agent-plan.md) | Both specialist compositions, typed numerical decisions, configuration, evidence and cloud rollout gates |
 | 12 | [Decision-1 rollout and evaluation](12-decision1-rollout-and-evaluation.md) | Current local results, exact cloud blockers, manual datasets, saved-event scoring, request budgets and new editable flows |
 | 13 | [Visa prerequisites](13-visa-prerequisites.md) | What is built and verified for Visa — the Intelligent Commerce Connect sandbox rail (live since 11 November 2026) and the Visa Intelligent Commerce MCP rail (offline) — and what is still needed from Visa |
+| 14 | [Customer demo runbook](14-customer-demo-runbook.md) | How to show both concierges to a customer who has never seen them: the story, the architecture of each app with Visa Intelligent Commerce Connect, the click-by-click demo and what to say, straight answers, recovery, and the evidence from 11 November 2026, with sources |
+
+The presenter's engineering runbook, with every rehearsal and check behind it, is [DEMO-RUNBOOK.md](DEMO-RUNBOOK.md);
+the customer-facing deck and films are in [`showcase/`](showcase/README.md).
 
 Architecture diagrams live in [`../architectures/`](../architectures/) and are
 referenced from here rather than duplicated.

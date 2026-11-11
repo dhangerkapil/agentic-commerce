@@ -1,0 +1,177 @@
+Every purchase journey through the deployed apps on the Visa ICC sandbox rail, 11 November 2026: the record behind
+docs/14-customer-demo-runbook.md part 6 and the decks' "30 purchases authorized".
+
+Where:     the two deployed Container Apps web APIs, demo identities (one new identity per journey), no sign-in.
+How:       over the API with the messages the UI's buttons send (or the typed request shown), and in the browser where marked.
+           Each authorized payment used Visa Acceptance's published test card and Visa's sandbox passkey value, and was never captured.
+           After each approval the same approval was sent once more ('repeat approval').
+Redacted:  single-use confirmation ids read cnf-…; demo identities and session ids are omitted.
+Times:     each block's start time is UTC; 'turns' lists each turn's duration in seconds, as the client measured it.
+
+Started 2026-11-11T05:27:53+00:00
+  shopping "A laptop for video editing under $2,000"
+           total $1,464.70 | declined by the processor sandbox: no order or booking, nothing held, the decline reported to Visa
+           repeat approval: paid nothing; the approval was spent, so a new checkout was needed
+           turns: 20.5, 10.5, 11.6, 18.2, 12.2
+  travel   "Five days in Lisbon from Barcelona in November, under $2,000, no red-eyes" (the earlier starter; the agent priced it for two)
+           total $1,158.49 | declined by the processor sandbox: no order or booking, nothing held, the decline reported to Visa
+           repeat approval: paid nothing; the approval was spent, so a new checkout was needed
+           turns: 75.5, 15.2, 16.2, 13.1
+
+Started 2026-11-11T05:35:16+00:00
+  shopping "Wireless noise-cancelling headphones under $300"
+           total $124.72 | ORD-SDT7SX authorized HELD
+           repeat approval: answered from the record; paid nothing, no second order
+           turns: 22.9, 13.4, 12.7, 15.2, 3.9
+  travel   "Three days in Porto from Lisbon in November for one traveller, under $800, no red-eyes"
+           total — | nothing prepared: the agent said Porto is not in the simulated catalogue and offered alternatives
+           repeat approval: nothing to approve; nothing booked
+           turns: 17.4, 3.6, 4.1, 3.8
+
+Started 2026-11-11T05:50:47+00:00
+  shopping "A monitor for a small desk I can dock a laptop to, under $450"
+           total $206.10 | ORD-G83BBT authorized HELD
+           repeat approval: answered from the record; paid nothing, no second order
+           turns: 28.2, 15.6, 12.2, 17.7, 11
+  travel   "Three days in Barcelona from Lisbon in November for one traveller, under $800, no red-eyes"
+           total $776.30 | AC-3DDR3H authorized HELD
+           repeat approval: answered from the record (AC-3DDR3H); paid nothing, no second booking
+           turns: 66.5, 14.1, 13.9, 9.3
+
+Started 2026-11-11T06:29:38+00:00
+  shopping "A cappuccino machine for a small kitchen, under $700 including tax and delivery"
+           total $596.70 | ORD-LFS2EQ authorized HELD
+           repeat approval: answered from the record; paid nothing, no second order
+           turns: 93.3, 8.3, 29.1, 16.8, 12
+  shopping "A cappuccino machine for a small kitchen, under $700 including tax and delivery"
+           total $900.50 | ORD-QERETY authorized HELD
+           repeat approval: answered from the record; paid nothing, no second order
+           turns: 56.5, 8.1, 11.9, 15.7, 12.8
+  shopping "A monitor for a small desk I can dock a laptop to, under $450"
+           total $428.52 | ORD-SG43KV authorized HELD
+           repeat approval: answered from the record; paid nothing, no second order
+           turns: 20.5, 12.5, 17.2, 14.7, 11.5
+  shopping "A monitor for a small desk I can dock a laptop to, under $450"
+           total $292.90 | ORD-P7CEHQ authorized HELD
+           repeat approval: answered from the record; paid nothing, no second order
+           turns: 22.9, 14.5, 11.4, 14.8, 3.6
+
+Started 2026-11-11T06:29:38+00:00
+  travel   "Five days in Lisbon from Barcelona in November for one, under $2,000, no red-eyes"
+           total — | stopped by a Decision-1 check before anything was created
+           turns: 64.4, 7.2, 5.3, 3.6
+  travel   "Five days in Lisbon from Barcelona in November for one, under $2,000, no red-eyes"
+           total $839.06 | AC-TUUETD authorized HELD
+           repeat approval: answered from the record (AC-TUUETD); paid nothing, no second booking
+           turns: 71.2, 15.6, 17, 5.2
+  travel   "Edinburgh from Lisbon, 10 to 14 May 2027, just me — history and walking, around $2,300"
+           total $1,179.58 | declined by the processor sandbox: no order or booking, nothing held, the decline reported to Visa
+           repeat approval: paid nothing; the approval was spent, so a new checkout was needed
+           turns: 60.8, 14.3, 15.9, 7.8
+  travel   "Edinburgh from Lisbon, 10 to 14 May 2027, just me — history and walking, around $2,300"
+           total $1,179.58 | declined by the processor sandbox: no order or booking, nothing held, the decline reported to Visa
+           repeat approval: paid nothing; the approval was spent, so a new checkout was needed
+           turns: 61.7, 35, 17.9, 10.6
+
+Started 2026-11-11T06:38:17+00:00
+  shopping "Noise-cancelling headphones for long flights, under $300"
+           total $200.67 | ORD-MQLG82 authorized HELD
+           repeat approval: answered from the record; paid nothing, no second order
+           turns: 16.1, 13.2, 10.6, 14.3, 4.6
+
+Started 2026-11-11T06:38:17+00:00
+  travel   "A long weekend in Barcelona from Lisbon in November, just me, around $1,600, no red-eyes"
+           total $508.49 | AC-TKK4NV authorized HELD
+           repeat approval: answered from the record (AC-TKK4NV); paid nothing, no second booking
+           turns: 61.5, 15.5, 14, 3.3
+  travel   "Four days in Marrakech from Lisbon in March, just me, markets and food, under $1,500"
+           total $667.38 | AC-J9CRNC authorized HELD
+           repeat approval: answered from the record (AC-J9CRNC); paid nothing, no second booking
+           turns: 66.9, 17.1, 15.3, 3.8
+
+Started 2026-11-11T06:41:44+00:00
+  travel   "Edinburgh from Lisbon, 10 to 12 May 2027, just me — history and walking, around $1,500"
+           total $833.27 | AC-K4ADMJ authorized HELD
+           repeat approval: answered from the record (AC-K4ADMJ); paid nothing, no second booking
+           turns: 60.5, 32.4, 13.4, 3.9
+  travel   "A long weekend in Barcelona from Madrid in April, just me, budget $1,500"
+           total $511.28 | AC-XAN7N7 authorized HELD
+           repeat approval: answered from the record (AC-XAN7N7); paid nothing, no second booking
+           turns: 89.6, 14.4, 15.6, 4.4
+
+Started 2026-11-11T07:03:03+00:00
+  travel   "Edinburgh from Lisbon, 10 to 12 May 2027, just me — history and walking, around $1,500"
+           total $792.97 | AC-PQFEHN authorized HELD
+           repeat approval: answered from the record (AC-PQFEHN); paid nothing, no second booking
+           turns: 66.7, 16.6, 18.8, 5
+  travel   "Edinburgh from Lisbon, 10 to 12 May 2027, just me — history and walking, around $1,500"
+           total $788.42 | AC-WYPNCR authorized HELD
+           repeat approval: answered from the record (AC-WYPNCR); paid nothing, no second booking
+           turns: 55.5, 14.7, 16, 4.5
+  travel   "Edinburgh from Lisbon, 10 to 12 May 2027, just me — history and walking, around $1,500"
+           total $788.42 | AC-KVMXTM authorized HELD
+           repeat approval: answered from the record (AC-KVMXTM); paid nothing, no second booking
+           turns: 63.1, 16.5, 16.4, 4.2
+  travel   "A long weekend in Barcelona from Madrid in April, just me, budget $1,500"
+           total $482.14 | AC-EUQQGF authorized HELD
+           repeat approval: answered from the record (AC-EUQQGF); paid nothing, no second booking
+           turns: 51.9, 13.3, 14.7, 4.8
+  travel   "A long weekend in Barcelona from Madrid in April, just me, budget $1,500"
+           total $833.61 | AC-AJRC9Y authorized HELD
+           repeat approval: answered from the record (AC-AJRC9Y); paid nothing, no second booking
+           turns: 61.7, 45.7, 15.5, 3.8
+  travel   "A long weekend in Barcelona from Madrid in April, just me, budget $1,500"
+           total $511.28 | AC-QCEJEA authorized HELD
+           repeat approval: answered from the record (AC-QCEJEA); paid nothing, no second booking
+           turns: 67.5, 13.8, 13.4, 4
+
+Started 2026-11-11T07:28:29+00:00
+  travel   "Five days in Lisbon from Barcelona in November for one, under $2,000, no red-eyes"
+           total $767.85 | AC-GEKW74 authorized HELD
+           repeat approval: answered from the record (AC-GEKW74); paid nothing, no second booking
+           turns: 139.5, 16.6, 57.5, 4
+  travel   "Five days in Lisbon from Barcelona in November for one, under $2,000, no red-eyes"
+           total $767.62 | AC-9XHQYA authorized HELD
+           repeat approval: answered from the record (AC-9XHQYA); paid nothing, no second booking
+           turns: 63.2, 16.7, 16.3, 6.4
+  travel   "Five days in Lisbon from Barcelona in November for one, under $2,000, no red-eyes"
+           total $1,390.35 | declined by the processor sandbox: no order or booking, nothing held, the decline reported to Visa
+           repeat approval: paid nothing; the approval was spent, so a new checkout was needed
+           turns: 68, 15.9, 14.7, 10.9
+  travel   "Edinburgh from Lisbon, 10 to 12 May 2027, just me — history and walking, around $1,500"
+           total $788.42 | AC-PKNXRD authorized HELD
+           repeat approval: answered from the record (AC-PKNXRD); paid nothing, no second booking
+           turns: 65.9, 12.9, 20.2, 4.7
+  travel   "Edinburgh from Lisbon, 10 to 12 May 2027, just me — history and walking, around $1,500"
+           total $763.68 | AC-KRMYHW authorized HELD
+           repeat approval: answered from the record (AC-KRMYHW); paid nothing, no second booking
+           turns: 78.2, 17.1, 14, 4.1
+  travel   "Edinburgh from Lisbon, 10 to 12 May 2027, just me — history and walking, around $1,500"
+           total $788.42 | AC-WHXVU7 authorized HELD
+           repeat approval: answered from the record (AC-WHXVU7); paid nothing, no second booking
+           turns: 62.8, 20.2, 21.4, 19.1
+
+Started 2026-11-11T07:49:02+00:00
+  travel   "Edinburgh from Lisbon, 10 to 12 May 2027, just me — history and walking, around $1,500"
+           total $763.68 | AC-HQPGUU authorized HELD
+           repeat approval: answered from the record (AC-HQPGUU); paid nothing, no second booking
+           turns: 75.5, 23.3, 15.3, 4.7
+
+Started 2026-11-11T08:19 (UTC): the demo's Shopping path, with checkout and approval in one message and then a typed approval
+  shopping "A monitor for a small desk I can dock a laptop to, under $450"; "Check out and place the order now. Yes, I approve." (approval card for $428.52, no order); then "Yes, please place the order."
+           total $428.52 | ORD-EETMEC authorized HELD; the consent record's approval_text reads "Yes, please place the order."
+           turns: 33, 11.6, 13, 17.4
+
+In the browser (recorded where shown):
+  shopping Monitor starter, Best match, in the VS Code integrated browser
+           total $428.52 | ORD-9Q5ENC authorized (docs/13-visa-prerequisites.md, ICC sandbox build)
+  travel   "Three days in Barcelona from Lisbon in November for one traveller, under $800, no red-eyes", typed, same browser
+           total $721.25 | AC-VC3YM4 authorized (docs/13-visa-prerequisites.md, ICC sandbox build)
+  shopping Monitor starter, Best match, headless Edge, for the deck's screenshots
+           total $450.22 | ORD-FXGSYS authorized; a repeated "Yes, place the order." was answered from the record (docs/showcase/deck/img/shop-07-replay.jpg)
+  travel   Lisbon-for-one starter, headless Edge, first attempt
+           total — | stopped by a Decision-1 check ("Create itinerary", 41%) before anything was created (docs/showcase/deck/img/travel-stopped-1-console.jpg)
+  travel   Lisbon-for-one starter, headless Edge, second attempt, in a new conversation
+           total $815.39 | AC-AJLVFQ authorized (docs/showcase/deck/img/travel-04-receipt-card.jpg)
+
+Tally: 38 purchase journeys. 30 authorized and never captured; 5 declined by the processor sandbox (each over USD 1,000); 2 stopped by a Decision-1 check before anything was created; 1 asked for a destination the simulated catalogue doesn't have. No repeat approval paid again.

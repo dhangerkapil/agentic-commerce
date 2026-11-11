@@ -1,0 +1,77 @@
+Full test suites: the evidence behind '4,342 automated tests passed' in the deck.
+
+Run:            2026-11-11, 02:06 to 02:12 -05:00, both apps in parallel on one Windows machine
+Command:        python -m pytest -q -p no:cacheprovider -o addopts="" tests   (run in shopping-concierge/ and travel-concierge/)
+Repository:     source identical to commit 49ac80c: the only uncommitted change in src/ and tests/ during the run was the
+                starter list in each api.py, committed unchanged as 49ac80c. This is the source both Container Apps APIs were
+                deployed from on 2026-11-11 (06:50 and 06:51 UTC). Later that morning Travel's starters were reordered
+                (12d6d11, the suggestion list in api.py only) and Travel redeployed; tests/test_api.py and
+                tests/test_offline_planner.py passed on that change.
+Scope:          offline: tests/conftest.py sets AC_OFFLINE=1 and the store is in memory. No model, database or payment network is called.
+
+Results
+  shopping  23 failed, 2216 passed, 3 skipped in 381.00s (0:06:20)
+  travel    25 failed, 2126 passed, 2 skipped in 382.56s (0:06:22)
+
+Why the failures fail (each also fails the same way on the commit before this work):
+  test_deployment_config.py        18 per app. Each runs a provisioning script with bash; on this machine bash resolves to WSL, which
+                                   is not installed ('WSL (81 - Relay) ERROR'), so the script never runs. Not run, rather than refuted.
+  test_edge_telemetry.py            1 per app. Known.
+  test_memory_retrieval_boundary.py 2 per app. Known.
+  test_no_contamination.py         2 per app. Known: two repository scans that expect a deck and a film in folders this repository
+                                   doesn't ship.
+  test_day_plan.py                 2, Travel only. The saved web fixtures no longer match the API payload ('regenerate it with
+                                   UPDATE_FIXTURES=1'); every schedule assertion before the fixture comparison passes.
+
+Failed tests, shopping
+  FAILED tests/test_deployment_config.py::test_a_dry_run_reaches_az_not_even_once
+  FAILED tests/test_deployment_config.py::test_apply_does_reach_az_so_the_test_above_is_not_vacuous
+  FAILED tests/test_deployment_config.py::test_the_cosmos_grant_stops_at_this_solutions_own_database
+  FAILED tests/test_deployment_config.py::test_a_cosmos_account_in_its_own_group_moves_only_the_cosmos_grant
+  FAILED tests/test_deployment_config.py::test_decision_1_gets_its_foundry_models_grant_on_the_resource_only_when_enabled
+  FAILED tests/test_deployment_config.py::test_model_inference_is_granted_on_the_account_and_the_agent_role_on_the_project
+  FAILED tests/test_deployment_config.py::test_the_memory_store_gets_its_own_inference_grant_only_when_it_needs_one
+  FAILED tests/test_deployment_config.py::test_it_refuses_a_project_endpoint_with_no_project_segment
+  FAILED tests/test_deployment_config.py::test_it_refuses_to_run_without_a_principal
+  FAILED tests/test_deployment_config.py::test_the_script_names_no_resource_of_its_own
+  FAILED tests/test_deployment_config.py::test_nothing_is_granted_on_search_because_nothing_queries_search
+  FAILED tests/test_deployment_config.py::test_a_cosmos_account_in_its_own_group_is_provisioned_there
+  FAILED tests/test_deployment_config.py::test_it_creates_exactly_the_containers_the_code_expects
+  FAILED tests/test_deployment_config.py::test_no_argument_carries_a_stray_control_character
+  FAILED tests/test_deployment_config.py::test_per_item_ttl_is_enabled_where_the_code_writes_a_ttl_field
+  FAILED tests/test_deployment_config.py::test_annotations_cannot_be_expired_by_an_accidental_ttl_field
+  FAILED tests/test_deployment_config.py::test_provisioning_is_a_dry_run_by_default
+  FAILED tests/test_deployment_config.py::test_throughput_is_omitted_unless_asked_for
+  FAILED tests/test_edge_telemetry.py::test_without_a_request_span_the_same_guardrail_never_leaves_the_process
+  FAILED tests/test_memory_retrieval_boundary.py::test_the_agent_builds_its_provider_with_the_boundary_already_attached
+  FAILED tests/test_memory_retrieval_boundary.py::test_a_provider_whose_client_cannot_be_screened_is_not_used_at_all
+  FAILED tests/test_no_contamination.py::test_no_root_application_identifier_appears_anywhere_in_the_project
+  FAILED tests/test_no_contamination.py::test_the_deck_is_scanned_through_its_text_sidecar
+
+Failed tests, travel
+  FAILED tests/test_day_plan.py::test_the_t1_plan_reaches_the_api_as_generated
+  FAILED tests/test_day_plan.py::test_an_overnight_arrival_reaches_the_api_planned_from_the_landing_date
+  FAILED tests/test_deployment_config.py::test_a_dry_run_reaches_az_not_even_once
+  FAILED tests/test_deployment_config.py::test_apply_does_reach_az_so_the_test_above_is_not_vacuous
+  FAILED tests/test_deployment_config.py::test_the_cosmos_grant_stops_at_this_solutions_own_database
+  FAILED tests/test_deployment_config.py::test_a_cosmos_account_in_its_own_group_moves_only_the_cosmos_grant
+  FAILED tests/test_deployment_config.py::test_decision_1_gets_its_foundry_models_grant_on_the_resource_only_when_enabled
+  FAILED tests/test_deployment_config.py::test_model_inference_is_granted_on_the_account_and_the_agent_role_on_the_project
+  FAILED tests/test_deployment_config.py::test_the_memory_store_gets_its_own_inference_grant_only_when_it_needs_one
+  FAILED tests/test_deployment_config.py::test_it_refuses_a_project_endpoint_with_no_project_segment
+  FAILED tests/test_deployment_config.py::test_it_refuses_to_run_without_a_principal
+  FAILED tests/test_deployment_config.py::test_the_script_names_no_resource_of_its_own
+  FAILED tests/test_deployment_config.py::test_nothing_is_granted_on_search_because_nothing_queries_search
+  FAILED tests/test_deployment_config.py::test_a_cosmos_account_in_its_own_group_is_provisioned_there
+  FAILED tests/test_deployment_config.py::test_it_creates_exactly_the_containers_the_code_expects
+  FAILED tests/test_deployment_config.py::test_no_argument_carries_a_stray_control_character
+  FAILED tests/test_deployment_config.py::test_per_item_ttl_is_enabled_where_the_code_writes_a_ttl_field
+  FAILED tests/test_deployment_config.py::test_annotations_cannot_be_expired_by_an_accidental_ttl_field
+  FAILED tests/test_deployment_config.py::test_provisioning_is_a_dry_run_by_default
+  FAILED tests/test_deployment_config.py::test_throughput_is_omitted_unless_asked_for
+  FAILED tests/test_edge_telemetry.py::test_without_a_request_span_the_same_guardrail_never_leaves_the_process
+  FAILED tests/test_memory_retrieval_boundary.py::test_the_agent_builds_its_provider_with_the_boundary_already_attached
+  FAILED tests/test_memory_retrieval_boundary.py::test_a_provider_whose_client_cannot_be_screened_is_not_used_at_all
+  FAILED tests/test_no_contamination.py::test_no_root_application_identifier_appears_anywhere_in_the_project
+  FAILED tests/test_no_contamination.py::test_the_deck_is_scanned_through_its_text_sidecar
+
