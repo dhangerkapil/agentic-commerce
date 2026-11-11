@@ -22,7 +22,8 @@ For one purchase, after the customer approved its exact total:
 4. **Purchase intent** — ``POST /icc/v1/instructions``: one mandate whose limit is the
    approved total and whose expiry is minutes away.
 5. **Credential** — ``POST /icc/v1/instructions/{id}/credentials``: a signed payload with the
-   network token and its cryptogram, read here and held in memory for one authorization.
+   network token and its cryptogram, read here — only from an answer encrypted to our response
+   key, and only while neither has expired — and held in memory for one authorization.
 6. **Confirmation** — ``POST /icc/v1/instructions/{id}/confirmations``: the processor's
    actual answer, never an assumed approval.
 
@@ -37,6 +38,7 @@ import base64
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 from . import processor
@@ -416,9 +418,12 @@ class IssuedCredential:
     cryptogram_type: str
     dynamic_data_id: str
     transaction_reference_id: str
+    #: When the cryptogram stops being valid (``dynamicDataExpiration``), in epoch seconds, or
+    #: ``None`` when Visa did not say.
+    expires_at: int | None = None
     #: Whether the signed payload's signature was checked against a key we trust. It is not:
-    #: Visa has not named that key (docs/13). The answer itself arrived encrypted to our key
-    #: over TLS from Visa Acceptance's test host.
+    #: Visa has not named that key (docs/13). The answer itself must arrive encrypted to our
+    #: response key (:func:`credential_answer`), over TLS from Visa Acceptance's test host.
     signature: str = "not_verified"
 
 
@@ -448,12 +453,32 @@ def _text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else (str(value) if isinstance(value, int) else "")
 
 
+#: A credential's own expiry: epoch seconds, as the ICC sandbox returns it
+#: (``"1770507324"``), or epoch milliseconds, as transaction reference ids carry time.
+_EPOCH_SECONDS = re.compile(r"\d{9,10}")
+_EPOCH_MILLISECONDS = re.compile(r"\d{13}")
+
+
+def _expiry(value: Any) -> int | None:
+    """``dynamicDataExpiration`` in epoch seconds; ``None`` when absent; :class:`IccError` when
+    present and not a time."""
+    if value is None or value == "":
+        return None
+    text = "" if isinstance(value, bool) else _text(value)
+    if _EPOCH_SECONDS.fullmatch(text):
+        return int(text)
+    if _EPOCH_MILLISECONDS.fullmatch(text):
+        return int(text) // 1000
+    raise IccError("credential_format_unexpected", "the credential's expiry is not a time")
+
+
 def issued_credential(body: Any) -> IssuedCredential:
     """The network token and cryptogram from a credential retrieval answer, or :class:`IccError`.
 
     Read from the shape the ICC sandbox returns: ``dynamicData[0]`` with the cryptogram
-    (``dynamicDataValue``) and a ``token`` holding the network token and its expiry. Anything
-    else is refused rather than guessed at.
+    (``dynamicDataValue``), its expiry (``dynamicDataExpiration``) and a ``token`` holding the
+    network token and its expiry month and year. Anything else is refused rather than guessed
+    at. Whether it may be used now is :func:`credential_answer`'s question.
     """
     if not isinstance(body, dict):
         raise IccError("credential_unreadable", "the credential answer is not an object")
@@ -472,7 +497,8 @@ def issued_credential(body: Any) -> IssuedCredential:
     number = re.sub(r"\s", "", _text(tok.get("paymentToken")))
     month, year = _text(tok.get("tokenExpirationMonth")), _text(tok.get("tokenExpirationYear"))
     cryptogram = _text(entry.get("dynamicDataValue"))
-    if not re.fullmatch(r"\d{13,19}", number) or not re.fullmatch(r"\d{1,2}", month) or not re.fullmatch(r"\d{2,4}", year):
+    if (not re.fullmatch(r"\d{13,19}", number) or not re.fullmatch(r"\d{1,2}", month) or not 1 <= int(month) <= 12
+            or not re.fullmatch(r"\d{2}|\d{4}", year)):
         raise IccError("credential_format_unexpected", "the signed payload's token is not a card number and expiry")
     if not cryptogram:
         raise IccError("credential_format_unexpected", "the signed payload carries no cryptogram")
@@ -482,7 +508,34 @@ def issued_credential(body: Any) -> IssuedCredential:
         cryptogram_type=_text(entry.get("dynamicDataType")).upper()[:8],
         dynamic_data_id=safe_id(entry.get("dynamicDataId")),
         transaction_reference_id=safe_id(entry.get("transactionReferenceId")),
+        expires_at=_expiry(entry.get("dynamicDataExpiration")),
     )
+
+
+def credential_answer(answer: processor.ProviderAnswer, *, now: float) -> IssuedCredential:
+    """The credential from a credential retrieval that succeeded, only if it may be used at ``now``.
+
+    The request asked for its answer encrypted to our response key (``v-c-response-mle-kid``),
+    and Visa Acceptance answers that way. A plain answer is not the answer that was asked for,
+    so no credential is read from it (``credential_unencrypted``). Encryption to our key does
+    not prove who sent an answer — the key behind the signed payload is still unknown
+    (docs/13) — but a plain answer fails even that. Only a credential is refused this way: a
+    refusal's own words are still read from a plain answer (:func:`error_text`).
+
+    A credential whose cryptogram has expired (``dynamicDataExpiration`` at or before ``now``)
+    or whose network token's expiry month has passed is not used either
+    (``credential_expired``). No allowance for clock skew is made up.
+    """
+    if not answer.encrypted:
+        raise IccError("credential_unencrypted", "the credential answer was not encrypted to our response key")
+    issued = issued_credential(answer.body)
+    if issued.expires_at is not None and issued.expires_at <= now:
+        raise IccError("credential_expired", "the credential's cryptogram had expired")
+    today = datetime.fromtimestamp(now, timezone.utc)
+    token = issued.credential
+    if (int(token.expiration_year), int(token.expiration_month)) < (today.year, today.month):
+        raise IccError("credential_expired", "the network token had expired")
+    return issued
 
 
 def describe_shape(value: Any, depth: int = 0) -> Any:

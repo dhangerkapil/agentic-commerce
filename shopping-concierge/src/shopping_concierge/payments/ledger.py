@@ -100,6 +100,12 @@ REPORT_INPUT_FIELDS = frozenset({
 })
 #: Where an earlier attempt's outcome report is kept once the purchase is attempted again.
 EARLIER_REPORTS = "earlierReports"
+#: Where an ICC attempt keeps the ids its confirmation to Visa names: the instruction, the
+#: attempt's reference, the correlation, the enrolled card, the credential and the merchant
+#: name. They are written with its authorization step, so the confirmation can still be built
+#: when that authorization's answer is lost and later reconciled. None is a card number, token
+#: or cryptogram, and they belong to one attempt.
+ICC_REFERENCES = "iccReferences"
 #: The protocol under which an attempt's order or booking is written: only by a writer that
 #: first takes a finalization claim on this record — a conditional write here, which a reversal
 #: step on this record excludes, and which excludes that step in turn.
@@ -345,7 +351,8 @@ async def claim(
     # Per-attempt facts belong to the attempt they describe, which ``history`` now holds; a
     # new attempt that kept them would read an earlier transaction id or report as its own.
     for key in ("report", "reportInputs", "reportAcquisition", "processorTransactionId", "failure",
-                "downgradeRefused", "reconciliation", "reconciled", "reversalReport", "finalization"):
+                "downgradeRefused", "reconciliation", "reconciled", "reversalReport", "finalization",
+                ICC_REFERENCES):
         reopened.pop(key, None)
     if recovery is not None:
         reopened["recovery"] = recovery
@@ -400,8 +407,12 @@ async def commit(claim_: Claim, change: Callable[[dict[str, Any]], None]) -> Non
 
 async def begin_step(
     claim_: Claim, op: str, *, request_fingerprint: str, client_reference: str, earlier: int | None = None,
+    attach: dict[str, Any] | None = None,
 ) -> int:
     """Record ``op`` as dispatching, durably, before it is sent. Returns its index.
+
+    ``attach`` holds fields the step's outcome will need later, such as :data:`ICC_REFERENCES`.
+    They are written in the same write as the step, so the step never exists without them.
 
     Raises if the write did not land, and then the step exists nowhere: not in the store, and
     not in the claim, from which a later write could otherwise publish it.
@@ -409,10 +420,13 @@ async def begin_step(
     index = len(holder(claim_.doc, earlier).get("steps") or [])
 
     def add(doc: dict[str, Any]) -> None:
-        holder(doc, earlier).setdefault("steps", []).append({
+        target = holder(doc, earlier)
+        target.setdefault("steps", []).append({
             "op": op, "state": DISPATCHING, "startedAt": _now(),
             "requestFingerprint": request_fingerprint, "clientReference": client_reference,
         })
+        if attach:
+            target.update(attach)
 
     await commit(claim_, add)
     return index

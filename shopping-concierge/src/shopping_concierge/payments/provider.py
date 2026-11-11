@@ -2120,6 +2120,17 @@ class IccSandboxProvider(VisaSandboxProvider):
     DEMO_TENANT = "sandbox-demo"
     DEMO_ORG = "icc-sandbox"
     ENROLLMENT_KIND = "icc_enrollment"
+    #: Why a credential Visa issued was not used, as the outcome says it. Nothing was charged.
+    _UNUSED_CREDENTIAL = {
+        "credential_unencrypted": "Visa's payment credential did not arrive in the encrypted form this merchant "
+                                  "requires, so it was not used; nothing was charged.",
+        "credential_expired": "Visa's payment credential had already expired when it arrived, so it was not used; "
+                              "nothing was charged.",
+        "": "The issued credential could not be read, so it was not used; nothing was charged.",
+    }
+    #: The ids an attempt's confirmation names, as kept in :data:`ledger.ICC_REFERENCES`.
+    _ICC_REFERENCE_FIELDS = ("instructionId", "transactionReferenceId", "clientCorrelationId",
+                             "instrumentIdentifierId", "dynamicDataId", "merchantName")
 
     def __init__(
         self,
@@ -2372,6 +2383,10 @@ class IccSandboxProvider(VisaSandboxProvider):
         outcome = icc.outcome(answer)
         fields: dict[str, Any] = {"delivery": answer.delivery, "httpStatus": answer.status,
                                   "correlation": answer.correlation_id or "", "reason": icc.reason(answer)}
+        if answer.delivery == processor.ANSWERED:
+            # Whether the answer came encrypted to our response key, as every ICC answer is asked
+            # to. A credential is read only from one that did (icc.credential_answer).
+            fields["encrypted"] = answer.encrypted
         status = icc.answer_status(answer.body)
         if status:
             fields["answerStatus"] = status
@@ -2509,16 +2524,25 @@ class IccSandboxProvider(VisaSandboxProvider):
                                   "with it, and it is not requested again.",
                                   code="credential_outcome_unknown", references=refs)
         try:
-            issued = icc.issued_credential(answer.body)
+            issued = icc.credential_answer(answer, now=self._clock())
         except icc.IccError as exc:
+            logger.warning("payments: the credential Visa issued was not used (%s, correlation %s)", exc.code,
+                           answer.correlation_id or "none")
             await ledger.settle(claim, state=ledger.FAILED_SAFE, exposure="NONE", failure=exc.code)
             return PaymentOutcome(self.name, False, "failed_safe", "NONE",
-                                  "The issued credential could not be read, so it was not used; nothing was charged.",
+                                  self._UNUSED_CREDENTIAL.get(exc.code, self._UNUSED_CREDENTIAL[""]),
                                   code=exc.code, references=refs)
         finally:
             answer.body = None
         if issued.dynamic_data_id:
             refs["dynamicDataId"] = issued.dynamic_data_id
+        # The ids the confirmation will name, written with the authorization step so it can still
+        # be built if the authorization's answer is lost (see _reconciled_report_inputs).
+        references = ledger.report_inputs(
+            instructionId=instruction["instructionId"], transactionReferenceId=transaction_ref,
+            clientCorrelationId=attempt.correlation, instrumentIdentifierId=instrument,
+            dynamicDataId=issued.dynamic_data_id, merchantName=merchant["name"],
+        )
         credential = issued.credential
         payload_to_send = processor.network_token_authorization(
             reference=transaction_ref, amount=purchase.amount, currency=purchase.currency, credential=credential,
@@ -2529,7 +2553,8 @@ class IccSandboxProvider(VisaSandboxProvider):
         })
         try:
             step = await ledger.begin_step(claim, "authorize", request_fingerprint=fingerprint,
-                                           client_reference=transaction_ref)
+                                           client_reference=transaction_ref,
+                                           attach={ledger.ICC_REFERENCES: references})
             answer_p = await processor.authorize(client, payload_to_send)
         finally:
             payload_to_send.clear()
@@ -2539,16 +2564,10 @@ class IccSandboxProvider(VisaSandboxProvider):
         if result.transaction_id:
             refs["processorTransactionId"] = result.transaction_id
         owes_report = status in ("authorized", "declined")
-        report_inputs = ledger.report_inputs(
-            instructionId=instruction["instructionId"], transactionReferenceId=transaction_ref,
-            transactionStatus="APPROVED" if result.state == "AUTHORIZED" else "DECLINED",
-            amount=purchase.amount, currency=purchase.currency,
-            responseCode=result.response_code, authorizationCode=result.approval_code,
-            orderId=purchase.business_ref,
-            orderStatus="COMPLETED" if result.state == "AUTHORIZED" else "CANCELLED",
-            merchantName=merchant["name"], processedAt=str(int(self._clock())),
-            clientCorrelationId=attempt.correlation, instrumentIdentifierId=instrument,
-            dynamicDataId=refs.get("dynamicDataId", ""),
+        report_inputs = self._icc_report_inputs(
+            references, approved=result.state == "AUTHORIZED", amount=purchase.amount, currency=purchase.currency,
+            order_id=purchase.business_ref, processed_at=str(int(self._clock())),
+            response_code=result.response_code, authorization_code=result.approval_code,
         ) if owes_report else {}
         try:
             await ledger.end_step(claim, step, state=result.state.lower(), exposure=result.exposure,
@@ -2583,6 +2602,41 @@ class IccSandboxProvider(VisaSandboxProvider):
         return (ledger.UNKNOWN, "unknown", result.exposure,
                 "The payment's outcome is not known. It is not attempted again; it is reconciled from the "
                 "processor's records.")
+
+    @classmethod
+    def _icc_report_inputs(
+        cls, references: dict[str, Any], *, approved: bool, amount: Any, currency: Any, order_id: Any,
+        processed_at: str, response_code: str | None = None, authorization_code: str | None = None,
+    ) -> dict[str, str]:
+        """The confirmation's inputs: the attempt's own ids, and the processor's outcome."""
+        return ledger.report_inputs(
+            **{k: references.get(k) for k in cls._ICC_REFERENCE_FIELDS},
+            transactionStatus="APPROVED" if approved else "DECLINED", amount=amount, currency=currency,
+            responseCode=response_code, authorizationCode=authorization_code, orderId=order_id,
+            orderStatus="COMPLETED" if approved else "CANCELLED", processedAt=processed_at,
+        )
+
+    async def _reconciled_report_inputs(
+        self, principal: PaymentPrincipal, doc: dict[str, Any], reference: str, step: dict[str, Any],
+    ) -> dict[str, str]:
+        """The confirmation's inputs for an authorization known only from reconciliation.
+
+        This rail keeps no ``instr-<hold>`` record. The ids its confirmation names were written
+        with the authorization step (:data:`ledger.ICC_REFERENCES`), and they are used only if
+        they name this exact attempt. The outcome is the one reconciliation established —
+        approved, the only one it settles — in the words the immediate path reports an approval
+        with (``APPROVED``, order ``COMPLETED``). The time is when the authorization was sent. The
+        result is empty if anything the confirmation needs is missing.
+        """
+        kept = doc.get(ledger.ICC_REFERENCES)
+        if not isinstance(kept, dict) or kept.get("transactionReferenceId") != reference:
+            return {}
+        purchase = doc.get("purchase") or {}
+        inputs = self._icc_report_inputs(
+            kept, approved=True, amount=purchase.get("amount"), currency=purchase.get("currency"),
+            order_id=doc.get("businessRef"), processed_at=str(int(float(step.get("startedAt") or self._clock()))),
+        )
+        return inputs if all(inputs.get(k) for k in icc.CONFIRMATION_REQUIRED) else {}
 
     async def _report(
         self, session: McpSession | None, claim: ledger.Claim, inputs: dict[str, str], *,

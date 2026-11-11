@@ -87,8 +87,11 @@ def _signed(payload: dict) -> str:
                      _b64url(json.dumps(payload).encode()), _b64url(b"signature")])
 
 
+#: A credential as the ICC sandbox returns one, except for its cryptogram's expiry: the
+#: sample value (``1770507324``, February 2026) has passed, and a credential that has expired
+#: is not used. This one expires in 2051.
 ISSUED = {"dynamicData": [{
-    "dynamicDataValue": CRYPTOGRAM, "dynamicDataType": "TAVV", "dynamicDataExpiration": "1770507324",
+    "dynamicDataValue": CRYPTOGRAM, "dynamicDataType": "TAVV", "dynamicDataExpiration": "2556144000",
     "dynamicDataId": "5a9b006ee65a55ceb4a211e8ce13a501", "transactionReferenceId": "1770248124167-qejknbac",
     "token": {"paymentToken": TOKEN_NUMBER, "tokenExpirationMonth": "12", "tokenExpirationYear": "2031"},
 }]}
@@ -102,23 +105,30 @@ class FakeVisaAcceptance:
     provisions the network token beside it (a published provisioning test card); a purchase
     intent answered with its id and no status; a credential request refused while it names no
     merchant web address; and a confirmation accepted with ``202`` and only the correlation id.
+    The processor's transaction search and details answer from ``search_hits`` and
+    ``transactions``, for reconciliation.
     """
 
     PATHS = {"/tms/v2/tokenize": "tokenize", "/icc/v1/tokens": "enroll",
-             "/icc/v1/instructions": "instruction", "/pts/v2/payments": "authorize"}
+             "/icc/v1/instructions": "instruction", "/pts/v2/payments": "authorize",
+             "/tss/v2/searches": "search"}
 
     def __init__(self, keys: dict) -> None:
         self.keys = keys
         self.calls: list[dict] = []
         #: Per operation: ``ok``, ``refuse``, ``error``, ``timeout``, ``unreachable``,
-        #: ``pending``, ``garbled`` or (authorize) ``decline``.
+        #: ``pending``, ``garbled``, ``plaintext`` (credentials) or ``decline`` (authorize).
         self.modes: dict[str, str] = {}
         self.issued = ISSUED
+        self.search_hits: list[dict] = []
+        self.transactions: dict[str, dict] = {}
 
     @classmethod
     def op(cls, path: str) -> str:
         if path in cls.PATHS:
             return cls.PATHS[path]
+        if path.startswith("/tss/v2/transactions/"):
+            return "retrieve"
         if path.startswith("/icc/v1/instructions/"):
             return {"credentials": "credentials", "confirmations": "confirm"}.get(path.rsplit("/", 1)[-1], "?")
         return "reverse" if path.endswith("/reversals") else "?"
@@ -167,11 +177,19 @@ class FakeVisaAcceptance:
             if mode == "pending":
                 return self._encrypted(200, {"status": "PENDING_CARDHOLDER_AUTHENTICATION"})
             payload = {"something": "else"} if mode == "garbled" else self.issued
-            return self._encrypted(200, {"clientCorrelationId": body["clientCorrelationId"],
-                                         "instructionId": "1-5C8F26FA0C00e846a1c8", "status": "COMPLETED",
-                                         "signedPayload": _signed(payload)})
+            answer = {"clientCorrelationId": body["clientCorrelationId"], "instructionId": "1-5C8F26FA0C00e846a1c8",
+                      "status": "COMPLETED", "signedPayload": _signed(payload)}
+            if mode == "plaintext":
+                # The identical credential answer, but not encrypted to our response key.
+                return httpx.Response(200, json=answer, headers={"v-c-correlation-id": f"corr-{len(self.calls)}"})
+            return self._encrypted(200, answer)
         if op == "confirm":
             return self._encrypted(202, {"clientCorrelationId": body["clientCorrelationId"]})
+        if op == "search":
+            return httpx.Response(201, json={"_embedded": {"transactionSummaries": self.search_hits}})
+        if op == "retrieve":
+            record = self.transactions.get(request.url.path.rsplit("/", 1)[-1])
+            return httpx.Response(200, json=record) if record else httpx.Response(404, json={"reason": "NOT_FOUND"})
         if op == "authorize":
             if mode == "decline":
                 return httpx.Response(201, json={"id": "txn-2", "status": "DECLINED",
@@ -560,7 +578,55 @@ def test_a_credential_in_the_documented_shape_is_read_and_kept_wrapped():
     assert (issued.credential.expiration_month, issued.credential.expiration_year) == ("12", "2031")
     assert (issued.cryptogram_type, issued.dynamic_data_id, issued.signature) == (
         "TAVV", "5a9b006ee65a55ceb4a211e8ce13a501", "not_verified")
+    assert issued.expires_at == 2556144000
     assert TOKEN_NUMBER not in repr(issued) and CRYPTOGRAM not in repr(issued)
+
+
+#: A fixed moment to judge a credential's lifetime against: 11 November 2026, 12:00 UTC.
+NOW = dt.datetime(2026, 11, 11, 12, tzinfo=dt.timezone.utc).timestamp()
+
+
+def _credential_answer(*, expires: object = "2556144000", month: str = "12", year: str = "2031",
+                       encrypted: bool = True) -> processor.ProviderAnswer:
+    """A successful credential answer, as read off the wire: encrypted to our key, or not."""
+    entry = {**ISSUED["dynamicData"][0],
+             "token": {"paymentToken": TOKEN_NUMBER, "tokenExpirationMonth": month, "tokenExpirationYear": year}}
+    if expires is None:
+        del entry["dynamicDataExpiration"]
+    else:
+        entry["dynamicDataExpiration"] = expires
+    return processor.ProviderAnswer("issue_credentials", processor.ANSWERED, status=200, encrypted=encrypted,
+                                    body={"status": "COMPLETED", "signedPayload": _signed({"dynamicData": [entry]})})
+
+
+@pytest.mark.parametrize(("changes", "expires_at"), [
+    ({"expires": str(int(NOW) + 3 * 86400)}, int(NOW) + 3 * 86400),  # epoch seconds
+    ({"expires": int(NOW) + 60}, int(NOW) + 60),
+    ({"expires": str((int(NOW) + 60) * 1000)}, int(NOW) + 60),  # epoch milliseconds
+    ({"expires": None}, None),  # not given: there is nothing to check
+    ({"month": "11", "year": "2026"}, 2556144000),  # the token's last valid month
+    ({"month": "1", "year": "31"}, 2556144000),
+], ids=["seconds", "number", "milliseconds", "absent", "token-last-month", "short-forms"])
+def test_a_credential_is_used_while_its_cryptogram_and_token_are_valid(changes, expires_at):
+    assert icc.credential_answer(_credential_answer(**changes), now=NOW).expires_at == expires_at
+
+
+@pytest.mark.parametrize(("changes", "code"), [
+    ({"encrypted": False}, "credential_unencrypted"),
+    ({"expires": "1770507324"}, "credential_expired"),  # a past sample: February 2026
+    ({"expires": str(int(NOW))}, "credential_expired"),
+    ({"month": "10", "year": "2026"}, "credential_expired"),
+    ({"month": "00"}, "credential_format_unexpected"),
+    ({"month": "13"}, "credential_format_unexpected"),
+    ({"year": "203"}, "credential_format_unexpected"),
+    ({"expires": "soon"}, "credential_format_unexpected"),
+], ids=["plain-answer", "past-sample-expiry", "expiring-now", "token-expired", "month-00", "month-13",
+        "three-digit-year", "expiry-not-a-time"])
+def test_a_credential_that_is_unencrypted_expired_or_malformed_is_refused(changes, code):
+    with pytest.raises(icc.IccError) as caught:
+        icc.credential_answer(_credential_answer(**changes), now=NOW)
+    assert caught.value.code == code
+    assert TOKEN_NUMBER not in str(caught.value) and CRYPTOGRAM not in str(caught.value)
 
 
 @pytest.mark.parametrize(("delivery", "status", "body", "expected"), [
@@ -711,6 +777,93 @@ def test_a_credential_that_cannot_be_read_is_never_used(icc_rail, mode):
     assert "authorize" not in icc_rail.visa.ops()
 
 
+def test_a_credential_answer_not_encrypted_to_our_key_is_never_used(icc_rail):
+    """The request asked for its answer encrypted to our response key, as Visa Acceptance sends
+    it. The identical credential in plain JSON is refused and nothing is authorized; the same
+    answer encrypted then pays."""
+    payer = icc_rail.bind()
+    icc_rail.visa.modes["credentials"] = "plaintext"
+    outcome = _pay(icc_rail)
+    assert (outcome.status, outcome.exposure, outcome.code) == ("failed_safe", "NONE", "credential_unencrypted")
+    assert icc_rail.visa.ops() == ["tokenize", "enroll", "instruction", "credentials"]
+    record = asyncio.run(ledger.read(BUSINESS_REF, payer.user_id))
+    assert (record["state"], record["exposure"], record["failure"]) == ("failed_safe", "NONE", "credential_unencrypted")
+    issued = record["steps"][-1]
+    assert (issued["op"], issued["state"], issued["httpStatus"], issued["encrypted"]) == (
+        "issue_credentials", "succeeded", 200, False)
+    assert all(step["encrypted"] for step in record["steps"][:-1])
+    written = json.dumps(asyncio.run(_stored())) + _telemetry_text()
+    assert all(value not in written for value in NEVER_STORED)
+    icc_rail.visa.modes.clear()
+    icc_rail.visa.calls.clear()
+    assert _pay(icc_rail).status == "authorized"
+    assert icc_rail.visa.ops() == ["instruction", "credentials", "authorize", "confirm"]
+
+
+def test_a_credential_that_had_already_expired_is_never_used(icc_rail):
+    payer = icc_rail.bind()
+    an_hour_ago = str(int(time.time() + icc_rail.offset) - 3600)
+    icc_rail.visa.issued = {"dynamicData": [{**ISSUED["dynamicData"][0], "dynamicDataExpiration": an_hour_ago}]}
+    outcome = _pay(icc_rail)
+    assert (outcome.status, outcome.exposure, outcome.code) == ("failed_safe", "NONE", "credential_expired")
+    assert "authorize" not in icc_rail.visa.ops()
+    assert asyncio.run(ledger.read(BUSINESS_REF, payer.user_id))["failure"] == "credential_expired"
+
+
+def test_the_operators_probe_authorizes_only_with_a_credential_the_rail_would_use(keys, icc_env, monkeypatch, capsys):
+    """The probe makes live sandbox calls from inside the Container App. It reads the credential
+    as the rail does. Without ``--authorize`` it stops once it has said whether the credential
+    could be used, and a plain answer is refused before any authorization."""
+    from travel_concierge.payments import icc_probe
+
+    visa = FakeVisaAcceptance(keys)
+    passkey = json.dumps({"data": FIDO_DATA, "id": FIDO_ID})
+
+    class Vault:
+        def __init__(self, url: str) -> None:
+            self.url = url
+
+        async def get(self, name: str) -> SecretValue | None:
+            return SecretValue(passkey) if name == "icc-sandbox-assurance" else None
+
+        async def aclose(self) -> None:
+            return None
+
+    async def load_vault(_vault) -> processor.Credentials:
+        return _credentials(keys)
+
+    async def nothing_to_close() -> None:
+        return None
+
+    real_client = processor.SandboxClient
+    monkeypatch.setenv("AC_PAYMENT_KEY_VAULT_URL", "https://vault.example.net")
+    psettings.reset_payment_settings()
+    monkeypatch.setattr(icc_probe, "KeyVaultClient", Vault)
+    monkeypatch.setattr(icc_probe, "close_credential", nothing_to_close)
+    monkeypatch.setattr(processor, "load_vault", load_vault)
+    monkeypatch.setattr(processor, "SandboxClient",
+                        lambda creds, **options: real_client(creds, transport=httpx.MockTransport(visa), **options))
+
+    def probe(*argv: str) -> tuple[int, list[dict]]:
+        visa.calls.clear()
+        code = icc_probe.main(list(argv))
+        printed = capsys.readouterr().out
+        assert all(value not in printed for value in NEVER_STORED)
+        return code, [json.loads(line) for line in printed.splitlines() if line.strip()]
+
+    code, lines = probe()
+    assert code == 0 and visa.ops() == ["tokenize", "enroll", "instruction", "credentials"]
+    read = next(line for line in lines if line.get("step") == "read_credential")
+    assert (read["encrypted"], read["token_expiry_month_current_or_later"]) == (True, True)
+    assert read["cryptogram_expires_in_s"] > 0
+    assert lines[-1] == {"step": "use_credential", "ok": True}
+
+    visa.modes["credentials"] = "plaintext"
+    code, lines = probe("--authorize", "--confirm", "--reverse")
+    assert code == 1 and visa.ops() == ["tokenize", "enroll", "instruction", "credentials"]
+    assert lines[-1] == {"step": "use_credential", "ok": False, "code": "credential_unencrypted"}
+
+
 def test_an_unknown_authorization_stays_unknown_and_is_never_confirmed(icc_rail):
     payer = icc_rail.bind()
     icc_rail.visa.modes["authorize"] = "timeout"
@@ -718,6 +871,62 @@ def test_an_unknown_authorization_stays_unknown_and_is_never_confirmed(icc_rail)
     assert (outcome.status, outcome.exposure) == ("unknown", "POSSIBLE")
     assert "confirm" not in icc_rail.visa.ops()
     assert asyncio.run(ledger.read(BUSINESS_REF, payer.user_id))["state"] == "unknown"
+
+
+ATTEMPT_REF = BUSINESS_REF + "-a1"
+INSTRUMENT = "436E47AB97BF3130E063AF598E0AAB11"
+INSTRUCTION = "1-5C8F26FA0C00e846a1c8"
+
+
+def _processor_record() -> dict:
+    """The processor's own record of this attempt's authorization, as search and details return it."""
+    return {
+        "id": "txn-a", "merchantId": "testmerchant", "status": "TRANSMITTED",
+        "clientReferenceInformation": {"code": ATTEMPT_REF},
+        "applicationInformation": {"reasonCode": "100", "applications": [
+            {"name": "ics_auth", "rCode": "1", "reasonCode": "100", "rFlag": "SOK"}]},
+        "orderInformation": {"amountDetails": {"totalAmount": "120.00", "currency": "USD", "authorizedAmount": "120.00"}},
+    }
+
+
+def test_an_unknown_authorization_settled_from_the_processors_records_is_confirmed_once(icc_rail):
+    """The authorization's answer was lost. The ids its confirmation names were written with the
+    authorization step, before it was sent. So once the processor's own records settle it as
+    authorized, the confirmation Visa is owed is built from them and delivered once, with no new
+    credential and no new authorization."""
+    payer = icc_rail.bind()
+    icc_rail.visa.modes["authorize"] = "timeout"
+    assert (_pay(icc_rail).status, "confirm" in icc_rail.visa.ops()) == ("unknown", False)
+    correlation = icc_rail.visa.body("instruction")["clientCorrelationId"]
+    record = asyncio.run(ledger.read(BUSINESS_REF, payer.user_id))
+    assert record[ledger.ICC_REFERENCES] == {
+        "instructionId": INSTRUCTION, "transactionReferenceId": ATTEMPT_REF, "clientCorrelationId": correlation,
+        "instrumentIdentifierId": INSTRUMENT, "dynamicDataId": "5a9b006ee65a55ceb4a211e8ce13a501",
+        "merchantName": MERCHANT}
+    icc_rail.visa.modes.clear()
+    icc_rail.visa.calls.clear()
+    icc_rail.visa.search_hits = [_processor_record()]
+    icc_rail.visa.transactions["txn-a"] = _processor_record()
+    asyncio.run(_rebind(icc_rail, payer))
+    settled = asyncio.run(icc_rail.provider.reconcile(BUSINESS_REF))
+    assert settled == {"reconciled": True, "state": "authorized", "transactionId": "txn-a", "source": "search"}
+    record = asyncio.run(ledger.read(BUSINESS_REF, payer.user_id))
+    assert (record["state"], record["exposure"], record["report"]) == ("authorized", "HELD", "pending")
+    delivered = asyncio.run(icc_rail.provider.deliver_owed_report(BUSINESS_REF))
+    assert (delivered["delivered"], delivered["report"], delivered["remaining"]) == (True, "reported", 0)
+    assert icc_rail.visa.ops() == ["search", "retrieve", "confirm"]
+    assert icc_rail.visa.calls[-1]["path"] == f"/icc/v1/instructions/{INSTRUCTION}/confirmations"
+    confirm = icc_rail.visa.body("confirm")
+    (event,) = confirm["confirmationData"]
+    assert confirm["clientCorrelationId"] == correlation
+    assert confirm["paymentInformation"]["instrumentIdentifier"]["id"] == INSTRUMENT
+    assert event["clientReferenceInformation"] == {"code": ATTEMPT_REF}
+    assert (event["processorInformation"]["transactionStatus"], event["processorInformation"]["dynamicDataId"]) == (
+        "APPROVED", "5a9b006ee65a55ceb4a211e8ce13a501")
+    assert event["orderInformation"] == {"orderId": BUSINESS_REF, "orderStatus": "COMPLETED",
+                                         "amountDetail": {"totalAmount": "120.00", "currency": "USD"}}
+    again = asyncio.run(icc_rail.provider.deliver_owed_report(BUSINESS_REF))
+    assert again["delivered"] is False and icc_rail.visa.ops() == ["search", "retrieve", "confirm"]
 
 
 def test_a_confirmation_whose_delivery_is_uncertain_is_never_sent_again(icc_rail):

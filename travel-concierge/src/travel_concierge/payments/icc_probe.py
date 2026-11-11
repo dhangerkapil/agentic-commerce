@@ -8,8 +8,11 @@ For each call it prints one JSON line: the operation, HTTP status, delivery, cor
 reason code, the answer's ``status`` word and the answer's *shape* — keys and value types,
 never values. Card numbers, tokens, cryptograms and the passkey value are never printed.
 Sandbox hosts only, like everything in this package. Nothing is authorized without
-``--authorize``; an authorization is released with ``--reverse``; ``--confirm`` reports the
-processor's actual answer to Visa. It writes nothing to the application's store.
+``--authorize``, and then only with a credential the rail itself would use (encrypted to our
+response key and unexpired: :func:`.icc.credential_answer`); an authorization is released with
+``--reverse``; ``--confirm`` reports the processor's actual answer to Visa. Without
+``--authorize`` it stops after the credential, so whether the sandbox's credential passes the
+rail's checks can be seen without authorizing anything. It writes nothing to the application's store.
 
 ``--replace OLD=NEW`` edits the sandbox passkey value in memory before it is sent, for an
 operator checking a transcription of Visa's published value; neither side is printed.
@@ -142,8 +145,23 @@ async def run(args: argparse.Namespace) -> int:
         except icc.IccError as exc:
             _line(step="read_credential", ok=False, code=exc.code)
             return 1
+        now = time.time()
+        cred = issued.credential
+        # How long the cryptogram and the token have left, never their values: what the rail's own
+        # check (icc.credential_answer) decides from, so an operator can see why it refuses.
         _line(step="read_credential", ok=True, cryptogram_type=issued.cryptogram_type,
-              dynamic_data_id=bool(issued.dynamic_data_id), token_last4=issued.credential.number.reveal()[-4:])
+              dynamic_data_id=bool(issued.dynamic_data_id), token_last4=cred.number.reveal()[-4:],
+              encrypted=answer.encrypted,
+              cryptogram_expires_in_s=None if issued.expires_at is None else int(issued.expires_at - now),
+              token_expiry_month_current_or_later=(int(cred.expiration_year), int(cred.expiration_month))
+              >= (time.gmtime(now).tm_year, time.gmtime(now).tm_mon))
+        del cred
+        try:
+            issued = icc.credential_answer(answer, now=now)
+        except icc.IccError as exc:
+            _line(step="use_credential", ok=False, code=exc.code)
+            return 1
+        _line(step="use_credential", ok=True)
         if not args.authorize:
             return 0
         payload = processor.network_token_authorization(reference=reference, amount=str(amount), currency="USD",
