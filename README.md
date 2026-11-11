@@ -294,6 +294,10 @@ carries the command that produces it, and
   the evidence, with sources.
 - **Presenter demonstrating the deployed UIs:** [`docs/DEMO-RUNBOOK.md`](docs/DEMO-RUNBOOK.md),
   the click-by-click path for both apps with expected results and safe recovery.
+- **Anyone who wants to see the Visa payments work for themselves:**
+  [`docs/15-see-visa-icc-working.md`](docs/15-see-visa-icc-working.md), a step-by-step guide that needs no payments
+  or coding background, from the readiness page to each call to Visa in Application Insights and Visa's Business
+  Center.
 - **Stakeholder, ten minutes:** the executive overview above, then
   [`architectures/00-executive-overview.md`](architectures/00-executive-overview.md).
 - **Engineer who wants to run it:** the quick start above, then one solution README
