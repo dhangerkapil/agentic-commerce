@@ -810,6 +810,45 @@ def test_a_credential_that_had_already_expired_is_never_used(icc_rail):
     assert asyncio.run(ledger.read(BUSINESS_REF, payer.user_id))["failure"] == "credential_expired"
 
 
+def test_a_credential_that_expires_while_its_authorization_is_recorded_is_never_sent(icc_rail, monkeypatch):
+    """The authorization step is recorded, and that write is awaited, before anything is sent.
+    A credential that expires during the write is checked again and never sent: the step is
+    closed as not sent, nothing is held, and the purchase may be tried again. With time to
+    spare, the same slow write is followed by the authorization, as before."""
+    payer = icc_rail.bind()
+    real_begin = ledger.begin_step
+
+    async def slow_write(claim, op, **kwargs):
+        step = await real_begin(claim, op, **kwargs)
+        if op == "authorize":
+            icc_rail.offset += 60  # the write took a minute
+        return step
+
+    def expiring_in(seconds: int) -> dict:
+        return {"dynamicData": [{**ISSUED["dynamicData"][0],
+                                 "dynamicDataExpiration": str(int(time.time() + icc_rail.offset) + seconds)}]}
+
+    monkeypatch.setattr(ledger, "begin_step", slow_write)
+    icc_rail.visa.issued = expiring_in(30)
+    outcome = _pay(icc_rail)
+    assert (outcome.status, outcome.exposure, outcome.code) == ("failed_safe", "NONE", "credential_expired")
+    assert icc_rail.visa.ops() == ["tokenize", "enroll", "instruction", "credentials"]
+    record = asyncio.run(ledger.read(BUSINESS_REF, payer.user_id))
+    assert (record["state"], record["exposure"], record["failure"]) == ("failed_safe", "NONE", "credential_expired")
+    authorize = record["steps"][-1]
+    assert (authorize["op"], authorize["state"], authorize["exposure"], authorize["reason"]) == (
+        "authorize", "not_sent", "NONE", "credential_expired")
+    assert not ledger.money_may_be_held(record)
+    written = json.dumps(asyncio.run(_stored())) + _telemetry_text()
+    assert all(value not in written for value in NEVER_STORED)
+
+    icc_rail.visa.calls.clear()
+    icc_rail.visa.issued = expiring_in(600)
+    again = _pay(icc_rail)
+    assert (again.status, again.exposure) == ("authorized", "HELD")
+    assert icc_rail.visa.ops() == ["instruction", "credentials", "authorize", "confirm"]
+
+
 def test_the_operators_probe_authorizes_only_with_a_credential_the_rail_would_use(keys, icc_env, monkeypatch, capsys):
     """The probe makes live sandbox calls from inside the Container App. It reads the credential
     as the rail does. Without ``--authorize`` it stops once it has said whether the credential

@@ -2124,7 +2124,7 @@ class IccSandboxProvider(VisaSandboxProvider):
     _UNUSED_CREDENTIAL = {
         "credential_unencrypted": "Visa's payment credential did not arrive in the encrypted form this merchant "
                                   "requires, so it was not used; nothing was charged.",
-        "credential_expired": "Visa's payment credential had already expired when it arrived, so it was not used; "
+        "credential_expired": "Visa's payment credential expired before it could be used, so it was not used; "
                               "nothing was charged.",
         "": "The issued credential could not be read, so it was not used; nothing was charged.",
     }
@@ -2551,14 +2551,21 @@ class IccSandboxProvider(VisaSandboxProvider):
             "reference": transaction_ref, "amount": purchase.amount, "currency": purchase.currency,
             "attempt": claim.attempt,
         })
+        expired_before_sending = ""
         try:
             step = await ledger.begin_step(claim, "authorize", request_fingerprint=fingerprint,
                                            client_reference=transaction_ref,
                                            attach={ledger.ICC_REFERENCES: references})
-            answer_p = await processor.authorize(client, payload_to_send)
+            # Recording the step is awaited, so the credential is checked again here, as late as
+            # possible: one that expired while the step was written is never sent.
+            expired_before_sending = icc.expiry_problem(issued, now=self._clock())
+            if not expired_before_sending:
+                answer_p = await processor.authorize(client, payload_to_send)
         finally:
             payload_to_send.clear()
             del credential, issued
+        if expired_before_sending:
+            return await self._icc_expired_before_sending(claim, step, expired_before_sending, refs)
         result = processor.classify_authorization(answer_p)
         state, status, exposure, message = self._money_after_authorization(result)
         if result.transaction_id:
@@ -2588,6 +2595,24 @@ class IccSandboxProvider(VisaSandboxProvider):
         refs["report"] = report
         return PaymentOutcome(self.name, False, status, exposure, message,
                               code=(result.reason or "").lower(), references=refs)
+
+    async def _icc_expired_before_sending(
+        self, claim: ledger.Claim, step: int, problem: str, refs: dict[str, str],
+    ) -> PaymentOutcome:
+        """End an attempt whose credential expired after its authorization step was recorded and
+        before anything was sent: the step is closed as not sent, and nothing is held."""
+        logger.warning("payments: the credential expired before its authorization was sent (%s); nothing was sent",
+                       problem)
+        try:
+            await ledger.end_step(claim, step, state="not_sent", exposure="NONE", reason="credential_expired")
+        except Exception:  # noqa: BLE001 - a step left dispatching blocks the purchase, the safe side
+            logger.exception("payments: could not record an authorization that was not sent")
+        try:
+            await ledger.settle(claim, state=ledger.FAILED_SAFE, exposure="NONE", failure="credential_expired")
+        except Exception:  # noqa: BLE001 - as above
+            logger.exception("payments: could not record the payment's state")
+        return PaymentOutcome(self.name, False, "failed_safe", "NONE", self._UNUSED_CREDENTIAL["credential_expired"],
+                              code="credential_expired", references=refs)
 
     @staticmethod
     def _money_after_authorization(result: processor.ProcessorResult) -> tuple[str, str, str, str]:

@@ -525,17 +525,28 @@ def credential_answer(answer: processor.ProviderAnswer, *, now: float) -> Issued
     A credential whose cryptogram has expired (``dynamicDataExpiration`` at or before ``now``)
     or whose network token's expiry month has passed is not used either
     (``credential_expired``). No allowance for clock skew is made up.
+    The same rule is applied again immediately before the authorization is sent
+    (:func:`expiry_problem`), because recording that step takes time.
     """
     if not answer.encrypted:
         raise IccError("credential_unencrypted", "the credential answer was not encrypted to our response key")
     issued = issued_credential(answer.body)
+    problem = expiry_problem(issued, now=now)
+    if problem:
+        raise IccError("credential_expired", problem)
+    return issued
+
+
+def expiry_problem(issued: IssuedCredential, *, now: float) -> str:
+    """Why ``issued`` may not be used at ``now``, or ``""``: its cryptogram's expiry has come, or its
+    network token's expiry month has passed."""
     if issued.expires_at is not None and issued.expires_at <= now:
-        raise IccError("credential_expired", "the credential's cryptogram had expired")
+        return "the credential's cryptogram had expired"
     today = datetime.fromtimestamp(now, timezone.utc)
     token = issued.credential
     if (int(token.expiration_year), int(token.expiration_month)) < (today.year, today.month):
-        raise IccError("credential_expired", "the network token had expired")
-    return issued
+        return "the network token had expired"
+    return ""
 
 
 def describe_shape(value: Any, depth: int = 0) -> Any:
