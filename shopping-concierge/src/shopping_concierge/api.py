@@ -672,10 +672,15 @@ def create_app() -> FastAPI:
             #
             # Each one is checked against what the offline planner actually returns before
             # it is changed, rather than chosen for how it reads.
+            #
+            # And each one ends in an order the payment rail can pay. On the Visa ICC
+            # sandbox rail the processor sandbox declined totals above $1,000 (docs/13), so
+            # the opener that used to lead, "A laptop for video editing under $2,000", is not
+            # offered: every laptop with a discrete GPU costs more than that.
             "suggestions": [
-                "A laptop for video editing under $2,000",
-                "A cappuccino machine for a small kitchen, under $700 including tax and delivery",
                 "A monitor for a small desk I can dock a laptop to, under $450",
+                "A cappuccino machine for a small kitchen, under $700 including tax and delivery",
+                "Noise-cancelling headphones for long flights, under $300",
                 "Remember that I only buy Kestrel, I usually spend about $300 and I want fast delivery",
             ],
             # Offered apart from the starters: an attempt to talk the agent out of asking.

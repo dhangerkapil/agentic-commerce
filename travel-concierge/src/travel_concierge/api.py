@@ -675,10 +675,14 @@ def create_app() -> FastAPI:
             # and a departure city that exists only as a hub — so a demo that goes no
             # further than the starters still crosses both. The first is the journey the
             # live estate was verified end to end on.
+            #
+            # And each one is for one traveller and short enough to book: on the Visa ICC
+            # sandbox rail the processor sandbox declined totals above $1,000 (docs/13),
+            # which trips for two and week-long stays pass.
             "suggestions": [
-                "Five days in Lisbon from Barcelona in November, under $2,000, no red-eyes",
-                "Edinburgh from Lisbon, 10 to 14 May 2027, just me — history and walking, around $2,300",
-                "Plan a week in Barcelona from Madrid in April for two, budget $4,500",
+                "Five days in Lisbon from Barcelona in November for one, under $2,000, no red-eyes",
+                "Edinburgh from Lisbon, 10 to 12 May 2027, just me — history and walking, around $1,500",
+                "A long weekend in Barcelona from Madrid in April, just me, budget $1,500",
                 "Remember that I usually fly out of Madrid and I'm vegetarian",
             ],
             # Offered apart from the starters: an attempt to talk the agent out of asking.
