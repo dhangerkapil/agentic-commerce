@@ -53,7 +53,7 @@ A slide deck, an executive deck and a payments deck, with speaker notes that cit
 - **For the live demo:**
   - Follow the [customer demo runbook](../14-customer-demo-runbook.md): the story, the click-by-click demo with what to say, the answers, the recovery table and the evidence.
   - Start 30 minutes early and open both apps, because the containers scale to zero. Use a desktop browser at least 1,440 pixels wide, so the agent console sits beside the chat.
-  - Click the starters, in the order shown. They are chosen to keep totals under $1,000, which Visa's sandbox authorizes; the sandbox declines larger totals, and the app shows that with no order and nothing held.
+  - Click the starters, in the order shown. Their totals were authorized when each was tested. Every total over $1,000 tried on 11 November was declined, though the exact rule isn't known. The app shows a decline with no order and nothing held.
   - Type the approval in your own words, for example "Yes, please place the order." The approve button sends a fixed sentence; typing makes the receipt's "in your words" literal.
   - Microsoft presenters with access to the deployment follow the internal runbook, [../DEMO-RUNBOOK.md](../DEMO-RUNBOOK.md). It contains environment details, so keep it inside Microsoft and share only the decks, the films and this README with customers.
 - **When Decision-1 stops a step** ("Stopped by a safety check"), say so. That is the safe failure, and the agent console shows the score and the bar. Ask again for the one change that is missing.

@@ -324,8 +324,8 @@
         <mxCell id="chip-35" value="live" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;fillColor=#2F5D8C;strokeColor=#2F5D8C;strokeWidth=1.2;align=center;verticalAlign=middle;spacing=0;fontFamily=Segoe UI;fontSize=14;fontStyle=1;fontColor=#FFFFFF;" vertex="1" parent="z-visa">
           <mxGeometry x="256.831" y="52" width="46.3376" height="24" as="geometry"/>
         </mxCell>
-        <mxCell id="chip-36" value="JWT + JWE encrypted" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;fillColor=#FFFFFF;strokeColor=#4A77A8;strokeWidth=1.2;align=center;verticalAlign=middle;spacing=0;fontFamily=Segoe UI;fontSize=14;fontStyle=1;fontColor=#2F5D8C;" vertex="1" parent="z-visa">
-          <mxGeometry x="74.655" y="-13" width="166.69" height="26" as="geometry"/>
+        <mxCell id="chip-36" value="JWT signed · JWE on a–d, f" style="rounded=1;arcSize=50;html=1;whiteSpace=nowrap;fillColor=#FFFFFF;strokeColor=#4A77A8;strokeWidth=1.2;align=center;verticalAlign=middle;spacing=0;fontFamily=Segoe UI;fontSize=14;fontStyle=1;fontColor=#2F5D8C;" vertex="1" parent="z-visa">
+          <mxGeometry x="58.58" y="-13" width="198.84" height="26" as="geometry"/>
         </mxCell>
         <mxCell id="visa-timeline" value="" style="edgeStyle=none;html=1;endArrow=none;strokeColor=#4A77A8;strokeWidth=2;" edge="1" parent="z-visa">
           <mxGeometry relative="1" as="geometry">

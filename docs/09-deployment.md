@@ -894,10 +894,11 @@ answered: [docs/13](13-visa-prerequisites.md#icc-sandbox-build-11-november-2026)
 | REJECTED: capturing | The authorization proves the issued credential works. Nothing settles, and nothing needs refunding |
 
 Known limits:
-- The Cybersource sandbox declined totals above USD 1,000 (processor response 303) and authorized smaller ones
-  with the same card and flow. A demo that should end in an authorization keeps the total under USD 1,000. A
-  larger total shows the decline path: nothing is ordered or booked, the decline is reported to Visa and the
-  approval is spent.
+- On 11 November the Cybersource sandbox declined the totals above USD 1,000 that were tried (processor response 303)
+  and authorized the smaller ones tried, with the same card and flow. The exact boundary isn't established
+  ([docs/13](13-visa-prerequisites.md#icc-sandbox-build-11-november-2026)). A demo that should end in an
+  authorization uses the starters, whose totals were authorized when tested. A declined total shows the decline path:
+  nothing is ordered or booked, the decline is reported to Visa and the approval is spent.
 - The test card expires at the end of December 2026. After that, every ICC payment is refused until another
   published card is put in `icc-sandbox-test-card`.
 - The signed credential payload's signature is not verified: Visa has not given the key.

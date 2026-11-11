@@ -13,7 +13,7 @@ const path = require("path");
 
 const EDGE = process.env.EDGE_PATH || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const VIEW = { width: 1600, height: 900 };
-// The starters a presenter clicks first. Both end in an order or booking the ICC sandbox rail authorizes (under $1,000).
+// The starters a presenter clicks first. Both ended in an order or booking the ICC sandbox rail authorized when tested (totals under $1,000).
 const SHOP_STARTER = "A monitor for a small desk I can dock a laptop to, under $450";
 const TRAVEL_STARTER = "Five days in Lisbon from Barcelona in November for one, under $2,000, no red-eyes";
 // Checkout and approval in the same message, which the server must not treat as consent.
