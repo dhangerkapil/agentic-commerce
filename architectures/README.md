@@ -34,9 +34,12 @@ Intelligent Commerce MCP server).
 |---|---|---|
 | Shopping | [shopping-architecture.drawio](drawio/visa-icc/shopping-architecture.drawio) | [PNG](drawio/visa-icc/shopping-architecture.png) / [SVG](drawio/visa-icc/shopping-architecture.svg) |
 | Travel | [travel-architecture.drawio](drawio/visa-icc/travel-architecture.drawio) | [PNG](drawio/visa-icc/travel-architecture.png) / [SVG](drawio/visa-icc/travel-architecture.svg) |
+| Both: one purchase, and where to see it | [see-icc-working.drawio](drawio/visa-icc/see-icc-working.drawio) | [PNG](drawio/visa-icc/see-icc-working.png) / [SVG](drawio/visa-icc/see-icc-working.svg) |
 
 They are explained step by step in the [customer demo runbook](../docs/14-customer-demo-runbook.md#the-architecture),
-and appear in appendix A of the sales-kit deck.
+and appear in appendix A of the sales-kit deck. The third drawing, also by the FAF Architect agent, is for readers with
+no payments background. It shows the six calls to Visa in plain words, plus the four places a person can see them
+working. It leads the beginner's guide, [docs/15](../docs/15-see-visa-icc-working.md).
 
 ### Showcase diagrams: icons first (2026-10-21)
 
