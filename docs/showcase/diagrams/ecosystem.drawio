@@ -189,7 +189,13 @@
             <mxGeometry x="48" y="92" width="40" height="40" as="geometry"/>
           </mxCell>
           <mxCell id="visa-l" value="Visa Intelligent Commerce" style="text;html=1;whiteSpace=nowrap;overflow=visible;align=left;verticalAlign=middle;spacing=0;spacingTop=0;spacingBottom=0;fontFamily=Segoe UI Semibold;fontSize=22;fontColor=#1B2A41;strokeColor=none;fillColor=none;resizable=0;" vertex="1" parent="net">
-            <mxGeometry x="120" y="98.5" width="264.411" height="27" as="geometry"/>
+            <mxGeometry x="120" y="82.5" width="264.411" height="27" as="geometry"/>
+          </mxCell>
+          <mxCell id="visa-k" value="" style="rounded=1;absoluteArcSize=1;arcSize=26;html=1;whiteSpace=nowrap;fillColor=none;strokeColor=#2F5E8A;strokeWidth=1.5;" vertex="1" parent="net">
+            <mxGeometry x="120" y="115.5" width="178" height="26" as="geometry"/>
+          </mxCell>
+          <mxCell id="visa-k-t" value="Connect · sandbox, live" style="text;html=1;whiteSpace=nowrap;overflow=visible;align=left;verticalAlign=middle;spacing=0;spacingTop=0;spacingBottom=0;fontFamily=Segoe UI Semibold;fontSize=15;fontColor=#2F5E8A;strokeColor=none;fillColor=none;resizable=0;" vertex="1" parent="net">
+            <mxGeometry x="130.75" y="115.5" width="156.49" height="26" as="geometry"/>
           </mxCell>
           <mxCell id="mc-sh" value="" style="shape=image;html=1;imageAspect=0;editable=0;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MzQiIGhlaWdodD0iMTk2IiB2aWV3Qm94PSIwIDAgNTM0IDE5NiI+PGRlZnM+PGZpbHRlciBpZD0iZjAiIHg9Ii01MCUiIHk9Ii01MCUiIHdpZHRoPSIyMDAlIiBoZWlnaHQ9IjIwMCUiPjxmZUdhdXNzaWFuQmx1ciBzdGREZXZpYXRpb249IjIuNSIvPjwvZmlsdGVyPjxmaWx0ZXIgaWQ9ImYxIiB4PSItNTAlIiB5PSItNTAlIiB3aWR0aD0iMjAwJSIgaGVpZ2h0PSIyMDAlIj48ZmVHYXVzc2lhbkJsdXIgc3RkRGV2aWF0aW9uPSIxNCIvPjwvZmlsdGVyPjwvZGVmcz48cmVjdCB4PSI1MiIgeT0iNTMuNSIgd2lkdGg9IjQ1MiIgaGVpZ2h0PSI5MiIgcng9IjE4IiBmaWxsPSIjMUIyQTQxIiBmaWxsLW9wYWNpdHk9IjAuMDYiIGZpbHRlcj0idXJsKCNmMCkiLz48cmVjdCB4PSI1NCIgeT0iNjIiIHdpZHRoPSI0NDgiIGhlaWdodD0iODgiIHJ4PSIxNiIgZmlsbD0iIzFCMkE0MSIgZmlsbC1vcGFjaXR5PSIwLjEiIGZpbHRlcj0idXJsKCNmMSkiLz48L3N2Zz4=;" vertex="1" parent="net">
             <mxGeometry x="-30" y="120" width="534" height="196" as="geometry"/>
@@ -294,6 +300,12 @@
             <mxGeometry relative="1" as="geometry">
               <mxPoint x="454" y="657" as="sourcePoint"/>
               <mxPoint x="646" y="657" as="targetPoint"/>
+            </mxGeometry>
+          </mxCell>
+          <mxCell id="e-visa" value="" style="edgeStyle=none;rounded=1;arcSize=28;html=1;strokeColor=#4A7BA8;strokeWidth=3.5;endArrow=block;endFill=1;endSize=6;startArrow=none;jumpStyle=none;exitX=1.0;exitY=0.036538;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" edge="1" parent="1" source="agent" target="visa">
+            <mxGeometry relative="1" as="geometry">
+              <mxPoint x="1246" y="220" as="sourcePoint"/>
+              <mxPoint x="1438" y="220" as="targetPoint"/>
             </mxGeometry>
           </mxCell>
           <mxCell id="e-net" value="" style="edgeStyle=none;rounded=1;arcSize=28;html=1;strokeColor=#4A7BA8;strokeWidth=3.5;dashed=1;dashPattern=2.2 1.8;endArrow=block;endFill=1;endSize=6;startArrow=none;jumpStyle=none;exitX=1.0;exitY=0.2288;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.5521;entryDx=0;entryDy=0;entryPerimeter=0;" edge="1" parent="1" source="agent" target="net">

@@ -36,10 +36,10 @@
             <mxGeometry x="6.50838" y="24" width="137.783" height="20" as="geometry"/>
           </mxCell>
           <mxCell id="sys-demo" value="" style="rounded=1;absoluteArcSize=1;arcSize=26;html=1;whiteSpace=nowrap;fillColor=none;strokeColor=#46566E;strokeWidth=1.5;" vertex="1" parent="sys">
-            <mxGeometry x="152.292" y="21" width="174" height="26" as="geometry"/>
+            <mxGeometry x="168.292" y="21" width="158" height="26" as="geometry"/>
           </mxCell>
-          <mxCell id="sys-demo-t" value="simulated in the demo" style="text;html=1;whiteSpace=nowrap;overflow=visible;align=left;verticalAlign=middle;spacing=0;spacingTop=0;spacingBottom=0;fontFamily=Segoe UI Semibold;fontSize=15;fontColor=#46566E;strokeColor=none;fillColor=none;resizable=0;" vertex="1" parent="sys">
-            <mxGeometry x="162.785" y="21" width="154.014" height="26" as="geometry"/>
+          <mxCell id="sys-demo-t" value="catalogue simulated" style="text;html=1;whiteSpace=nowrap;overflow=visible;align=left;verticalAlign=middle;spacing=0;spacingTop=0;spacingBottom=0;fontFamily=Segoe UI Semibold;fontSize=15;fontColor=#46566E;strokeColor=none;fillColor=none;resizable=0;" vertex="1" parent="sys">
+            <mxGeometry x="178.792" y="21" width="137.403" height="26" as="geometry"/>
           </mxCell>
           <mxCell id="cust-hero-sh" value="" style="shape=image;html=1;imageAspect=0;editable=0;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyODAiIGhlaWdodD0iMjgwIiB2aWV3Qm94PSIwIDAgMjgwIDI4MCI+PGRlZnM+PGZpbHRlciBpZD0iZjAiIHg9Ii01MCUiIHk9Ii01MCUiIHdpZHRoPSIyMDAlIiBoZWlnaHQ9IjIwMCUiPjxmZUdhdXNzaWFuQmx1ciBzdGREZXZpYXRpb249IjIuNSIvPjwvZmlsdGVyPjxmaWx0ZXIgaWQ9ImYxIiB4PSItNTAlIiB5PSItNTAlIiB3aWR0aD0iMjAwJSIgaGVpZ2h0PSIyMDAlIj48ZmVHYXVzc2lhbkJsdXIgc3RkRGV2aWF0aW9uPSIxNCIvPjwvZmlsdGVyPjwvZGVmcz48cmVjdCB4PSI1MiIgeT0iNTMuNSIgd2lkdGg9IjE3NiIgaGVpZ2h0PSIxNzYiIHJ4PSIxOCIgZmlsbD0iIzFCMkE0MSIgZmlsbC1vcGFjaXR5PSIwLjA2IiBmaWx0ZXI9InVybCgjZjApIi8+PHJlY3QgeD0iNTQiIHk9IjYyIiB3aWR0aD0iMTcyIiBoZWlnaHQ9IjE3MiIgcng9IjE2IiBmaWxsPSIjMUIyQTQxIiBmaWxsLW9wYWNpdHk9IjAuMSIgZmlsdGVyPSJ1cmwoI2YxKSIvPjwvc3ZnPg==;" vertex="1" parent="cust">
             <mxGeometry x="26.4" y="12" width="280" height="280" as="geometry"/>
@@ -318,7 +318,7 @@
           <mxCell id="sys-p1-t" value="Orders" style="text;html=1;whiteSpace=nowrap;overflow=visible;align=left;verticalAlign=middle;spacing=0;spacingTop=0;spacingBottom=0;fontFamily=Segoe UI Semibold;fontSize=20;fontColor=#1B2A41;strokeColor=none;fillColor=none;resizable=0;" vertex="1" parent="sys">
             <mxGeometry x="92" y="436" width="63.2191" height="56" as="geometry"/>
           </mxCell>
-          <mxCell id="sys-p2" value="" style="rounded=1;absoluteArcSize=1;arcSize=56;html=1;fillColor=#FFFFFF;strokeColor=#A9C4E2;strokeWidth=2;dashed=1;dashPattern=4 3;" vertex="1" parent="sys">
+          <mxCell id="sys-p2" value="" style="rounded=1;absoluteArcSize=1;arcSize=56;html=1;fillColor=#FFFFFF;strokeColor=#4A7BA8;strokeWidth=1.5;" vertex="1" parent="sys">
             <mxGeometry x="30" y="508" width="272.8" height="56" as="geometry"/>
           </mxCell>
           <mxCell id="sys-p2-c" value="" style="ellipse;html=1;aspect=fixed;fillColor=#FFFFFF;strokeColor=none;" vertex="1" parent="sys">
@@ -327,8 +327,14 @@
           <mxCell id="sys-p2-c-ic" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;verticalLabelPosition=bottom;verticalAlign=top;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCIgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2Ij48cGF0aCBkPSJNMjQgMTRhMiAyIDAgMSAwIDAtNCAyIDIgMCAwIDAgMCA0bTEuMzUtOS41NWMtLjgtLjYtMS45LS42LTIuNyAwTDYuNzEgMTYuMzVhMS43NSAxLjc1IDAgMCAwIDEuMDUgMy4xNUg5djEyYy0xLjc3Ljg1LTMgMi42Ni0zIDQuNzV2My41YzAgLjY5LjU2IDEuMjUgMS4yNSAxLjI1aDMzLjVjLjY5IDAgMS4yNS0uNTYgMS4yNS0xLjI1di0zLjVjMC0yLjEtMS4yMy0zLjktMy00Ljc0di0xMmgxLjI0YzEuNjkgMCAyLjQtMi4xNSAxLjA1LTMuMTZ6TTM2LjUgMzFIMzJWMTkuNWg0LjV6bS03IDBoLTQuMjVWMTkuNWg0LjI1em0tNi43NSAwSDE4LjVWMTkuNWg0LjI1ek0xNiAzMWgtNC41VjE5LjVIMTZ6bS01Ljk5LTE0TDI0IDYuNTYgMzcuOTkgMTd6TTguNSAzNi4yNWEyLjc1IDIuNzUgMCAwIDEgMi43NS0yLjc1aDI1LjVhMi43NSAyLjc1IDAgMCAxIDIuNzUgMi43NXYyLjI1aC0zMXoiIGZpbGw9IiM0NjU2NkUiLz48L3N2Zz4=;" vertex="1" parent="sys">
             <mxGeometry x="45" y="523" width="26" height="26" as="geometry"/>
           </mxCell>
-          <mxCell id="sys-p2-t" value="Payment partner" style="text;html=1;whiteSpace=nowrap;overflow=visible;align=left;verticalAlign=middle;spacing=0;spacingTop=0;spacingBottom=0;fontFamily=Segoe UI Semibold;fontSize=20;fontColor=#5B6B82;strokeColor=none;fillColor=none;resizable=0;" vertex="1" parent="sys">
+          <mxCell id="sys-p2-t" value="Payment partner" style="text;html=1;whiteSpace=nowrap;overflow=visible;align=left;verticalAlign=middle;spacing=0;spacingTop=0;spacingBottom=0;fontFamily=Segoe UI Semibold;fontSize=20;fontColor=#1B2A41;strokeColor=none;fillColor=none;resizable=0;" vertex="1" parent="sys">
             <mxGeometry x="92" y="508" width="153.836" height="56" as="geometry"/>
+          </mxCell>
+          <mxCell id="sys-p2-k0" value="" style="rounded=1;absoluteArcSize=1;arcSize=26;html=1;whiteSpace=nowrap;fillColor=none;strokeColor=#2F5E8A;strokeWidth=1.5;" vertex="1" parent="sys">
+            <mxGeometry x="92" y="572" width="173" height="26" as="geometry"/>
+          </mxCell>
+          <mxCell id="sys-p2-k0-t" value="Visa ICC sandbox · live" style="text;html=1;whiteSpace=nowrap;overflow=visible;align=left;verticalAlign=middle;spacing=0;spacingTop=0;spacingBottom=0;fontFamily=Segoe UI Semibold;fontSize=15;fontColor=#2F5E8A;strokeColor=none;fillColor=none;resizable=0;" vertex="1" parent="sys">
+            <mxGeometry x="103.125" y="572" width="151.194" height="26" as="geometry"/>
           </mxCell>
           <mxCell id="cust-partner" value="" style="rounded=1;absoluteArcSize=1;arcSize=36;html=1;whiteSpace=wrap;fillColor=#FFFFFF;strokeColor=#A9C4E2;strokeWidth=1.5;dashed=1;dashPattern=5 4;" vertex="1" parent="cust">
             <mxGeometry x="102.4" y="400" width="128" height="128" as="geometry"/>
