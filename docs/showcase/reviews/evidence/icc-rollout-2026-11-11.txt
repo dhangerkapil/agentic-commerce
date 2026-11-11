@@ -1,0 +1,92 @@
+ICC sandbox rollout of the review fixes, and the credential check that makes no payment: 11 November 2026.
+
+What:        both Container Apps APIs redeployed with the reviewed ICC fixes. Then the operator probe ran once in each
+             new revision, with no flags. Without flags it stops after the credential: nothing was authorized,
+             confirmed, reversed or captured, and no checkout was made.
+Source:      commit 0a754c9, clean working tree. The only application changes since the previous deployment (12d6d11)
+             are the payments-package fixes 37e1035 and 427573d, byte-identical in both apps. Nothing ignored or
+             untracked was in src/ or web/, the only folders the image copies.
+Workflow:    azd deploy ac-shopping-api --no-prompt (in shopping-concierge/), then azd deploy ac-travel-api --no-prompt
+             (in travel-concierge/), each in its existing azd environment, with a remote image build. No provisioning,
+             no setting changed, and the Foundry-hosted agents were not deployed.
+Check:       az containerapp exec -n <app> -g <resource group> --revision <new revision> --command
+             "python -m <package>.payments.icc_probe"
+Left out:    resource groups, registries and other deployment names (docs/09); the last four digits the probe prints
+             for the card and the token.
+
+Deployment (UTC)
+  Shopping API  azd deploy 17:45:19 to 17:48:40, exit 0
+                revision ac-shopping-api--azd-<revision>, created 17:48:30
+                image tag azd-deploy-<id>
+                image digest sha256:c5e0f34f816de90c78c61d6f46d86f8c1c0ae37642a21f56cf539d493ec0bba4
+                replaced: revision ac-shopping-api--azd-<revision>, image tag azd-deploy-<id>
+  Travel API    azd deploy 17:50:47 to 17:54:07, exit 0
+                revision ac-travel-api--azd-<revision>, created 17:53:57; all traffic from 17:54:33
+                image tag azd-deploy-<id>
+                image digest sha256:a9e4bd6ddca51772ada0b035f1e31e46c1d0d6601e5faf6b643432f0499f59a8
+                replaced: revision ac-travel-api--azd-<revision>, image tag azd-deploy-<id>
+
+Configuration before and after (az containerapp show; every field compared, values not printed)
+  Shopping  153 fields, 6 changed: latestRevisionName, latestReadyRevisionName, latestRevisionFqdn, the container's
+            image, template.revisionSuffix and systemData.lastModifiedAt.
+  Travel    151 fields, 5 changed: the same, less latestReadyRevisionName, which had not yet updated when read.
+            Read again before the check, it named ac-travel-api--azd-<revision>.
+  Unchanged in both:
+    - every environment variable, including AC_PAYMENT_PROVIDER=visa_icc and AC_PAYMENT_MERCHANT_URL;
+    - the secret reference and the user-assigned identity;
+    - ingress, scale (0 to 3 replicas), the registry and the Container Apps environment.
+
+Health and readiness after the deploy
+  Shopping  /api/health: status ok; the Cosmos DB store reachable and durable.
+            /api/config: version ...azd-<revision>, provider visa_icc, ready true, blocked_by empty.
+            All six prerequisites ok: key_vault, processor_credentials, request_encryption_certificate,
+            sandbox_test_card, sandbox_passkey_value, merchant_url.
+  Travel    The same, with version ...azd-<revision>.
+  Both new revisions: active, Healthy, 100% of traffic.
+
+Credential check, Shopping API (17:50:13 to 17:50:33)
+  INFO: Connecting to the container 'api'...
+  INFO: Successfully connected to container: 'api'. [ Revision: 'ac-shopping-api--azd-<revision>', Replica: '<shopping-replica>'].
+  {"step":"setup","host":"apitest.cybersource.com","request_encryption":true,"test_card":true,"passkey_value":true,"merchant_url":"https://<shopping-app-host>"}
+  {"op":"tokenize","outcome":"succeeded","http":200,"delivery":"answered","correlation":"ea64100e-4656-41cd-9b51-bee80f4e917f","reason":"","error_text":"","status":"","encrypted":true,"error":null,"shape":{"responses":[{"resource":"str","id":"str","httpStatus":"int"}]}}
+  {"op":"enroll","outcome":"succeeded","http":200,"delivery":"answered","correlation":"1a90e336-db9e-4776-bf1e-890fb7fb64d4","reason":"","error_text":"","status":"ACTIVE","encrypted":true,"error":null,"shape":{"clientCorrelationId":"str","status":"str"}}
+  {"op":"instruction","outcome":"succeeded","http":200,"delivery":"answered","correlation":"23a7b429-9113-4489-9bb1-fa617339896f","reason":"","error_text":"","status":"","encrypted":true,"error":null,"shape":{"clientCorrelationId":"str","instructionId":"str"}}
+  {"step":"credential_shape","shape":"default"}
+  {"op":"credentials","outcome":"succeeded","http":200,"delivery":"answered","correlation":"a1a8358a-80aa-40a7-86b9-a93db29a1306","reason":"","error_text":"","status":"COMPLETED","encrypted":true,"error":null,"shape":{"clientCorrelationId":"str","instructionId":"str","status":"str","signedPayload":"str"}}
+  {"step":"signed_payload","header_keys":["alg","kid","typ"],"alg":"RS256","payload_shape":{"dynamicData":[{"dynamicDataValue":"str","dynamicDataType":"str","dynamicDataExpiration":"str","dynamicDataId":"str","transactionReferenceId":"str","token":{"paymentToken":"str","tokenExpirationMonth":"str","tokenExpirationYear":"str"}}]}}
+  {"step":"read_credential","ok":true,"cryptogram_type":"TAVV","dynamic_data_id":true,"encrypted":true,"cryptogram_expires_in_s":259199,"token_expiry_month_current_or_later":true}
+  {"step":"use_credential","ok":true}
+  INFO: received success status from cluster
+
+Credential check, Travel API
+  17:55:09  Attempt 1 never reached the container. The CLI failed before opening its session, with
+            "('Connection aborted.', ConnectionResetError(10054, ...))" from its HTTP layer. It printed only that
+            error, without the "Use ctrl + D to exit." line it printed before the Shopping probe's output.
+  18:00:58  Attempt 2 never reached the container: "ReplicaNotFound" for the replica listed a minute earlier. The
+            revision had scaled to zero.
+  18:02:03  Attempt 3, after waking the revision with /api/health, ran the probe once (until 18:02:22):
+  INFO: Connecting to the container 'api'...
+  INFO: Successfully connected to container: 'api'. [ Revision: 'ac-travel-api--azd-<revision>', Replica: '<travel-replica>'].
+  {"step":"setup","host":"apitest.cybersource.com","request_encryption":true,"test_card":true,"passkey_value":true,"merchant_url":"https://<travel-app-host>"}
+  {"op":"tokenize","outcome":"succeeded","http":200,"delivery":"answered","correlation":"ee044710-7689-44a8-bc16-0907311ed5bc","reason":"","error_text":"","status":"","encrypted":true,"error":null,"shape":{"responses":[{"resource":"str","id":"str","httpStatus":"int"}]}}
+  {"op":"enroll","outcome":"succeeded","http":200,"delivery":"answered","correlation":"981f9a51-cdfc-4bd2-940e-6d1d1188c2c1","reason":"","error_text":"","status":"ACTIVE","encrypted":true,"error":null,"shape":{"clientCorrelationId":"str","status":"str"}}
+  {"op":"instruction","outcome":"succeeded","http":200,"delivery":"answered","correlation":"da9e5f9c-04f4-4e00-b447-7079a071aa7e","reason":"","error_text":"","status":"","encrypted":true,"error":null,"shape":{"clientCorrelationId":"str","instructionId":"str"}}
+  {"step":"credential_shape","shape":"default"}
+  {"op":"credentials","outcome":"succeeded","http":200,"delivery":"answered","correlation":"7175dc7f-fbf2-4f5f-98ca-91eba515f187","reason":"","error_text":"","status":"COMPLETED","encrypted":true,"error":null,"shape":{"clientCorrelationId":"str","instructionId":"str","status":"str","signedPayload":"str"}}
+  {"step":"signed_payload","header_keys":["alg","kid","typ"],"alg":"RS256","payload_shape":{"dynamicData":[{"dynamicDataValue":"str","dynamicDataType":"str","dynamicDataExpiration":"str","dynamicDataId":"str","transactionReferenceId":"str","token":{"paymentToken":"str","tokenExpirationMonth":"str","tokenExpirationYear":"str"}}]}}
+  {"step":"read_credential","ok":true,"cryptogram_type":"TAVV","dynamic_data_id":true,"encrypted":true,"cryptogram_expires_in_s":259199,"token_expiry_month_current_or_later":true}
+  {"step":"use_credential","ok":true}
+  INFO: received success status from cluster
+
+What this shows, and what it does not
+  - Both APIs run the reviewed fixes. Their settings, identity, secrets, network and limits are unchanged.
+  - Visa's sandbox credential passes the deployed rail's own checks: use_credential ok in both apps.
+    - The answer was encrypted to the app's key.
+    - The cryptogram's expiry (dynamicDataExpiration, sent as a string) was read as 259,199 seconds ahead: just
+      under 72 hours.
+    - The token's expiry month is current or later.
+  - This is not a payment. No authorization was sent. The evidence that ICC credentials authorize at the processor
+    is still the earlier 11 November runs (docs/13, "Live results" and "Through the deployed applications"), made
+    before these fixes.
+  - The signed payload's signature is still not verified: its kid names a key Visa has not given. The passkey is
+    still Visa's fixed sandbox value.

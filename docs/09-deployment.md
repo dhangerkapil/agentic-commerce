@@ -904,7 +904,8 @@ Known limits:
 - The signed credential payload's signature is not verified: Visa has not given the key.
 - Live sandbox calls cannot be made from a laptop: the payment vault is reachable only through the network
   perimeter. `python -m <package>.payments.icc_probe` runs one sandbox purchase from inside a Container App
-  (`az containerapp exec`) and prints each call's status, correlation ID and answer shape, never a value.
+  (`az containerapp exec`) and prints each call's status, correlation ID and answer shape, never a value. The APIs
+  scale to zero, and `exec` needs a running replica, so open `/api/health` just before it.
 
 Verified after the change (11 November, UTC):
 - `/api/config` on both APIs reports `visa_icc` with every ICC prerequisite `ok`, as each API's own identity
@@ -919,6 +920,18 @@ Verified after the change (11 November, UTC):
   `ORD-9Q5ENC` (USD 428.52, the monitor starter's best match) and Travel booking `AC-VC3YM4` (USD 721.25). The
   approval card and the receipt showed the ICC wording quoted in the
   [demo runbook](DEMO-RUNBOOK.md#on-the-icc-rail-since-11-november-2026).
+
+Redeployed with the review fixes (11 November, 17:45 to 18:02 UTC):
+- **What was deployed.** Both APIs, from `0a754c9`, which holds `37e1035` and `427573d`. Each ran `azd deploy` in
+  its existing azd environment, with no provisioning and no setting changed.
+- **What changed.** Each app's configuration was compared field by field before and after. Only the image and the
+  revision changed: Shopping is now `ac-shopping-api--azd-<revision>` and Travel `ac-travel-api--azd-<revision>`.
+  `/api/health` and `/api/config` readiness were `ok` on both afterwards.
+- **The credential check.** The operator probe ran once in each new revision, without `--authorize`. Both reported
+  `use_credential` `ok`, so the deployed checks accept Visa's sandbox credential. The probe made no payment.
+- **Details.** Results and correlation IDs:
+  [docs/13](13-visa-prerequisites.md#icc-sandbox-build-11-november-2026), "Deployed, with the credential check", and
+  [the rollout record](showcase/reviews/evidence/icc-rollout-2026-11-11.txt).
 
 ---
 
