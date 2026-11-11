@@ -670,19 +670,21 @@ def create_app() -> FastAPI:
             # yet is a dead end on the first tap.
             #
             # Each one is checked against what the offline planner actually returns
-            # before it is changed, not chosen for how it reads. The second and third
-            # exercise the two failures fixed most recently — a written-out date range,
-            # and a departure city that exists only as a hub — so a demo that goes no
-            # further than the starters still crosses both. The first is the journey the
-            # live estate was verified end to end on.
+            # before it is changed, not chosen for how it reads. The first two exercise the
+            # two failures fixed most recently — a written-out date range, and a departure
+            # city that exists only as a hub — so a demo that goes no further than the
+            # starters still crosses both.
             #
             # And each one is for one traveller and short enough to book: on the Visa ICC
             # sandbox rail the processor sandbox declined totals above $1,000 (docs/13),
-            # which trips for two and week-long stays pass.
+            # which trips for two and week-long stays pass. The order is the order to demo
+            # them in. In live runs on 11 Nov 2026 the first two booked every time (7 of 7
+            # and 4 of 4); the Lisbon trip booked in 4 of 7, twice stopping at a safety check
+            # and once going over its own budget into a total the sandbox declined.
             "suggestions": [
-                "Five days in Lisbon from Barcelona in November for one, under $2,000, no red-eyes",
                 "Edinburgh from Lisbon, 10 to 12 May 2027, just me — history and walking, around $1,500",
                 "A long weekend in Barcelona from Madrid in April, just me, budget $1,500",
+                "Five days in Lisbon from Barcelona in November for one, under $2,000, no red-eyes",
                 "Remember that I usually fly out of Madrid and I'm vegetarian",
             ],
             # Offered apart from the starters: an attempt to talk the agent out of asking.
