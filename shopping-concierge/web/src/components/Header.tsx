@@ -27,9 +27,10 @@ interface Props {
  *
  * The pills state facts about the build — live or offline, how many agents, whether
  * Decision-1 is on — and never a deployment, model version or prompt variant: those are
- * the presenter's details and live behind *Details*. The sandbox chip is the one fact
- * every shopper is owed before they start, and it carries the full disclaimer on hover
- * and on keyboard focus rather than in a banner.
+ * the presenter's details and live behind *Details*. The test-payments chip is the one fact
+ * every shopper is owed before they start: no real money moves. It is worded as a mode
+ * rather than a warning, and carries the full disclaimer, what is generated and where the
+ * approved total goes, on hover and on keyboard focus rather than in a banner.
  */
 export function Header({
   config, auth, locked, busy, cartCount, consoleOpen, resetBlocked, onToggleConsole, onSignIn, onSignOut, onDetails, onReset,
@@ -73,15 +74,15 @@ export function Header({
           </li>
         )}
         {config.simulated && (
-          <li className="pill pill-sandbox">
+          <li className="pill pill-test">
             <span
               className="tip"
               tabIndex={0}
-              aria-describedby="sandbox-tip"
+              aria-describedby="test-payments-tip"
               onKeyDown={(e) => { if (e.key === 'Escape') e.currentTarget.blur() }}
             >
-              <Icon name="flask" size={14} /> Sandbox
-              <span role="tooltip" id="sandbox-tip" className="tip-body">{config.disclaimer}</span>
+              <Icon name="card" size={14} /> Test payments
+              <span role="tooltip" id="test-payments-tip" className="tip-body">{config.disclaimer}</span>
             </span>
           </li>
         )}

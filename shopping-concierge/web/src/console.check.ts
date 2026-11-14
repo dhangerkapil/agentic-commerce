@@ -13,6 +13,7 @@ import type { CheckRow, GuardRow, Row } from './turn'
 import { buildTimeline, nowLabel, outcomeLine, readOutcome, stoppedByDecision, summarise } from './turn'
 import { orderEvidence } from './evidence'
 import { AgentConsole } from './components/AgentConsole'
+import { Header } from './components/Header'
 import { Conversation } from './components/Conversation'
 import { ConfirmationGate, MandateBanner, OrderBanner, OrderPlaced, holdDeadline } from './components/Transaction'
 import { paymentNote, railControl, railSentence } from './payment'
@@ -745,6 +746,21 @@ const noop = () => undefined
     && cancelAnswer(409, { accepted: false, code: 'assurance_ceremony_not_configured' }).text.endsWith('Nothing was cancelled.'))
   expect('cancel: an unknown cancellation outcome is not called a cancellation',
     !cancelAnswer(200, { accepted: true, instruction: { state: 'cancel_unknown' } }).text.includes('was cancelled'))
+}
+
+// ---- the header's payment chip -----------------------------------------------------------
+{
+  const disclaimer = 'Sandbox. Inventory, prices and orders are generated — no merchant is contacted.'
+  const header = markup(createElement(Header, {
+    config: { ...config, simulated: true, disclaimer }, auth: null, locked: false, busy: false, cartCount: 0,
+    consoleOpen: false, resetBlocked: '', onToggleConsole: () => {}, onSignIn: () => {}, onSignOut: () => {},
+    onDetails: () => {}, onReset: () => {},
+  }))
+  expect('header: no real money is named as a mode, "Test payments", not as a warning',
+    header.includes('Test payments') && header.includes('pill-test') && !header.includes('pill-sandbox'))
+  expect('header: the chip still carries the full disclaimer, focusable and described by it',
+    header.includes(disclaimer.slice(0, 40)) && header.includes('aria-describedby="test-payments-tip"')
+    && header.includes('id="test-payments-tip"'))
 }
 
 if (failures.length) {

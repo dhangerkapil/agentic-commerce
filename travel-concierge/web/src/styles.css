@@ -288,7 +288,7 @@ dl, dd { margin: 0; }
 .pill-live .pill-dot { background: #34D399; animation: breathe 2.4s ease-in-out infinite; }
 .pill-agents { color: #BAE6FD; }
 .pill-d1 { color: #DDD6FE; background: rgba(124, 58, 237, 0.2); border-color: rgba(167, 139, 250, 0.4); }
-.pill-sandbox { padding: 0; color: #FDE68A; background: rgba(217, 119, 6, 0.16); border-color: rgba(251, 191, 36, 0.38); }
+.pill-test { padding: 0; color: #CBD5E1; }
 
 .tip {
   position: relative;
