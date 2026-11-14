@@ -169,6 +169,43 @@ they are distinguished by the mode split in rule 3.
 
 ---
 
+## In the deployed apps: one store for every replica
+
+The local event log is a file on the serving container's own disk. That suits the command
+line and the evaluation harness, which read one run's log. It did not suit the drawer in
+the deployed apps: each Container Apps API scales to zero after about five idle minutes,
+and a container's disk goes with it, so the drawer counted only what the replica answering
+it had seen since it started.
+
+> On 13 November 2026 a Shopping order was approved at 23:36:20 UTC. That replica scaled
+> to zero at 23:41:35, a new one started at 23:43:10, and the drawer it served showed one
+> event and no order. Travel did the same that evening.
+
+So when the store is durable, the API also hands every record to `eventstore.py`. A
+background task writes them, a batch at a time, to the `events` Cosmos DB container, and
+`GET /api/kpi` folds the last seven days of them with the same `kpi.report()`. The drawer
+then says it counts every server process's activity over that window.
+
+| | |
+|---|---|
+| Partition | A day, `kpi-events:<solution>:<YYYY-MM-DD>`, never a shopper. Only the aggregate `/api/kpi` reads the container, so no shopper route can reach it, and no query crosses partitions |
+| Retention | Each document expires after 30 days |
+| Feedback comments | Replaced by a marker. The comment stays with its annotation; the report only counts comments |
+| Settings | `AC_KPI_STORE`: `auto` (on with a durable store), `on` or `off`. `AC_KPI_WINDOW_DAYS`: 7, at most 30 |
+| Failure | Best-effort and off the request path: a record that cannot be written is logged and dropped, and the local file still has it. If the container can't be read, the drawer falls back to the answering process's own log and says so |
+
+The same change fixed a second error the empty drawer showed. Work outside any request,
+such as a replica starting up, runs in an `anon-` pseudo-session. That prefix exists so no
+report mistakes it for a conversation, but the funnel counted it, so each replica start was a
+"session" in mode "unknown". Those sessions are now skipped.
+
+What it still does not do: a record still waiting to be written when a replica is killed,
+rather than shut down, never reaches the drawer. Scaling to zero is a shutdown, and the API
+writes what is waiting before it stops. Another replica's newest records can lag by a
+couple of seconds.
+
+---
+
 ## Related
 
 * [Observability](03-observability.md) — the business events these roll up from

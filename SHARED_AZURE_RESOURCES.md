@@ -161,7 +161,7 @@ whatever else lives in the project.
 
 ### Containers, and what is created when
 
-Each database holds the same six containers, all partitioned on `/userId`. They are not
+Each database holds the same eight containers, all partitioned on `/userId`. They are not
 in the table above because they are not a namespace axis — the **database** is. They are
 declared once, in `src/<package>/store.py::CONTAINERS`, which is read both by the
 in-memory backend and by `scripts/provision_cosmos.sh`, so the list cannot drift.
@@ -174,11 +174,14 @@ in-memory backend and by `scripts/provision_cosmos.sh`, so the list cannot drift
 | `sessions` | per-session offer cache — **not a transcript** | per-item |
 | `confirmations` | single-use consent tokens | per-item |
 | `annotations` | human judgements on a turn | **disabled, deliberately** |
+| `payments` | the payment ledger: every provider step, written before it is sent | **disabled, deliberately** |
+| `events` | the KPI drawer's shared copy of the event log (`eventstore.py`). Its partition value is a day, `kpi-events:<solution>:<date>`, never a shopper, and only the aggregate `/api/kpi` reads it | per-item, 30 days |
 
-`annotations` is the one record type that re-running something cannot reproduce, so TTL
-is left off entirely: a stray `ttl` field on a human judgement is then inert rather than
-destructive. Everything else enables per-item TTL (`--ttl -1`), without which the `ttl`
-this code writes is silently ignored and consent tokens never expire.
+`annotations` and `payments` are the record types that re-running something cannot
+reproduce, so TTL is left off entirely: a stray `ttl` field on a human judgement or a
+payment step is then inert rather than destructive. Everything else enables per-item TTL
+(`--ttl -1`), without which the `ttl` this code writes is silently ignored and consent
+tokens never expire.
 
 Separately, `infra/main.bicep` creates six resource types per solution — a container
 registry, a Log Analytics workspace, a user-assigned managed identity, one `AcrPull`

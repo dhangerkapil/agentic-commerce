@@ -933,6 +933,40 @@ Redeployed with the review fixes (11 November, 17:45 to 18:02 UTC):
   [docs/13](13-visa-prerequisites.md#icc-sandbox-build-11-november-2026), "Deployed, with the credential check", and
   [the rollout record](showcase/reviews/evidence/icc-rollout-2026-11-11.txt).
 
+### Business KPIs shared across replicas (2026-11-14)
+
+The KPI drawer showed zeros after an order in both apps. Each API scales to zero after about five idle minutes,
+and the drawer read an event log on the answering replica's own disk. The replica that took the order had gone,
+and a fresh one answered. The fix, `3a403ff` and `d206b58`, shares the records through a new `events` container
+and stops counting `anon-` pseudo-sessions ([docs/07](07-kpis-and-roi.md#in-the-deployed-apps-one-store-for-every-replica)).
+
+| Change | Here |
+|---|---|
+| `events` container, in `ac-shopping` and `ac-travel` | Created with the command `provision_cosmos.sh` runs for it: `az cosmosdb sql container create … --name events --partition-key-path /userId --ttl -1`. The API identities' existing data role is scoped to their own database, so it already covers the container; no role changed |
+| `AC_KPI_STORE` | Not set. `auto`: on, because the store is Cosmos DB |
+| `AC_KPI_WINDOW_DAYS` | Not set: 7 days |
+
+Deployed on 14 November, from `3a403ff` and then `d206b58`, with `azd deploy` in each existing azd environment.
+Each app's configuration was compared field by field before and after both deploys, and only the image and the
+revision changed. Both APIs report `/api/health` ok and `visa_icc` ready.
+
+Verified live, with a test identity and no checkout, so no payment:
+- **The journeys.** A Shopping session reached discovery and a cart, $428.52 left as a draft. A Travel session
+  built a draft itinerary for Edinburgh.
+- **A replaced replica.** After the second deploy, new replicas with empty local logs reported both sessions:
+  Shopping 1 session, discovered 1, cart 1; Travel 1 session, discovered 1, itinerary created and complete. The
+  replicas that took them had been replaced. Both read mode `live`, with no mixed-modes warning; before
+  `d206b58` the same readings counted 3 and 2 sessions.
+- **Scaled to zero, the case that failed.** Both apps then idled and were at zero replicas by 00:48:50 (Shopping)
+  and 00:49:29 UTC (Travel). The next `/api/kpi` cold-started a new replica in each, which reported the same
+  sessions and stages.
+- **The drawer.** In the Shopping UI it read "77 events over 1 session · mode live" and "Counted from the shared
+  event store: every server process's activity over the last 7 days".
+
+Activity before the first deploy (14 November, 00:19 UTC for Shopping and 00:23 for Travel) was never shared and
+does not appear: it lived only in the logs of replicas that are gone. The orders and bookings themselves are in
+their own containers, unaffected.
+
 ---
 
 ## What would still have to be proved

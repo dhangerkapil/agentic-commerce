@@ -308,6 +308,13 @@ abandoned sessions, cost per successful itinerary and cost per booking — each 
 denominator, each labelled **simulated**, each derived from the same event log the
 traces come from rather than from a separate spreadsheet.
 
+In the deployed app the drawer counts every replica's activity over the last seven days
+(`AC_KPI_WINDOW_DAYS`). A replica's own log is a file on its own disk, gone when it scales
+to zero, so the API also writes the records to the `events` Cosmos DB container
+(`eventstore.py`), and `/api/kpi` folds those. With an in-memory store, locally and in the
+tests, it reads the local log as before. See
+[docs/07](../docs/07-kpis-and-roi.md#in-the-deployed-apps-one-store-for-every-replica).
+
 The ROI model's assumptions (agency take rate, human handling minutes per itinerary,
 loaded hourly cost, token prices) are all configuration, not constants, so a reader who
 disagrees with one can change it and re-run instead of arguing with a number welded
