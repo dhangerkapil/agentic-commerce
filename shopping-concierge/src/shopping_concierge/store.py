@@ -114,6 +114,12 @@ CONTAINERS: dict[str, str] = {
     # the only record of money and credentials, and nothing may expire it. Written only
     # by the ``payments`` package; the simulated rail never writes here.
     "payments": "/userId",
+    # The KPI drawer's shared copy of the event log, written by ``eventstore``. The one
+    # container whose partition value is not a shopper: it is a day bucket,
+    # ``kpi-events:<solution>:<YYYY-MM-DD>``, and only the aggregate ``GET /api/kpi``
+    # reads it, so no shopper route can reach it and no query here crosses partitions.
+    # Each document carries a 30-day ``ttl``.
+    "events": "/userId",
 }
 
 

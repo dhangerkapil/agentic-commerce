@@ -42,7 +42,7 @@ def isolated_env(tmp_path, monkeypatch):
     # Tests that exercise the verified modes override ``AC_AUTH_MODE`` themselves.
     monkeypatch.setenv("AC_AUTH_ALLOW_DEMO", "1")
 
-    from shopping_concierge import config, payments, planner, telemetry
+    from shopping_concierge import config, eventstore, payments, planner, telemetry
     from shopping_concierge.payments import jwks as payment_jwks, principal as payment_principal
 
     # The payment rail's process singletons — the provider and its settings, the bound
@@ -61,6 +61,8 @@ def isolated_env(tmp_path, monkeypatch):
     planner.reset_concierge()
     telemetry._event_log = None
     telemetry._recent.clear()
+    eventstore.reset()
+    telemetry._sinks.clear()
     telemetry.set_execution_mode("unknown")
     yield
     payments.reset_provider()
@@ -70,6 +72,8 @@ def isolated_env(tmp_path, monkeypatch):
     planner.reset_concierge()
     telemetry._event_log = None
     telemetry._recent.clear()
+    eventstore.reset()
+    telemetry._sinks.clear()
 
 
 @pytest.fixture

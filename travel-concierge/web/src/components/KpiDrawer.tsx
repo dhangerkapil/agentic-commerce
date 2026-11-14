@@ -106,7 +106,7 @@ export function KpiDrawer({ onClose, onRecover }: Props) {
                   {int(prov.events)} events over {int(prov.sessions)} session
                   {prov.sessions === 1 ? '' : 's'} · mode{' '}
                   <span className="mono">{(prov.execution_modes ?? []).join(', ') || '—'}</span>
-                  {prov.instance && (
+                  {prov.instance && !prov.shared && (
                     <>
                       {' · '}
                       {/*
@@ -130,7 +130,13 @@ export function KpiDrawer({ onClose, onRecover }: Props) {
                   {prov.mixed_modes && (
                     <strong style={{ color: 'var(--warn)' }}> · mixed modes — latency and cost are not comparable across these rows</strong>
                   )}
-                  {prov.instance && (
+                  {prov.shared ? (
+                    <>
+                      <br />
+                      Counted from the shared event store: every server process&apos;s activity
+                      over the last {int(prov.window_days)} day{prov.window_days === 1 ? '' : 's'}.
+                    </>
+                  ) : prov.instance && (
                     <>
                       <br />
                       Counted by one of several server processes — each counts only the traffic

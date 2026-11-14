@@ -52,7 +52,7 @@ from starlette.datastructures import Headers
 # raises the parent. See ``_explain_unreadable_body``.
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import activity, feedback, identity, kpi, payments, planner, store, telemetry, turns
+from . import activity, eventstore, feedback, identity, kpi, payments, planner, store, telemetry, turns
 from . import outcome as outcomes
 from .payments import principal as payment_principal
 from .activity import PUBLIC_EVENT_FIELDS as PUBLIC_EVENT_FIELDS, public_event as _public_event
@@ -388,6 +388,9 @@ def create_app() -> FastAPI:
         if problem:
             raise RuntimeError(problem)
         telemetry.configure()
+        # Every replica's events for the KPI drawer, when the store is durable: a replica's
+        # own log is a file on its own disk and goes when it scales to zero.
+        await eventstore.start()
         stack = AsyncExitStack()
         app.state.stack = stack
         app.state.concierge = await planner.concierge(stack)
@@ -425,6 +428,8 @@ def create_app() -> FastAPI:
                     observing.exception()
             # Before the store closes: a session closed at shutdown is recorded there.
             await payments.shutdown()
+            # After the rail, so its shutdown records are shared too; before the store closes.
+            await eventstore.stop()
             await store.close()
             await stack.aclose()
 
@@ -1069,13 +1074,30 @@ def create_app() -> FastAPI:
         and ``test_kpi_report_carries_no_identifiers`` holds that line. Authentication
         still applies: ``_IdentityMiddleware`` covers ``/api/kpi`` like everything else,
         so in a verified deployment a stranger cannot read even the aggregate.
+
+        ## Which events
+
+        Every replica's, from :mod:`eventstore`, when the store is durable: the hosted API
+        scales to zero and its replicas' own logs go with them. This process's own log
+        otherwise, or when the shared store cannot be read, and the provenance says which.
         """
-        return kpi.report()
+        return await _kpi_report()
+
+    async def _kpi_report() -> dict[str, Any]:
+        try:
+            shared = await eventstore.window_events()
+        except Exception as exc:  # noqa: BLE001 - report what this process holds instead
+            logger.warning("kpi: shared events unreadable (%s); reporting this process's own",
+                           type(exc).__name__)
+            shared = None
+        if shared is None:
+            return kpi.report()
+        return kpi.report(events=shared, provenance=eventstore.provenance())
 
     @app.get("/api/kpi/markdown", response_class=JSONResponse)
     async def kpi_markdown() -> dict[str, str]:
         """The same aggregate as :func:`kpi_report`, rendered. Same scoping argument."""
-        return {"markdown": kpi.render_markdown(kpi.report())}
+        return {"markdown": kpi.render_markdown(await _kpi_report())}
 
     # ---- static UI -------------------------------------------------------------------
 

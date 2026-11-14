@@ -41,7 +41,7 @@ import sys
 import time
 import uuid
 from collections import deque
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
@@ -224,6 +224,22 @@ _event_log: EventLog | None = None
 #: re-parsing a growing JSONL file on every turn to answer it would make the cost of a
 #: turn a function of how long the process has been up.
 _recent: deque[dict[str, Any]] = deque(maxlen=2000)
+
+#: Where each record goes besides the local file and the tail above. The API registers
+#: :mod:`eventstore`'s sink at startup when the store is durable, so the KPI drawer can
+#: count every replica's records rather than only its own. A sink must not block; one that
+#: raises is skipped for that record, as a failed file write is.
+_sinks: list[Callable[[dict[str, Any]], None]] = []
+
+
+def add_sink(sink: Callable[[dict[str, Any]], None]) -> None:
+    if sink not in _sinks:
+        _sinks.append(sink)
+
+
+def remove_sink(sink: Callable[[dict[str, Any]], None]) -> None:
+    if sink in _sinks:
+        _sinks.remove(sink)
 
 
 _instance_id: str | None = None
@@ -532,6 +548,11 @@ def _emit(kind: str, name: str, **fields: Any) -> dict[str, Any]:
     }
     event_log().write(record)
     _recent.append(record)
+    for sink in tuple(_sinks):
+        try:
+            sink(record)
+        except Exception as exc:  # noqa: BLE001 - telemetry never fails the caller
+            logger.debug("event sink skipped a record: %s", exc)
     if span and span.is_recording():
         span.add_event(
             f"{kind}.{name}",

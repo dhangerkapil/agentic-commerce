@@ -844,12 +844,16 @@ def report(
     *,
     since: datetime | None = None,
     events: Sequence[dict[str, Any]] | None = None,
+    provenance: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The whole thing: provenance, funnel, KPIs, technical series, ROI.
 
     ``events`` is accepted so the evaluation harness can report on a run it already
     holds in memory without a round-trip through the filesystem, and so the tests can
     feed synthetic streams without writing files.
+
+    ``provenance`` adds to the provenance block. The API passes where shared events came
+    from (:func:`eventstore.provenance`), which ``source: in-memory`` alone would misstate.
     """
     cfg = settings()
     in_memory = events is not None
@@ -865,7 +869,7 @@ def report(
     modes = sorted({r.mode for r in ordered})
 
     window = [t for t in (_ts(e) for e in events) if t]
-    return {
+    result = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "solution": cfg.solution,
         "solution_title": cfg.solution_title,
@@ -912,6 +916,9 @@ def report(
             for group in [[r for r in ordered if r.prompt_variant == variant]]
         } if len(variants) > 1 else {},
     }
+    if provenance:
+        result["provenance"].update(provenance)
+    return result
 
 
 # --------------------------------------------------------------------------------
@@ -1251,6 +1258,7 @@ def render_markdown(data: dict[str, Any]) -> str:
         # an after needs to know whether they are reading one population twice or two
         # populations once.
         f"| Reported by | `{prov.get('instance', '—')}` |",
+        *([f"| Counted from | {prov.get('source')} |"] if prov.get("shared") else []),
         "",
     ]
 
