@@ -298,6 +298,9 @@ carries the command that produces it, and
   [`docs/15-see-visa-icc-working.md`](docs/15-see-visa-icc-working.md), a step-by-step guide that needs no payments
   or coding background, from the readiness page to each call to Visa in Application Insights and Visa's Business
   Center.
+- **Engineer or architect who wants to read the payment code:**
+  [`docs/16-icc-code-walkthrough.md`](docs/16-icc-code-walkthrough.md), one real purchase traced from the shopper's
+  first question to the order, with the actual code at each step and the live trace beside it.
 - **Stakeholder, ten minutes:** the executive overview above, then
   [`architectures/00-executive-overview.md`](architectures/00-executive-overview.md).
 - **Engineer who wants to run it:** the quick start above, then one solution README

@@ -34,6 +34,7 @@ source from the already-deployed D136 candidates.
 | 13 | [Visa prerequisites](13-visa-prerequisites.md) | What is built and verified for Visa — the Intelligent Commerce Connect sandbox rail (live since 11 November 2026) and the Visa Intelligent Commerce MCP rail (offline) — and what is still needed from Visa |
 | 14 | [Customer demo runbook](14-customer-demo-runbook.md) | How to show both concierges to a customer who has never seen them: the story, the architecture of each app with Visa Intelligent Commerce Connect, the click-by-click demo and what to say, straight answers, recovery, and the evidence from 11 November 2026, with sources |
 | 15 | [See Visa ICC working](15-see-visa-icc-working.md) | A step-by-step guide for anyone, no background needed: check that both apps pay through Visa Intelligent Commerce Connect, make a purchase, watch each call to Visa and its answer in Application Insights, find the authorization in Visa's sandbox Business Center, run a test by hand, and try to break the safety rules |
+| 16 | [Read the code: one Visa ICC purchase](16-icc-code-walkthrough.md) | For engineers: one real purchase from the shopper's first question to the order, with the actual code at each step (Decision-1 routing and action check, the consent gate, the payment record, signing and encryption, the six Visa calls) and the live trace beside it |
 
 The presenter's engineering runbook, with every rehearsal and check behind it, is [DEMO-RUNBOOK.md](DEMO-RUNBOOK.md);
 the customer-facing deck and films are in [`showcase/`](showcase/README.md).
