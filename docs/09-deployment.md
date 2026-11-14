@@ -967,6 +967,27 @@ Activity before the first deploy (14 November, 00:19 UTC for Shopping and 00:23 
 does not appear: it lived only in the logs of replicas that are gone. The orders and bookings themselves are in
 their own containers, unaffected.
 
+A third deploy, from `620611a` (configuration again unchanged but for the image and revision), made the window
+30 days. Then, so every part of the drawer had something real to show, five more journeys ran through the
+deployed APIs (01:31 to 01:40 UTC), with the same test identity and the consent gate as in the demo: approval in a
+later message. Each payment was authorized in Visa's sandbox through ICC and never captured, each under $1,000.
+
+| App | Session | Outcome |
+|---|---|---|
+| Shopping | Headphones starter, then code `WELCOME10` | `ORD-AQTBVR`, $180.60 after $20.07 off |
+| Shopping | Cappuccino starter, with a comparison | `ORD-Y3VDZG`, $629.25 |
+| Shopping | The monitor session above | Left as a cart: the abandonment |
+| Travel | The Edinburgh session above | `AC-GJCTGC`, $801.65 |
+| Travel | Barcelona starter | `AC-Q3FR7M`, $429.26 |
+| Travel | Lisbon starter | Planned, not booked |
+
+Both drawers then filled every section except human feedback:
+- **Shopping:** 3 sessions, 2 orders worth $809.85, $0.23 model cost per order, 1 promotion, and model-only
+  economics of 372.9× estimated model cost.
+- **Travel:** 3 sessions, 2 bookings worth $1,230.91, $0.17 per booking, and 547.7×.
+
+Human feedback stays empty until a person rates a turn: no rating was submitted on anyone's behalf.
+
 ---
 
 ## What would still have to be proved

@@ -206,6 +206,29 @@ couple of seconds.
 
 ---
 
+## What fills each part of the drawer
+
+Every row is computed from what sessions actually did, so a row reads zero until the thing it
+counts has happened in the window.
+
+| Part | Filled by | Reads zero or "—" when |
+|---|---|---|
+| Funnel outcomes, stage by stage | Sessions: products or offers shown, a cart or itinerary, a checkout or booking request, an order or booking | A stage nobody reached; a rate whose base is empty shows "—" |
+| Value and unit cost | At least one completed order or booking | None completed in the window |
+| Promotions applied (Shopping) | A real code applied at the shopper's request: `WELCOME10`, `SHIPFREE` or `BUNDLE25`, the only promotions that exist | No code was applied |
+| Budget overruns flagged | The budget check finding a cart or trip over the stated budget | Every checked basket was within budget: 0 is the good answer |
+| What sold, top destinations | Completed orders or bookings | None completed |
+| Human feedback | A person clicking the thumbs, or rating the advice 1 to 5 | Nobody has rated a turn. The drawer then says the rest is the system's own account |
+| Technical | Every turn and tool call | No turns |
+| Model-only economics | Completed orders or bookings, with the `AC_KPI_*` assumptions; handling time also accrues on assisted sessions | Nothing completed, except the handling-time rows |
+
+The deployed drawer is filled by real sessions only. Seeding it with
+`scripts/seed_kpi_sessions.py` would mix offline runs, with no model cost, into a live window,
+and the drawer would then rightly warn that its latency and cost rows are not comparable.
+Ratings are never submitted on a person's behalf.
+
+---
+
 ## Related
 
 * [Observability](03-observability.md) — the business events these roll up from
