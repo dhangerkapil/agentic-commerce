@@ -308,7 +308,7 @@ abandoned sessions, cost per successful itinerary and cost per booking — each 
 denominator, each labelled **simulated**, each derived from the same event log the
 traces come from rather than from a separate spreadsheet.
 
-In the deployed app the drawer counts every replica's activity over the last seven days
+In the deployed app the drawer counts every replica's activity over the last 30 days
 (`AC_KPI_WINDOW_DAYS`). A replica's own log is a file on its own disk, gone when it scales
 to zero, so the API also writes the records to the `events` Cosmos DB container
 (`eventstore.py`), and `/api/kpi` folds those. With an in-memory store, locally and in the

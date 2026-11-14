@@ -183,7 +183,7 @@ it had seen since it started.
 
 So when the store is durable, the API also hands every record to `eventstore.py`. A
 background task writes them, a batch at a time, to the `events` Cosmos DB container, and
-`GET /api/kpi` folds the last seven days of them with the same `kpi.report()`. The drawer
+`GET /api/kpi` folds the last 30 days of them, everything the container keeps, with the same `kpi.report()`. The drawer
 then says it counts every server process's activity over that window.
 
 | | |
@@ -191,7 +191,7 @@ then says it counts every server process's activity over that window.
 | Partition | A day, `kpi-events:<solution>:<YYYY-MM-DD>`, never a shopper. Only the aggregate `/api/kpi` reads the container, so no shopper route can reach it, and no query crosses partitions |
 | Retention | Each document expires after 30 days |
 | Feedback comments | Replaced by a marker. The comment stays with its annotation; the report only counts comments |
-| Settings | `AC_KPI_STORE`: `auto` (on with a durable store), `on` or `off`. `AC_KPI_WINDOW_DAYS`: 7, at most 30 |
+| Settings | `AC_KPI_STORE`: `auto` (on with a durable store), `on` or `off`. `AC_KPI_WINDOW_DAYS`: 30 by default, the retention; 1 to 30 |
 | Failure | Best-effort and off the request path: a record that cannot be written is logged and dropped, and the local file still has it. If the container can't be read, the drawer falls back to the answering process's own log and says so |
 
 The same change fixed a second error the empty drawer showed. Work outside any request,

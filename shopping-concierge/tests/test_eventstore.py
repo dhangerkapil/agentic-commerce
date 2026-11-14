@@ -189,7 +189,7 @@ def test_the_window_covers_its_days_and_no_more(clean_store, monkeypatch):
     assert [e["name"] for e in asyncio.run(scenario())] == ["six-days", "today"]
 
 
-@pytest.mark.parametrize(("raw", "days"), [("", 7), ("0", 1), ("3", 3), ("99", 30), ("week", 7)])
+@pytest.mark.parametrize(("raw", "days"), [("", 30), ("0", 1), ("3", 3), ("99", 30), ("week", 30)])
 def test_the_window_setting_is_bounded(monkeypatch, raw, days):
     monkeypatch.setenv("AC_KPI_WINDOW_DAYS", raw)
     assert eventstore.window_days() == days

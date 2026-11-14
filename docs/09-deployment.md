@@ -944,7 +944,7 @@ and stops counting `anon-` pseudo-sessions ([docs/07](07-kpis-and-roi.md#in-the-
 |---|---|
 | `events` container, in `ac-shopping` and `ac-travel` | Created with the command `provision_cosmos.sh` runs for it: `az cosmosdb sql container create … --name events --partition-key-path /userId --ttl -1`. The API identities' existing data role is scoped to their own database, so it already covers the container; no role changed |
 | `AC_KPI_STORE` | Not set. `auto`: on, because the store is Cosmos DB |
-| `AC_KPI_WINDOW_DAYS` | Not set: 7 days |
+| `AC_KPI_WINDOW_DAYS` | Not set. 7 days at first; 30 since the next build, so a demo after a quiet week is not empty |
 
 Deployed on 14 November, from `3a403ff` and then `d206b58`, with `azd deploy` in each existing azd environment.
 Each app's configuration was compared field by field before and after both deploys, and only the image and the

@@ -38,8 +38,9 @@ the command line, the evaluation harness and the tests still read it.
 * **Keep events for long.** Each document expires after :data:`EVENT_TTL_S`.
 
 Switched by ``AC_KPI_STORE``: ``auto`` (the default) uses it when the store is durable,
-``on`` and ``off`` force it. ``AC_KPI_WINDOW_DAYS`` sets the drawer's window, 7 days by
-default and at most :data:`MAX_WINDOW_DAYS`.
+``on`` and ``off`` force it. ``AC_KPI_WINDOW_DAYS`` sets the drawer's window: by default
+every day the store keeps, :data:`MAX_WINDOW_DAYS`, so a demo shows the activity of the
+weeks before it rather than an empty drawer after a quiet week.
 """
 
 from __future__ import annotations
@@ -73,8 +74,9 @@ FLUSH_INTERVAL_S = 2.0
 #: is down must not turn into a process that runs out of memory.
 PENDING_MAX = 20_000
 EVENT_TTL_S = 30 * 24 * 3600
-DEFAULT_WINDOW_DAYS = 7
-MAX_WINDOW_DAYS = 30
+#: The window, at most what the store keeps.
+MAX_WINDOW_DAYS = EVENT_TTL_S // (24 * 3600)
+DEFAULT_WINDOW_DAYS = MAX_WINDOW_DAYS
 #: Documents read per day bucket, and records folded per report.
 CHUNKS_PER_DAY = 5_000
 MAX_EVENTS = 200_000
