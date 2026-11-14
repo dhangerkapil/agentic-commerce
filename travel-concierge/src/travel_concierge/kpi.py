@@ -113,6 +113,10 @@ TRANSACTION_EVENT_KEYS: dict[str, tuple[str, str]] = {
 #: :mod:`planner` and this module and not a coincidence of two field names.
 VOIDED_TRANSACTION_EVENT = "booking_completed"
 
+#: The session id a request without one, or work outside any request, is given. Not a
+#: conversation, so not a session in any figure here: see :func:`sessionise`.
+ANON_SESSION_PREFIX = "anon-"
+
 #: Offer kinds that make an itinerary a *trip* rather than a list. An itinerary is
 #: "complete" when it has somewhere to sleep, a way to get there, and something to do
 #: — the three things a traveller would notice the absence of.
@@ -263,6 +267,11 @@ def sessionise(events: Iterable[dict[str, Any]]) -> dict[str, SessionRoll]:
     come from direct tool calls in tests and from Playground requests that carry no
     session header; counting them as one enormous shared session would corrupt every
     per-session rate in the report.
+
+    So are events in an ``anon-`` pseudo-session, which is what those requests and any
+    work outside a request are given (``telemetry.bind_session``, ``current_context``),
+    labelled so that no report mistakes it for a conversation. Counting them made every
+    replica start a session of its own, in mode "unknown", in the hosted drawer.
     """
     rolls: dict[str, SessionRoll] = {}
     #: Identities of bookings the consent guardrail reversed. Collected here and applied
@@ -286,7 +295,7 @@ def sessionise(events: Iterable[dict[str, Any]]) -> dict[str, SessionRoll]:
 
     for event in events:
         session_id = str(event.get("session_id") or "")
-        if not session_id:
+        if not session_id or session_id.startswith(ANON_SESSION_PREFIX):
             continue
         roll = rolls.get(session_id)
         if roll is None:

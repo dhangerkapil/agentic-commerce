@@ -195,6 +195,21 @@ def test_the_window_setting_is_bounded(monkeypatch, raw, days):
     assert eventstore.window_days() == days
 
 
+def test_a_start_up_record_is_not_a_session():
+    """Work outside any request runs in an ``anon-`` pseudo-session. Each replica start was
+    counted as a session of its own, in mode "unknown", which also tripped the mixed-modes
+    warning: seen live on 14 November, 3 sessions for 1 conversation."""
+    events = [
+        {"ts": "2026-11-14T00:23:58+00:00", "kind": "model", "name": "chat",
+         "session_id": "anon-1a2b3c4d", "execution_mode": "unknown"},
+        {"ts": "2026-11-14T00:25:46+00:00", "kind": "business", "name": "turn_completed",
+         "session_id": "s-real", "turn_id": "t1", "mode": "live", "duration_ms": 1200},
+    ]
+    provenance = kpi.report(events=events)["provenance"]
+    assert provenance["sessions"] == 1
+    assert provenance["execution_modes"] == ["live"] and provenance["mixed_modes"] is False
+
+
 def test_records_from_another_thread_are_shared_and_chunked(clean_store, monkeypatch):
     monkeypatch.setenv("AC_KPI_STORE", "on")
 

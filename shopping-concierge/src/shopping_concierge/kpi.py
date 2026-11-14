@@ -125,6 +125,10 @@ TRANSACTION_EVENT_KEYS: dict[str, tuple[str, str]] = {
 #: this module and not a coincidence of two field names.
 VOIDED_TRANSACTION_EVENT = "order_placed"
 
+#: The session id a request without one, or work outside any request, is given. Not a
+#: conversation, so not a session in any figure here: see :func:`sessionise`.
+ANON_SESSION_PREFIX = "anon-"
+
 
 # --------------------------------------------------------------------------------
 # Loading
@@ -270,6 +274,11 @@ def sessionise(events: Iterable[dict[str, Any]]) -> dict[str, SessionRoll]:
     from direct tool calls in tests and from Playground requests that carry no session
     header; counting them as one enormous shared session would corrupt every
     per-session rate in the report.
+
+    So are events in an ``anon-`` pseudo-session, which is what those requests and any
+    work outside a request are given (``telemetry.bind_session``, ``current_context``),
+    labelled so that no report mistakes it for a conversation. Counting them made every
+    replica start a session of its own, in mode "unknown", in the hosted drawer.
     """
     rolls: dict[str, SessionRoll] = {}
     #: Identities of orders the consent guardrail reversed. Collected here and applied
@@ -293,7 +302,7 @@ def sessionise(events: Iterable[dict[str, Any]]) -> dict[str, SessionRoll]:
 
     for event in events:
         session_id = str(event.get("session_id") or "")
-        if not session_id:
+        if not session_id or session_id.startswith(ANON_SESSION_PREFIX):
             continue
         roll = rolls.get(session_id)
         if roll is None:

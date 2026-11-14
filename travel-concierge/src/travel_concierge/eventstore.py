@@ -352,5 +352,5 @@ def provenance(days: int | None = None) -> dict[str, Any]:
     return {
         "shared": True,
         "window_days": span,
-        "source": f"shared event store: the {CONTAINER!r} container, every replica, last {span} day(s)",
+        "source": f"shared event store: the {CONTAINER} container, every replica, last {span} day(s)",
     }
