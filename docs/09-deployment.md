@@ -1000,20 +1000,21 @@ with the toolbox was on 19 November.
 | Change | Here |
 |---|---|
 | A new API key on the deployment's Web IQ AppID (Web IQ Developer Portal, **API access**), set on the project's Web IQ connection on 12 December | Only the connection's key changed (ARM `PUT` on the connection, api-version `2025-06-01`). Both toolboxes list six Web IQ tools again |
-| The AppID has passage-only access. A Shopping news call asked for `contentFormat: text`, Web IQ answered 403 `AuthContentFormatForbidden`, and the turn stopped (`OrchestrationRefused`, cause `error`) | `a516ded`: `record_tool_selection` in both apps' `agent.py` sends `contentFormat: passage` on every toolbox call whose tool takes a format, and records any other format the model asked for as `content_format_requested` ([Learn: content formats](https://learn.microsoft.com/web-iq/concepts/content-formats)) |
+| The AppID has passage-only access. A Shopping news call asked for `contentFormat: text`, Web IQ answered 403 `AuthContentFormatForbidden`, and the turn stopped (`OrchestrationRefused`, cause `error`) | `a516ded`: `record_tool_selection` in both apps' `agent.py` sends `contentFormat: passage` on every toolbox call whose tool takes a format, and records any other format the model asked for as `content_format_requested` ([Learn: content formats](https://learn.microsoft.com/web-iq/concepts/content-formats)). `1508e2d`, after review: that field is recorded even with content recording off, so it keeps only Web IQ's own format names and records anything else as `other` |
 | REJECTED: asking for passages in the instructions | The tool schema already says passage-only callers can't use the document formats, and the model asked for one anyway |
 | REJECTED: pinning only while the AppID is passage-only | With full document access an omitted format returns whole documents, up to 10,000 characters per result, and Web IQ recommends passages for grounding ([Learn: Web Search parameters](https://learn.microsoft.com/web-iq/reference/web-search#parameters)) |
 
-Deployed on 12 December from `a516ded`, with `azd deploy ac-shopping-api` and `azd deploy ac-travel-api` in their
-existing azd environments; the Foundry-hosted agents were not redeployed. Each app's configuration was compared
-before and after, and only the image and the revision changed: Shopping is now `ac-shopping-api--azd-<revision>` and
-Travel `ac-travel-api--azd-<revision>`.
+Deployed on 12 December from `a516ded`, then from `1508e2d`, with `azd deploy ac-shopping-api` and
+`azd deploy ac-travel-api` in their existing azd environments; the Foundry-hosted agents were not redeployed. Each
+app's configuration was compared before and after each deploy, and only the image and the revision changed:
+Shopping is now `ac-shopping-api--azd-<revision>` and Travel `ac-travel-api--azd-<revision>`.
 
 Verified live (12 December, UTC):
 - `/api/health` on both: `toolbox: entered` with three tools each, and `skills: entered`.
 - A Travel turn asked for news. The model requested `contentFormat: text`; the event log recorded
   `content_format_requested: text` with `contentFormat: passage` sent, and `WebIQ___news` returned results. Before
-  the fix, a Shopping news call that asked for `text` returned 403 and stopped its turn.
+  the fix, a Shopping news call that asked for `text` returned 403 and stopped its turn. After the second deploy a
+  Travel news turn called `WebIQ___news` successfully again.
 
 Known limits:
 - Another failed toolbox call, such as a Web IQ 429 or an outage, still stops a turn under Decision-1 orchestration,
