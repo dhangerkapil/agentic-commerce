@@ -150,6 +150,12 @@ TOOLBOX_ALLOWED_TOOLS: tuple[str, ...] = (
 #: documents, up to 10,000 characters per result, into the context of every web call.
 WEB_CONTENT_FORMAT = "passage"
 
+#: The format names Web IQ defines. ``content_format_requested`` is recorded even with
+#: content recording off, and arguments that fail the tool's schema still reach this
+#: middleware for repair, so the value the model sent can be any text. Only these names
+#: are recorded as sent; anything else is recorded as ``other``.
+_WEB_CONTENT_FORMATS = frozenset({"passage", "text", "html", "markdown"})
+
 
 def _pin_web_content_format(context: Any) -> str:
     """Send ``contentFormat: passage`` on a toolbox call whose tool takes a format.
@@ -157,7 +163,8 @@ def _pin_web_content_format(context: Any) -> str:
     Replaces ``context.arguments`` rather than editing it. The framework validates
     arguments that changed after it prepared them against the tool's schema again, and
     calls the tool with what is on the context, so the call that runs is the one this
-    middleware records. Returns the format the model asked for when it was replaced.
+    middleware records. Returns the format the model asked for when it was replaced:
+    one of Web IQ's format names, or ``other``.
     """
     arguments = getattr(context, "arguments", None)
     if not isinstance(arguments, Mapping):
@@ -172,7 +179,9 @@ def _pin_web_content_format(context: Any) -> str:
     if not takes_format or requested == WEB_CONTENT_FORMAT:
         return ""
     context.arguments = {**arguments, "contentFormat": WEB_CONTENT_FORMAT}
-    return "" if requested is None else str(requested)
+    if requested is None:
+        return ""
+    return requested if isinstance(requested, str) and requested in _WEB_CONTENT_FORMATS else "other"
 
 
 #: The tools the skills provider contributes, which belong to neither other surface.

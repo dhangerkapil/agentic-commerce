@@ -1667,6 +1667,55 @@ async def test_the_passage_format_follows_the_tool_schema(toolbox_publishes):
     assert places.arguments == {"query": "museums near Rossio"}
 
 
+@pytest.mark.anyio
+async def test_a_format_web_iq_does_not_define_is_recorded_as_other(monkeypatch):
+    """With content recording off, nothing the model wrote may reach the record.
+
+    Arguments that fail the tool's schema still reach middleware for repair, so the
+    format the model sent can be any text. This drives the framework's own tool and
+    middleware pipeline, which is where that repair happens.
+    """
+    from agent_framework import FunctionInvocationContext, FunctionTool
+    from agent_framework._middleware import FunctionMiddlewarePipeline
+
+    received: dict[str, Any] = {}
+
+    async def search(**kwargs: Any) -> str:
+        received.update(kwargs)
+        return "ok"
+
+    schema = {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string"},
+            "contentFormat": {"type": "string", "enum": ["passage", "text", "html", "markdown"]},
+        },
+        "required": ["query"],
+    }
+    tool = FunctionTool(name=TOOLBOX_TOOL, description="news", func=search, input_model=schema)
+    context = FunctionInvocationContext(
+        function=tool,
+        arguments={"query": "Lisbon events", "contentFormat": "passport C1234567"},
+    )
+
+    async def run(ctx: Any) -> Any:
+        return await tool.invoke(arguments=ctx.arguments, context=ctx, tool_call_id="call_1")
+
+    monkeypatch.setattr(agent, "settings", lambda: SimpleNamespace(record_content=False))
+    agent._TOOLBOX_TOOLS.add(TOOLBOX_TOOL)
+    try:
+        await FunctionMiddlewarePipeline(agent.tool_selection_middleware()).execute(
+            context=context, final_handler=run,
+        )
+    finally:
+        agent._TOOLBOX_TOOLS.discard(TOOLBOX_TOOL)
+
+    assert received == {"query": "Lisbon events", "contentFormat": "passage"}
+    record = _tool_records(TOOLBOX_TOOL)[-1]
+    assert record["arguments"] == {}
+    assert record["content_format_requested"] == "other"
+
+
 
 # --------------------------------------------------------------------------------
 # A failure the skills provider returns instead of raising
