@@ -143,6 +143,45 @@ TOOLBOX_ALLOWED_TOOLS: tuple[str, ...] = (
     "WebIQ___images",
 )
 
+#: The one Web IQ content format this agent sends.
+#:
+#: ``passage`` is the part of each result that answers the query, at most 3,000
+#: characters, and every Web IQ AppID may ask for it. ``text``, ``html`` and ``markdown``
+#: return the whole document and need full document access. Without it Web IQ answers
+#: 403 ``AuthContentFormatForbidden``, the call fails, and a turn under Decision-1
+#: orchestration stops on a failed tool. The tool schema lists all four formats, and the
+#: model does pick ``text``: a live news call did, although the schema says passage-only
+#: callers cannot.
+#:
+#: Pinned for every AppID, including one with full document access. Web IQ recommends
+#: passages for grounding, and with that access an omitted format returns whole
+#: documents, up to 10,000 characters per result, into the context of every web call.
+WEB_CONTENT_FORMAT = "passage"
+
+
+def _pin_web_content_format(context: Any) -> str:
+    """Send ``contentFormat: passage`` on a toolbox call whose tool takes a format.
+
+    Replaces ``context.arguments`` rather than editing it. The framework validates
+    arguments that changed after it prepared them against the tool's schema again, and
+    calls the tool with what is on the context, so the call that runs is the one this
+    middleware records. Returns the format the model asked for when it was replaced.
+    """
+    arguments = getattr(context, "arguments", None)
+    if not isinstance(arguments, Mapping):
+        return ""
+    try:
+        properties = context.function.parameters().get("properties") or {}
+    except Exception:
+        # A schema this cannot read: decide from what the model sent.
+        properties = {}
+    requested = arguments.get("contentFormat")
+    takes_format = "contentFormat" in arguments or "contentFormat" in properties
+    if not takes_format or requested == WEB_CONTENT_FORMAT:
+        return ""
+    context.arguments = {**arguments, "contentFormat": WEB_CONTENT_FORMAT}
+    return "" if requested is None else str(requested)
+
 
 #: The tools the skills provider contributes, which belong to neither other surface.
 #:
@@ -900,6 +939,7 @@ async def record_tool_selection(context: Any, call_next: Any) -> None:
     # ``kind == "tool"`` — counted zero for a turn that reached the live web. A deployed
     # turn that used the toolbox reported using no tools at all, and the two sinks
     # disagreed without either of them looking wrong.
+    requested_format = _pin_web_content_format(context) if from_toolbox else ""
     arguments = getattr(context, "arguments", None)
     with telemetry.tool_call(
         name,
@@ -912,6 +952,8 @@ async def record_tool_selection(context: Any, call_next: Any) -> None:
         # record an analyst most wants to attribute to the toolbox.
         outcome["source"] = source
         outcome["capability"] = tools.CAPABILITY.get(name, fallback_capability)
+        if requested_format:
+            outcome["content_format_requested"] = requested_format
         await call_next()
         returned = (
             _returned_error(name, arguments, getattr(context, "result", None))

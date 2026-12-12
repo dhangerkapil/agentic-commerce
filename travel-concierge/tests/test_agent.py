@@ -1606,6 +1606,67 @@ async def test_the_toolbox_query_follows_the_content_recording_setting(
     )
 
 
+@pytest.mark.anyio
+async def test_a_toolbox_web_call_is_sent_for_passages(toolbox_publishes):
+    """A passage-only AppID answers 403 to ``text``, and the model does ask for it.
+
+    The framework calls the tool with ``context.arguments`` after this middleware, so
+    the rewrite has to land there. The record shows what was sent and what was asked for.
+    """
+    sent: list[Any] = []
+
+    async def call_next() -> None:
+        sent.append(context.arguments)
+
+    context = SimpleNamespace(
+        function=SimpleNamespace(name=toolbox_publishes),
+        tools=[],
+        arguments={"query": "Lisbon museum reopening", "contentFormat": "text"},
+    )
+    await agent.record_tool_selection(context, call_next)
+
+    assert sent == [{"query": "Lisbon museum reopening", "contentFormat": "passage"}]
+    record = _tool_records(toolbox_publishes)[-1]
+    assert record["arguments"] == {"query": "Lisbon museum reopening", "contentFormat": "passage"}
+    assert record["content_format_requested"] == "text"
+
+
+@pytest.mark.anyio
+async def test_the_passage_format_follows_the_tool_schema(toolbox_publishes):
+    """Added when omitted, never given to a tool whose schema takes no format.
+
+    With full document access an omitted format returns whole pages; a format sent to
+    a tool that does not take one would fail that tool's schema instead.
+    """
+    async def call_next() -> None:
+        return None
+
+    def published(name: str, *properties: str) -> SimpleNamespace:
+        schema = {"type": "object", "properties": {p: {"type": "string"} for p in properties}}
+        return SimpleNamespace(name=name, parameters=lambda: schema)
+
+    news = SimpleNamespace(
+        function=published(toolbox_publishes, "query", "contentFormat"),
+        tools=[],
+        arguments={"query": "Lisbon transit strike"},
+    )
+    await agent.record_tool_selection(news, call_next)
+    assert news.arguments == {"query": "Lisbon transit strike", "contentFormat": "passage"}
+    assert "content_format_requested" not in _tool_records(toolbox_publishes)[-1]
+
+    agent._TOOLBOX_TOOLS.add("WebIQ___places")
+    try:
+        places = SimpleNamespace(
+            function=published("WebIQ___places", "query"),
+            tools=[],
+            arguments={"query": "museums near Rossio"},
+        )
+        await agent.record_tool_selection(places, call_next)
+    finally:
+        agent._TOOLBOX_TOOLS.discard("WebIQ___places")
+    assert places.arguments == {"query": "museums near Rossio"}
+
+
 
 # --------------------------------------------------------------------------------
 # A failure the skills provider returns instead of raising
