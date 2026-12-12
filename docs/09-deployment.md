@@ -988,6 +988,48 @@ Both drawers then filled every section except human feedback:
 
 Human feedback stays empty until a person rates a turn: no rating was submitted on anyone's behalf.
 
+### Web IQ: a rejected key, then passage-only access (2026-12-12)
+
+From 20 November both apps ran without Web IQ, and nothing showed it. The Foundry project's Web IQ connection held a
+key that Web IQ answered with 401 `auth_invalid_api_key`, so both toolboxes failed `tools/list`, and each API built
+its agent without the toolbox, as `build_toolbox` is designed to: no Web IQ tools and no toolbox skills. Only
+`/api/health` said so, in `composition` (`toolbox: failed`, `toolbox_tools: []`, `skills: disabled`), and each
+startup's `agent ... built` trace in Application Insights read `toolbox=off (0 tools) | skills=0`. The last startup
+with the toolbox was on 19 November.
+
+| Change | Here |
+|---|---|
+| A new API key on the deployment's Web IQ AppID (Web IQ Developer Portal, **API access**), set on the project's Web IQ connection on 12 December | Only the connection's key changed (ARM `PUT` on the connection, api-version `2025-06-01`). Both toolboxes list six Web IQ tools again |
+| The AppID has passage-only access. A Shopping news call asked for `contentFormat: text`, Web IQ answered 403 `AuthContentFormatForbidden`, and the turn stopped (`OrchestrationRefused`, cause `error`) | `a516ded`: `record_tool_selection` in both apps' `agent.py` sends `contentFormat: passage` on every toolbox call whose tool takes a format, and records any other format the model asked for as `content_format_requested` ([Learn: content formats](https://learn.microsoft.com/web-iq/concepts/content-formats)) |
+| REJECTED: asking for passages in the instructions | The tool schema already says passage-only callers can't use the document formats, and the model asked for one anyway |
+| REJECTED: pinning only while the AppID is passage-only | With full document access an omitted format returns whole documents, up to 10,000 characters per result, and Web IQ recommends passages for grounding ([Learn: Web Search parameters](https://learn.microsoft.com/web-iq/reference/web-search#parameters)) |
+
+Deployed on 12 December from `a516ded`, with `azd deploy ac-shopping-api` and `azd deploy ac-travel-api` in their
+existing azd environments; the Foundry-hosted agents were not redeployed. Each app's configuration was compared
+before and after, and only the image and the revision changed: Shopping is now `ac-shopping-api--azd-<revision>` and
+Travel `ac-travel-api--azd-<revision>`.
+
+Verified live (12 December, UTC):
+- `/api/health` on both: `toolbox: entered` with three tools each, and `skills: entered`.
+- A Travel turn asked for news. The model requested `contentFormat: text`; the event log recorded
+  `content_format_requested: text` with `contentFormat: passage` sent, and `WebIQ___news` returned results. Before
+  the fix, a Shopping news call that asked for `text` returned 403 and stopped its turn.
+
+Known limits:
+- Another failed toolbox call, such as a Web IQ 429 or an outage, still stops a turn under Decision-1 orchestration,
+  which halts on a failed tool by design.
+- The Foundry-hosted agents don't have this change. The web apps never call them.
+- In the three Shopping test turns after the deploy that asked for this week's news, the model never called Web IQ:
+  once it listed headlines and sources that no tool had returned, once it said it had no live web access, and once it
+  declined to reproduce a full article. Before the deploy the first of those requests did call `WebIQ___news`.
+  Shopping's instructions ground catalogue facts (prices, specifications, ratings, stock, delivery, returns) in tool
+  results and say nothing about news; Travel's coordinator also says "Explain only facts returned by tools and
+  models", and Shopping's doesn't.
+- A Web IQ key that stops working still degrades silently. The demo checklist in
+  [docs/14](14-customer-demo-runbook.md#checklist-start-30-minutes-before) now checks `composition.toolbox`.
+- The AppID allows Web, Videos, Browse, News, Images and Places: no Commerce and no Auto. Both, and full document
+  access, were requested from Web IQ support on 12 December.
+
 ---
 
 ## What would still have to be proved
