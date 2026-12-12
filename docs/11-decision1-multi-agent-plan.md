@@ -72,11 +72,12 @@ Both D139 build allowances are consumed; no additional build is authorized.
 Existing model-request caps are unchanged.
 
 The comparison, rechecked against the current source on 2026-10-17, uses the local
-[Decision-model payments implementation](../../../decision-models/decision-model-multi-agent-payments/README.md)
-and its [typed client and ledger](../../../decision-models/decision-model-multi-agent-payments/src/payments-trust-fabric/trust_fabric/decision_engine.py),
-[workflow](../../../decision-models/decision-model-multi-agent-payments/src/payments-trust-fabric/trust_fabric/workflow.py)
-and [observable decision output](../../../decision-models/decision-model-multi-agent-payments/src/payments-trust-fabric/trust_fabric/tooltrace.py).
-The related [Payments Trust Fabric reference](../../../decision-models/payments-trust-fabric/README.md)
+Decision-model payments implementation (`decision-model-multi-agent-payments/README.md`)
+and its typed client and ledger (`src/payments-trust-fabric/trust_fabric/decision_engine.py`),
+workflow (`.../trust_fabric/workflow.py`) and observable decision output
+(`.../trust_fabric/tooltrace.py`). That source is a separate local workspace
+(`decision-models/`), not part of this repository, so these are named rather than linked.
+The related Payments Trust Fabric reference (`decision-models/payments-trust-fabric/README.md`)
 is a separate demo, not evidence that these commerce applications passed its tests.
 
 | Reference pattern | Shopping and Travel implementation |

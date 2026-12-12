@@ -100,6 +100,26 @@ azd-ai-*.log
 # explains it under "Where the review lives".
 /reviewer/
 
+# Partner meeting material (recordings, transcripts, partner documents) and an external
+# reviewer's working folder. Microsoft internal: kept local, never published. These were
+# listed only in .git/info/exclude, which does not travel with a copy of the tree, so a
+# zip or a clone-less copy would have shipped them. Listed here so the contract holds in
+# any copy; scripts/release_export.py also reads .git/info/exclude when it exists.
+/docs/meeting/
+/docs/showcase/reviews/codex-review/
+
+# Local multi-agent coordination tooling (agent state, per-user agent and MCP settings,
+# agent instruction files and their backups). Machine-specific, not part of the workshop.
+/.agents/
+/.claude/
+/.codex/
+/.mcp.json
+/.vscode/mcp.json
+/AGENTS.md
+/CLAUDE.md
+/docs/agentbus-*
+*.bak-agentbus-*
+
 # --- editor / OS ------------------------------------------------------------------
 .DS_Store
 Thumbs.db

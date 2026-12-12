@@ -16,7 +16,11 @@ repository whose metadata directory lives outside the project::
 With an empty index, ``--others --exclude-standard`` is every file that is not ignored,
 which is exactly the set a first commit would contain. Nothing is written inside the
 project: no ``.git`` directory, no object, no index entry. The temporary git directory is
-removed afterwards.
+removed afterwards. When the project is itself a git working tree, its own
+``.git/info/exclude`` is passed with ``--exclude-from``: a temporary ``--git-dir`` would
+otherwise read an empty one and publish whatever was excluded only locally. The committed
+``.gitignore`` still carries every rule that matters, because ``.git/info/exclude`` does not
+travel with a copy of the tree.
 
 **The sentinel.** A synthetic ``.env`` is written one level *above* the exported root. Its
 values are deliberately unmistakable and its keys deliberately include the ten shared
@@ -81,21 +85,34 @@ SECRET_KEYS = ("APPLICATIONINSIGHTS_CONNECTION_STRING",)
 
 
 def publishable_files(root: Path) -> list[str]:
-    """Every file a first commit of ``root`` would contain, as forward-slash paths."""
+    """Every file a first commit of ``root`` would contain, as forward-slash paths.
+
+    ``.gitignore`` is the contract, and when ``root`` is a git working tree its
+    ``.git/info/exclude`` is honoured as well. With a temporary ``--git-dir`` git reads
+    the *temporary* repository's ``info/exclude`` and never the project's, so local-only
+    exclusions would otherwise be silently dropped from the selection. Passed explicitly
+    rather than relied on, so a copy that has lost its ``.git`` still has the committed
+    rules and a working tree keeps its local ones.
+    """
+    had_git = (root / ".git").exists()
     git_dir = Path(tempfile.mkdtemp(prefix="ac_export_git_"))
     try:
         base = ["git", "--git-dir", str(git_dir), "--work-tree", str(root)]
         subprocess.run([*base, "init", "-q"], check=True, capture_output=True)
+        listing = [*base, "ls-files", "--others", "--exclude-standard"]
+        local_exclude = root / ".git" / "info" / "exclude"
+        if local_exclude.is_file():
+            listing.append(f"--exclude-from={local_exclude}")
         out = subprocess.run(
-            [*base, "ls-files", "--others", "--exclude-standard"],
-            check=True, capture_output=True, text=True, encoding="utf-8",
+            listing, check=True, capture_output=True, text=True, encoding="utf-8",
         )
     finally:
         shutil.rmtree(git_dir, ignore_errors=True)
     # Asserted rather than assumed: the entire reason for ``--git-dir`` is that the source
     # tree is left untouched, and a git version that ignored it would leave a repository
-    # in the project being published.
-    if (root / ".git").exists():  # pragma: no cover - would mean git ignored --git-dir
+    # in the project being published. A ``.git`` that was already there is the project's
+    # own working tree, and is not published: git never lists its own metadata directory.
+    if not had_git and (root / ".git").exists():  # pragma: no cover - git ignored --git-dir
         raise SystemExit("git created a repository inside the project; refusing to export")
     return sorted(line for line in out.stdout.splitlines() if line.strip())
 
@@ -185,7 +202,11 @@ def main() -> int:
         "file_count": len(manifest),
         "total_bytes": copied_bytes,
         "tree_sha256": tree,
-        "selection": "git ls-files --others --exclude-standard, .gitignore as the contract",
+        "selection": (
+            "git ls-files --others --exclude-standard, .gitignore as the contract"
+            + (", plus .git/info/exclude"
+               if (PROJECT_ROOT / ".git" / "info" / "exclude").is_file() else "")
+        ),
         # Recorded relative to the manifest, not as the absolute path it was written to.
         # The manifest ships inside the export, so an absolute path here would carry the
         # build machine's home directory into the published tree — the exact leak the

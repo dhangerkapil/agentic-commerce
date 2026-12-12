@@ -137,15 +137,24 @@ SKIP_NAMES = frozenset({"package-lock.json", "test_no_contamination.py", ".env"}
 
 @lru_cache(maxsize=None)
 def _unpublished_dirs(base: str) -> frozenset[str]:
-    """Top-level directories ``.gitignore`` keeps out of the published repository.
+    """Directories ``.gitignore`` keeps out of the published repository, as root-relative paths.
 
     Read rather than listed, because this project already has one place that decides
     what ships — ``.gitignore``, which ``scripts/release_export.py`` obeys and nothing
     else may second-guess — and a copy of that decision here would be a second place to
-    disagree with it. The rule this currently finds is ``/reviewer/``: the independent
+    disagree with it. The rule this first found is ``/reviewer/``: the independent
     review is internal evidence, so it is not in the export, and a scan named for what
     ships must not be reading it. It failed on exactly that — against a file written by
     the review process, outside this project's control, and not published by it.
+
+    ``.git/info/exclude`` is read as well, because the export reads it (F8): a rule
+    that keeps a file out of the release must keep it out of the scan, or the scan
+    reports files nobody publishes. It failed on exactly that again, against local
+    coordination state and a locked file inside it. The committed ``.gitignore`` carries
+    the same rules, so the result is the same in a clean export with no ``.git``.
+    Multi-segment rules such as ``/docs/meeting/`` count: Git anchors any pattern with a
+    slash before its end, and so does this. A bare ``name/`` matches at every depth and
+    does not.
 
     Only *root-anchored directory* rules count. ``Python/`` and ``node_modules/`` match
     at every depth and are already excluded above for their own reason — being vendored
@@ -187,22 +196,35 @@ def _unpublished_dirs(base: str) -> frozenset[str]:
     is excluded. That line does nothing, but it reads as though it does, and agreeing
     with Git by accident is not the same as agreeing with it.
     """
-    rules = Path(base) / ".gitignore"
-    if not rules.is_file():           # a synthetic control tree, or a solution subfolder
-        return frozenset()
-    lines = [line.strip() for line in rules.read_text(encoding="utf-8").splitlines()]
+    lines: list[str] = []
+    for rules in (Path(base) / ".gitignore", Path(base) / ".git" / "info" / "exclude"):
+        if rules.is_file():           # neither exists in a synthetic tree or a subfolder
+            lines += [line.strip() for line in rules.read_text(encoding="utf-8").splitlines()]
     dirs = frozenset(
-        m.group(1)
-        for m in (re.fullmatch(r"/([^/*?\[\]]+)/", line) for line in lines)
-        if m
+        m.group(2)
+        for line in lines
+        if not line.startswith(("#", "!"))
+        and (m := re.fullmatch(r"(/)?([^/*?\[\]]+(?:/[^/*?\[\]]+)*)/", line))
+        and (m.group(1) or "/" in m.group(2))
     )
+
+    def reincludes(negation: str, excluded: str) -> bool:
+        body = negation[1:]
+        segments = [s.lower() for s in body.strip("/").split("/")]
+        targets = excluded.lower().split("/")
+        if not body.startswith("/") and len(segments) == 1:
+            # No slash before the end: Git tries it against every level of the path.
+            return any(fnmatch.fnmatchcase(t, segments[0]) for t in targets)
+        for pattern, target in zip(segments, targets):
+            if pattern == "**":
+                return True
+            if not fnmatch.fnmatchcase(target, pattern):
+                return False
+        return True
+
     contested = sorted(
         line for line in lines
-        if line.startswith("!")
-        and any(
-            fnmatch.fnmatchcase(name.lower(), line[1:].lstrip("/").split("/")[0].lower())
-            for name in dirs
-        )
+        if line.startswith("!") and any(reincludes(line, name) for name in dirs)
     )
     assert not contested, (
         "this reads anchored directory rules only and does not implement Git "
@@ -216,12 +238,12 @@ def _unpublished_dirs(base: str) -> frozenset[str]:
 def _text_files(base: str) -> tuple[Path, ...]:
     """Every authored text file under ``base`` that would be published."""
     root = Path(base)
-    unpublished = _unpublished_dirs(base)
+    unpublished = [tuple(d.split("/")) for d in _unpublished_dirs(base)]
     return tuple(
         p for p in sorted(root.rglob("*"))
         if p.is_file()
         and not SKIP_DIRS.intersection(p.parts)
-        and p.relative_to(root).parts[0] not in unpublished
+        and not any(p.relative_to(root).parts[:len(d)] == d for d in unpublished)
         and p.suffix.lower() not in SKIP_SUFFIXES
         and p.name not in SKIP_NAMES
     )
@@ -1083,11 +1105,19 @@ def test_the_unpublished_exclusion_is_the_publication_contract(tmp_path):
     its job, and it failed in the one population R02 exists to check. A portability test
     has to hold in both populations; this one held only in the developer's.
     """
-    assert _unpublished_dirs(str(PROJECT_DIR)) == {"reviewer"}, (
-        "the set of unpublished directories changed, and so did what this scan covers"
+    # Widened from {"reviewer"} for F8, each for the reason given beside it in .gitignore:
+    # docs/meeting/ and the external reviewer's working folder are Microsoft internal and
+    # never published; .agents/, .claude/ and .codex/ are local multi-agent tooling state
+    # (machine-specific, and .agents/ holds a lock file the walk cannot open). Each is in
+    # the committed .gitignore, so a clean export derives the same set without a .git.
+    assert _unpublished_dirs(str(PROJECT_DIR)) == {
+        "reviewer", "docs/meeting", "docs/showcase/reviews/codex-review",
+        ".agents", ".claude", ".codex",
+    }, "the set of unpublished directories changed, and so did what this scan covers"
+    scanned = {p.relative_to(PROJECT_DIR).as_posix() for p in _text_files(str(PROJECT_DIR))}
+    assert not any(s.startswith("reviewer/") for s in scanned), (
+        "the rule was read and then not applied"
     )
-    scanned = {p.relative_to(PROJECT_DIR).parts[0] for p in _text_files(str(PROJECT_DIR))}
-    assert "reviewer" not in scanned, "the rule was read and then not applied"
     review = PROJECT_DIR / "reviewer"
     if review.is_dir():
         # Development tree. The directory is present, so the walk has something to step
@@ -1184,6 +1214,40 @@ def test_an_ignore_rule_this_parser_cannot_honour_fails_closed(tmp_path):
         assert _unpublished_dirs(str(plain)) == {"reviewer"}, (
             f"{rule!r} says nothing about an excluded directory and must be left alone"
         )
+
+
+def test_the_local_exclude_file_counts_as_the_export_reads_it(tmp_path):
+    """F8: ``.git/info/exclude`` is part of what the export honours, so the scan reads it.
+
+    Anchored there means a leading slash or a slash before the end, as Git reads it; a
+    bare ``name/`` matches at every depth and stays scanned. A re-inclusion in either
+    file still fails closed, including one aimed at a nested excluded directory.
+    """
+    root = tmp_path / "repo"
+    (root / ".git" / "info").mkdir(parents=True)
+    (root / ".gitignore").write_text("/reviewer/\n", encoding="utf-8")
+    (root / ".git" / "info" / "exclude").write_text(
+        "# comment/\n"
+        "docs/meeting/\n"        # a slash before the end anchors it
+        "state/\n",              # matches at every depth: not a root directory rule
+        encoding="utf-8",
+    )
+    for rel in ("keep.md", "docs/meeting/notes.md", "docs/other.md", "state/kept.md"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("nothing in particular\n", encoding="utf-8")
+
+    assert _unpublished_dirs(str(root)) == {"reviewer", "docs/meeting"}
+    walked = {p.relative_to(root).as_posix() for p in _text_files(str(root))}
+    assert "docs/meeting/notes.md" not in walked
+    assert {"keep.md", "docs/other.md", "state/kept.md"} <= walked
+
+    for i, rule in enumerate(("!docs/**", "!meeting/", "!/docs/meeting/")):
+        tree = tmp_path / f"reinclude{i}"
+        (tree / ".git" / "info").mkdir(parents=True)
+        (tree / ".git" / "info" / "exclude").write_text(f"docs/meeting/\n{rule}\n",
+                                                        encoding="utf-8")
+        with pytest.raises(AssertionError, match="re-inclusion"):
+            _unpublished_dirs(str(tree))
 
 
 def test_the_scan_covers_the_files_that_matter():
