@@ -110,13 +110,15 @@ azd-ai-*.log
 
 # Local multi-agent coordination tooling (agent state, per-user agent and MCP settings,
 # agent instruction files and their backups). Machine-specific, not part of the workshop.
-/.agents/
-/.claude/
-/.codex/
-/.mcp.json
-/.vscode/mcp.json
-/AGENTS.md
-/CLAUDE.md
+# Unanchored on purpose: the tools write these in whichever folder they are started,
+# so a session started in shopping-concierge/ leaves its own .claude/ there (F18).
+.agents/
+.claude/
+.codex/
+.mcp.json
+**/.vscode/mcp.json
+AGENTS.md
+CLAUDE.md
 /docs/agentbus-*
 *.bak-agentbus-*
 

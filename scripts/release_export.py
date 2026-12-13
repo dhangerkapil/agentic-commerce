@@ -51,7 +51,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-PROJECT_NAME = PROJECT_ROOT.name
+#: The name the release is published under: the manifest's ``project`` field and the
+#: export's subdirectory. Fixed rather than taken from ``PROJECT_ROOT.name``, because the
+#: checkout's directory name is whatever the clone was called, and this repository's
+#: clone is called the root application's Cosmos database. Derived from it, the manifest
+#: wrote that reserved identifier into the release it describes (F17). This is the deck's
+#: file name, which the contamination tests' anchored matcher reads as a different name.
+RELEASE_NAME = "agentic-commerce-on-microsoft-foundry"
 
 #: Written above the exported root. Every value is syntactically plausible and
 #: semantically impossible: ``.invalid`` is reserved by RFC 2606 and can never resolve, and
@@ -93,18 +99,22 @@ def publishable_files(root: Path) -> list[str]:
     exclusions would otherwise be silently dropped from the selection. Passed explicitly
     rather than relied on, so a copy that has lost its ``.git`` still has the committed
     rules and a working tree keeps its local ones.
+
+    Run with ``cwd=root``: when the caller's directory is inside the work tree, git prints
+    paths relative to *it*, so a run from ``shopping-concierge/`` listed ``Dockerfile``
+    for ``shopping-concierge/Dockerfile`` and missed everything above it.
     """
     had_git = (root / ".git").exists()
     git_dir = Path(tempfile.mkdtemp(prefix="ac_export_git_"))
     try:
         base = ["git", "--git-dir", str(git_dir), "--work-tree", str(root)]
-        subprocess.run([*base, "init", "-q"], check=True, capture_output=True)
+        subprocess.run([*base, "init", "-q"], check=True, capture_output=True, cwd=root)
         listing = [*base, "ls-files", "--others", "--exclude-standard"]
         local_exclude = root / ".git" / "info" / "exclude"
         if local_exclude.is_file():
             listing.append(f"--exclude-from={local_exclude}")
         out = subprocess.run(
-            listing, check=True, capture_output=True, text=True, encoding="utf-8",
+            listing, check=True, capture_output=True, text=True, encoding="utf-8", cwd=root,
         )
     finally:
         shutil.rmtree(git_dir, ignore_errors=True)
@@ -145,12 +155,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dest", required=True, type=Path,
                         help="empty directory outside this tree; the copy lands in a "
-                             f"{PROJECT_NAME}/ subdirectory of it")
+                             f"{RELEASE_NAME}/ subdirectory of it")
     args = parser.parse_args()
 
     dest = args.dest
     validate_destination(dest, PROJECT_ROOT)
-    target = dest / PROJECT_NAME
+    target = dest / RELEASE_NAME
 
     # ``reviewer/`` used to be filtered out here behind a flag, while the publication
     # decision was open. It is now settled — the review stays internal — so the exclusion
@@ -197,7 +207,7 @@ def main() -> int:
         "".join(f"{n}:{manifest[n]['sha256']}\n" for n in sorted(manifest)).encode()
     ).hexdigest()
     record = {
-        "project": PROJECT_NAME,
+        "project": RELEASE_NAME,
         "exported_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "file_count": len(manifest),
         "total_bytes": copied_bytes,

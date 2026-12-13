@@ -23,9 +23,14 @@ different ways, so they are tested separately here:
 
 Substring matching gets both of the interesting cases wrong, in opposite directions:
 
-* ``agentic-commerce`` is the root application's Cosmos database *and* a substring of
-  this project's own directory name, ``azure-agentic-commerce``. Substring matching
-  fails on every file in the repository.
+* ``agentic-commerce`` is the root application's Cosmos database *and* a prefix of
+  longer names this project uses, such as the deck and the release name,
+  ``agentic-commerce-on-microsoft-foundry``. Substring matching fails on every file
+  that names them. Anchoring does not make a self-hit impossible, though: this checkout's
+  own directory is named exactly the reserved token, so anything that writes that
+  directory name into a file -- an absolute path, generated metadata -- is a real hit and
+  is meant to be one. The release manifest did exactly that until its name was fixed
+  (F17); :func:`test_the_release_name_is_not_a_root_identifier` keeps it fixed.
 * ``shopping-reviews-idx`` is the root's Search index *and* a suffix of ours,
   ``ac-shopping-reviews-idx``. Substring matching passes a real collision because it
   cannot tell where the name begins.
@@ -41,10 +46,12 @@ is a green tick over an unexamined tree.
 from __future__ import annotations
 
 import ast
-import fnmatch
+import importlib.util
 import json
 import os
 import re
+import shutil
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -136,114 +143,66 @@ SKIP_NAMES = frozenset({"package-lock.json", "test_no_contamination.py", ".env"}
 
 
 @lru_cache(maxsize=None)
-def _unpublished_dirs(base: str) -> frozenset[str]:
-    """Directories ``.gitignore`` keeps out of the published repository, as root-relative paths.
+def _release_export():
+    """``scripts/release_export.py``, loaded from the tree under test, as the export runs it.
 
-    Read rather than listed, because this project already has one place that decides
-    what ships — ``.gitignore``, which ``scripts/release_export.py`` obeys and nothing
-    else may second-guess — and a copy of that decision here would be a second place to
-    disagree with it. The rule this first found is ``/reviewer/``: the independent
-    review is internal evidence, so it is not in the export, and a scan named for what
-    ships must not be reading it. It failed on exactly that — against a file written by
-    the review process, outside this project's control, and not published by it.
-
-    ``.git/info/exclude`` is read as well, because the export reads it (F8): a rule
-    that keeps a file out of the release must keep it out of the scan, or the scan
-    reports files nobody publishes. It failed on exactly that again, against local
-    coordination state and a locked file inside it. The committed ``.gitignore`` carries
-    the same rules, so the result is the same in a clean export with no ``.git``.
-    Multi-segment rules such as ``/docs/meeting/`` count: Git anchors any pattern with a
-    slash before its end, and so does this. A bare ``name/`` matches at every depth and
-    does not.
-
-    Only *root-anchored directory* rules count. ``Python/`` and ``node_modules/`` match
-    at every depth and are already excluded above for their own reason — being vendored
-    rather than being unpublished — and a pattern like ``*.bak`` or ``.env`` says nothing
-    about a directory at all. Narrowing to the anchored form is what stops a future
-    ignore rule from quietly blanking the walk.
-
-    Narrowing also means there are rules this cannot honour, and the one that matters is
-    re-inclusion. ``release_export.py`` selects with ``git ls-files --others
-    --exclude-standard`` — real Git, which reads a later ``!/reviewer/`` and puts the
-    directory back. This parser would not see it, so the export would ship files this
-    scan had decided not to open. Skipping the line is the one outcome with no symptom,
-    so it is refused instead.
-
-    Refused *selectively*, though, and the repository is the reason: ``.gitignore``
-    already carries ``!.env.example``, re-including one committed file beside the
-    ignored ``.env``. A blanket objection to ``!`` failed on the live tree, which is the
-    useful kind of over-strictness — it answered a question this was guessing at. A
-    negation can only change this result if it names something under a directory the
-    result excludes, so that is the test applied. Everything else is a rule about files,
-    and this function does not claim to know about files.
-
-    "Names" is a *glob* match, not string equality, and that correction is the whole of
-    the second fix here. The first version compared the negation's leading path segment
-    to the excluded names directly, so it caught ``!/reviewer/`` and missed
-    ``!review*/`` — which real Git honours identically. Measured against git 2.55, with
-    ``/reviewer/`` excluded first: ``!/reviewer/``, ``!review*/``, ``!**/reviewer/``,
-    ``![r]eviewer/``, ``!Reviewer/`` and ``!*`` each put ``reviewer/private.md`` back
-    into ``git ls-files --others --exclude-standard``. A scan that refuses the first and
-    accepts the rest is not failing closed; it is failing closed against the one spelling
-    somebody already thought of.
-
-    Case-insensitively, because ``core.ignorecase`` is true on the platform this is
-    developed on and ``!Reviewer/`` re-includes there. Refusing a case variant that some
-    filesystems would ignore is the harmless direction; accepting one they honour is not.
-
-    Deliberately wider than Git in one place: ``!reviewer/private.md`` is refused even
-    though Git ignores it, because a file cannot be re-included once its parent directory
-    is excluded. That line does nothing, but it reads as though it does, and agreeing
-    with Git by accident is not the same as agreeing with it.
+    Loaded rather than imported because ``scripts/`` is not a package, and loaded from
+    the tree rather than copied because the point is to share its one decision about
+    what ships. A tree without it cannot say what it publishes, so this raises and every
+    scan that depends on it fails: there is no fallback population.
     """
-    lines: list[str] = []
-    for rules in (Path(base) / ".gitignore", Path(base) / ".git" / "info" / "exclude"):
-        if rules.is_file():           # neither exists in a synthetic tree or a subfolder
-            lines += [line.strip() for line in rules.read_text(encoding="utf-8").splitlines()]
-    dirs = frozenset(
-        m.group(2)
-        for line in lines
-        if not line.startswith(("#", "!"))
-        and (m := re.fullmatch(r"(/)?([^/*?\[\]]+(?:/[^/*?\[\]]+)*)/", line))
-        and (m.group(1) or "/" in m.group(2))
-    )
+    path = PROJECT_DIR / "scripts" / "release_export.py"
+    spec = importlib.util.spec_from_file_location("_ac_release_export", path)
+    assert spec is not None and spec.loader is not None, f"cannot load {path}"
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
-    def reincludes(negation: str, excluded: str) -> bool:
-        body = negation[1:]
-        segments = [s.lower() for s in body.strip("/").split("/")]
-        targets = excluded.lower().split("/")
-        if not body.startswith("/") and len(segments) == 1:
-            # No slash before the end: Git tries it against every level of the path.
-            return any(fnmatch.fnmatchcase(t, segments[0]) for t in targets)
-        for pattern, target in zip(segments, targets):
-            if pattern == "**":
-                return True
-            if not fnmatch.fnmatchcase(target, pattern):
-                return False
-        return True
 
-    contested = sorted(
-        line for line in lines
-        if line.startswith("!") and any(reincludes(line, name) for name in dirs)
+@lru_cache(maxsize=None)
+def _published(base: str) -> frozenset[str]:
+    """Every file the export would publish from ``base``, as ``base``-relative paths.
+
+    Asked of Git, through the export's own ``publishable_files``, rather than parsed
+    here. The first two versions of this read the root ``.gitignore`` and
+    ``.git/info/exclude`` with a hand-written parser that honoured anchored directory
+    rules and refused re-inclusions it could recognise. That was a second copy of the
+    publication contract, and it disagreed with Git exactly where it mattered (F15): a
+    nested ``docs/.gitignore`` with ``!meeting/``, an escaped negation such as
+    ``!/docs/m\\eeting/``, and a rule with a significant leading space each left a file
+    published by Git and unread by the scan, with no assertion raised. Re-implementing
+    Git's matching more carefully would only move the gap. Using the same call the export
+    uses removes it: the scan population and the release are the same list by
+    construction, including every local exclusion the export honours (F8).
+
+    Every listed path must be a file on disk. Git quotes paths it considers unusual, and a
+    quoted name that resolved to nothing would drop silently out of the scan.
+    """
+    root = Path(base)
+    names = _release_export().publishable_files(root)
+    missing = [n for n in names if not (root / n).is_file()]
+    assert not missing, (
+        f"the export lists paths that are not files here, so the scan cannot read what "
+        f"ships: {missing[:5]}"
     )
-    assert not contested, (
-        "this reads anchored directory rules only and does not implement Git "
-        "re-inclusion, while the export selects with Git, which does. Refusing to "
-        f"derive a scan population that would disagree with what ships: {contested}"
-    )
-    return dirs
+    return frozenset(names)
 
 
 @lru_cache(maxsize=None)
 def _text_files(base: str) -> tuple[Path, ...]:
-    """Every authored text file under ``base`` that would be published."""
-    root = Path(base)
-    unpublished = [tuple(d.split("/")) for d in _unpublished_dirs(base)]
+    """Every authored text file under ``base`` that would be published.
+
+    A directory inside the project is selected from the project's own export list, so a
+    rule in the root ``.gitignore`` applies to it as it does to the release. Any other
+    directory -- the synthetic trees the controls below build -- is its own root.
+    """
+    root = Path(base).resolve()
+    project = PROJECT_DIR.resolve()
+    anchor = project if root == project or project in root.parents else root
     return tuple(
-        p for p in sorted(root.rglob("*"))
-        if p.is_file()
-        and not SKIP_DIRS.intersection(p.parts)
-        and not any(p.relative_to(root).parts[:len(d)] == d for d in unpublished)
+        p for p in sorted(anchor / n for n in _published(str(anchor)))
+        if root in p.parents
+        and not SKIP_DIRS.intersection(p.relative_to(anchor).parts)
         and p.suffix.lower() not in SKIP_SUFFIXES
         and p.name not in SKIP_NAMES
     )
@@ -508,8 +467,10 @@ def test_the_matcher_can_tell_our_names_from_theirs():
 
     # Names that must not be, because they are ours and merely look alike.
     assert not _anchored("agentic-commerce").search(
-        "/azure-agentic-commerce/shopping-concierge"
-    ), "the project's own directory name was read as the root database"
+        "presentations/agentic-commerce-on-microsoft-foundry.txt"
+    ), "a longer name of ours was read as the root database"
+    # And the case anchoring cannot save: the checkout directory is named the token.
+    assert _anchored("agentic-commerce").search("C:/src/agentic-commerce/shopping-concierge")
     assert not _anchored("shopping-reviews-idx").search(
         "SEARCH_REVIEWS_INDEX=ac-shopping-reviews-idx"
     ), "our own review index was read as the root's"
@@ -1085,169 +1046,145 @@ def test_no_tenant_resource_name_appears_in_anything_that_ships():
     )
 
 
-def test_the_unpublished_exclusion_is_the_publication_contract(tmp_path):
-    """``reviewer/`` is skipped because ``.gitignore`` skips it, and for no other reason.
+#: Paths that must never ship, each for the reason given beside its rule in
+#: ``.gitignore``: the independent review, the meeting material and the external
+#: reviewer's working folder are internal; the agent-tool files are local multi-agent
+#: state. Directory names and file names match at any depth, because the tools that
+#: write them do so wherever they are started.
+PRIVATE_DIRS = frozenset({".agents", ".claude", ".codex"})
+PRIVATE_NAMES = frozenset({"AGENTS.md", "CLAUDE.md", ".mcp.json"})
+PRIVATE_PREFIXES = ("reviewer/", "docs/meeting/", "docs/showcase/reviews/codex-review/",
+                    ".vscode/mcp.json")
+
+
+def test_the_scan_reads_what_the_export_ships_and_nothing_else(tmp_path):
+    """The scan population is the release, less the skips this module names.
 
     An exclusion added to a leak scan is the most dangerous edit this module can take,
-    because it makes the scan quieter and quieter is what it looks like when it is
-    working. So this pins the exclusion from both ends. On the real tree: the rule is
-    still there and it is still the only one of its kind — if the review is ever
-    published, the first assertion fails and the scan goes back to covering it. On a
-    synthetic tree: the derivation is anchored at the root, so a directory that merely
-    shares the name stays scanned, and it reads directory rules only, so no future
-    ``*.bak`` or ``.env`` line can widen it.
+    because quieter is what a scan looks like when it is working. So this pins it from
+    both ends on the real tree: nothing is scanned that does not ship, and nothing ships
+    unscanned unless :data:`SKIP_DIRS`, :data:`SKIP_SUFFIXES` or :data:`SKIP_NAMES`
+    gives the reason. Then the F8 paths are checked against the list itself, so a rule
+    removed from ``.gitignore`` fails here rather than in a published tree.
 
-    The proof that something is actually being excluded lives on the synthetic tree, and
-    that is the correction. It used to require the real ``reviewer/`` to exist with
-    Markdown in it — true in this working copy, false in a clean export, where the
-    directory is absent *because the exclusion worked*. So the assertion that the
-    control was measuring something failed exactly when the thing it measured had done
-    its job, and it failed in the one population R02 exists to check. A portability test
-    has to hold in both populations; this one held only in the developer's.
+    It holds in both populations. In the development tree the private directories are
+    present and must be seen being stepped over; in a clean export they are absent
+    *because the exclusion worked*, and the same assertions pass for that reason.
     """
-    # Widened from {"reviewer"} for F8, each for the reason given beside it in .gitignore:
-    # docs/meeting/ and the external reviewer's working folder are Microsoft internal and
-    # never published; .agents/, .claude/ and .codex/ are local multi-agent tooling state
-    # (machine-specific, and .agents/ holds a lock file the walk cannot open). Each is in
-    # the committed .gitignore, so a clean export derives the same set without a .git.
-    assert _unpublished_dirs(str(PROJECT_DIR)) == {
-        "reviewer", "docs/meeting", "docs/showcase/reviews/codex-review",
-        ".agents", ".claude", ".codex",
-    }, "the set of unpublished directories changed, and so did what this scan covers"
+    shipped = _published(str(PROJECT_DIR))
     scanned = {p.relative_to(PROJECT_DIR).as_posix() for p in _text_files(str(PROJECT_DIR))}
-    assert not any(s.startswith("reviewer/") for s in scanned), (
-        "the rule was read and then not applied"
+    assert scanned <= shipped, f"scanned but not published: {sorted(scanned - shipped)[:5]}"
+    unexplained = sorted(
+        n for n in shipped - scanned
+        if not (SKIP_DIRS.intersection(Path(n).parts)
+                or Path(n).suffix.lower() in SKIP_SUFFIXES
+                or Path(n).name in SKIP_NAMES)
     )
+    assert not unexplained, f"published but not scanned, for no stated reason: {unexplained}"
+
+    leaked = sorted(
+        n for n in shipped
+        if PRIVATE_DIRS.intersection(Path(n).parts[:-1])
+        or Path(n).name in PRIVATE_NAMES
+        or n.startswith(PRIVATE_PREFIXES)
+        or ".bak-agentbus-" in Path(n).name
+        or (n.startswith("docs/") and Path(n).name.startswith("agentbus-"))
+    )
+    assert not leaked, f"private paths are in the release: {leaked}"
+
     review = PROJECT_DIR / "reviewer"
     if review.is_dir():
-        # Development tree. The directory is present, so the walk has something to step
-        # over and must be seen stepping over it. In an export it is simply gone, which
-        # is the same contract observed from the far side — neither state is asserted to
-        # be the expected one, because both are correct in their own population.
+        # Development tree: the directory is here, so the walk must be seen skipping it.
         assert any(review.rglob("*.md")), "the private review directory is here but empty"
 
     root = tmp_path / "repo"
     (root / "reviewer").mkdir(parents=True)
     (root / "docs" / "reviewer").mkdir(parents=True)
-    (root / ".gitignore").write_text(
-        "/reviewer/\n"            # anchored directory -- the only form that counts
-        "node_modules/\n"         # matches at every depth; excluded above, as vendored
-        "/presentations/*.pdf\n"  # anchored, but a glob rather than a directory
-        "*.bak\n"
-        ".env\n",
-        encoding="utf-8",
-    )
-    for rel in ("keep.md", "reviewer/hidden.md", "docs/reviewer/kept.md"):
+    (root / ".gitignore").write_text("/reviewer/\n*.bak\n", encoding="utf-8")
+    for rel in ("keep.md", "reviewer/hidden.md", "docs/reviewer/kept.md", "old.bak"):
         (root / rel).write_text("nothing in particular\n", encoding="utf-8")
-
-    assert _unpublished_dirs(str(root)) == {"reviewer"}, "a rule that names no directory leaked in"
-    assert (root / "reviewer" / "hidden.md").is_file(), (
-        "nothing is being excluded here, so this control is measuring nothing"
-    )
     walked = {p.relative_to(root).as_posix() for p in _text_files(str(root))}
     assert walked == {".gitignore", "keep.md", "docs/reviewer/kept.md"}, (
-        f"the exclusion holds at the root and nowhere else: {sorted(walked)}"
+        f"an anchored rule holds at the root and nowhere else: {sorted(walked)}"
     )
 
 
-def test_an_ignore_rule_this_parser_cannot_honour_fails_closed(tmp_path):
-    """A re-inclusion makes this scan and the real export disagree, so it is refused.
+def test_git_decides_the_scan_population_where_a_parser_would_not(tmp_path):
+    """F15: rules a hand-written parser misreads are read by Git, for both lists.
 
-    ``scripts/release_export.py`` selects with ``git ls-files --others
-    --exclude-standard``. That is Git, and Git reads ``!/reviewer/`` as putting the
-    directory back. The derivation above reads anchored directory rules and nothing
-    else, so it would not see the line: Git ships ``reviewer/private.md`` and the scan
-    still believes the directory is unpublished and never opens it. Every contract test
-    in this module passes while a file leaves the building unread.
-
-    Of the three ways to handle a rule this cannot implement, ignoring it is the only
-    one with no symptom. Implementing Git's pattern semantics here would be a second
-    copy of the publication contract, which is the thing this module exists not to keep.
-    So it fails closed, loudly, on the rule — rather than quietly, on the population.
-
-    The second half is why the refusal is scoped rather than blanket. This project's own
-    ``.gitignore`` re-includes ``.env.example`` beside the ignored ``.env``, and that
-    says nothing about any directory. Objecting to it would make the check fail on the
-    tree it is meant to protect, which is the failure mode that gets a check deleted.
-
-    The spellings below are not a list of things Git *might* do. Each was run against
-    git 2.55 in a throwaway repository, with ``/reviewer/`` excluded and
-    ``reviewer/private.md`` on disk, and each one put that file back into ``git ls-files
-    --others --exclude-standard``. ``!/reviewer/`` was already refused; the other four
-    were not, and that is the gap this closes. A refusal that only recognises the
-    spelling somebody already thought of is not a fail-closed check.
+    Each tree below excludes ``docs/meeting/`` and then does something only Git's own
+    matching gets right. Every case was found by running the old parser beside the
+    export: the export published ``docs/meeting/private.md`` and the scan skipped it,
+    without an assertion. The expectation is now taken from Git and checked against the
+    scan, so the two cannot disagree; the named cases pin that Git does re-include, so
+    the control is not vacuously comparing two empty sets.
     """
-    # Every one of these re-includes under real Git, so every one must be refused.
-    reincluding = [
-        "!/reviewer/",      # the literal form, refused since the first version
-        "!review*/",        # a glob on the directory name -- the residual case
-        "!**/reviewer/",    # leading `**`, which matches any first segment
-        "![r]eviewer/",     # a character class, which fnmatch also expands
-        "!Reviewer/",       # honoured wherever core.ignorecase is true, as it is here
-        "!*",               # re-includes everything, this directory included
-    ]
-    for i, rule in enumerate(reincluding):
-        root = tmp_path / f"reinclude{i}"
-        (root / "reviewer").mkdir(parents=True)
-        (root / "reviewer" / "private.md").write_text("private\n", encoding="utf-8")
-        (root / ".gitignore").write_text(f"/reviewer/\n{rule}\n", encoding="utf-8")
-        with pytest.raises(AssertionError, match="re-inclusion"):
-            _unpublished_dirs(str(root))
+    reincluding = {
+        "nested negation": ("/docs/meeting/\n", "!meeting/\n"),
+        "escaped negation": ("/docs/meeting/\n!/docs/m\\eeting/\n", None),
+        "leading space": (" /docs/meeting/\n", None),
+        "glob negation": ("/docs/meeting/\n!/docs/meet*/\n", None),
+        "double-star negation": ("/docs/meeting/\n!**/meeting/\n", None),
+    }
+    for i, (case, (rules, nested)) in enumerate(reincluding.items()):
+        root = tmp_path / f"case{i}"
+        (root / "docs" / "meeting").mkdir(parents=True)
+        (root / "docs" / "meeting" / "private.md").write_text("private\n", encoding="utf-8")
+        (root / ".gitignore").write_text(rules, encoding="utf-8")
+        if nested:
+            (root / "docs" / ".gitignore").write_text(nested, encoding="utf-8")
+        published = _published(str(root))
+        walked = {p.relative_to(root).as_posix() for p in _text_files(str(root))}
+        assert "docs/meeting/private.md" in published, f"{case}: Git no longer re-includes"
+        assert "docs/meeting/private.md" in walked, f"{case}: published but not scanned"
 
-    # Naming a path inside the excluded directory is refused too. Git would not honour
-    # it either — a file cannot be re-included once a parent directory is excluded — but
-    # agreeing with Git by accident is not the same as agreeing with it.
-    nested = tmp_path / "nested"
-    (nested / "reviewer").mkdir(parents=True)
-    (nested / ".gitignore").write_text("/reviewer/\n!reviewer/private.md\n", encoding="utf-8")
-    with pytest.raises(AssertionError, match="re-inclusion"):
-        _unpublished_dirs(str(nested))
-
-    # The other direction, and it is the one that keeps this usable. A negation that
-    # touches no excluded directory is none of this function's business — including a
-    # glob, so the widened matching above cannot creep into a blanket objection to `!`.
-    # The first rule here is the real repository's, and a blanket refusal failed on it.
-    for i, rule in enumerate(("!.env.example", "!*.example", "!docs/**")):
-        plain = tmp_path / f"allowed{i}"
-        (plain / "reviewer").mkdir(parents=True)
-        (plain / ".gitignore").write_text(f"/reviewer/\n.env\n{rule}\n", encoding="utf-8")
-        assert _unpublished_dirs(str(plain)) == {"reviewer"}, (
-            f"{rule!r} says nothing about an excluded directory and must be left alone"
-        )
+    control = tmp_path / "control"
+    (control / "docs" / "meeting").mkdir(parents=True)
+    (control / "docs" / "meeting" / "private.md").write_text("private\n", encoding="utf-8")
+    (control / ".gitignore").write_text("/docs/meeting/\n", encoding="utf-8")
+    assert "docs/meeting/private.md" not in _published(str(control))
+    assert not any(p.name == "private.md" for p in _text_files(str(control)))
 
 
 def test_the_local_exclude_file_counts_as_the_export_reads_it(tmp_path):
-    """F8: ``.git/info/exclude`` is part of what the export honours, so the scan reads it.
+    """F8: ``.git/info/exclude`` is part of what the export honours, so the scan does.
 
-    Anchored there means a leading slash or a slash before the end, as Git reads it; a
-    bare ``name/`` matches at every depth and stays scanned. A re-inclusion in either
-    file still fails closed, including one aimed at a nested excluded directory.
+    Git's reading applies, not an approximation of it: ``docs/meeting/`` is anchored by
+    its inner slash, and ``state/`` matches at every depth.
     """
     root = tmp_path / "repo"
     (root / ".git" / "info").mkdir(parents=True)
     (root / ".gitignore").write_text("/reviewer/\n", encoding="utf-8")
     (root / ".git" / "info" / "exclude").write_text(
-        "# comment/\n"
-        "docs/meeting/\n"        # a slash before the end anchors it
-        "state/\n",              # matches at every depth: not a root directory rule
-        encoding="utf-8",
+        "# comment/\ndocs/meeting/\nstate/\n", encoding="utf-8",
     )
-    for rel in ("keep.md", "docs/meeting/notes.md", "docs/other.md", "state/kept.md"):
+    for rel in ("keep.md", "docs/meeting/notes.md", "docs/other.md", "state/a.md",
+                "deep/state/b.md", "reviewer/r.md"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text("nothing in particular\n", encoding="utf-8")
 
-    assert _unpublished_dirs(str(root)) == {"reviewer", "docs/meeting"}
     walked = {p.relative_to(root).as_posix() for p in _text_files(str(root))}
-    assert "docs/meeting/notes.md" not in walked
-    assert {"keep.md", "docs/other.md", "state/kept.md"} <= walked
+    assert walked == {".gitignore", "keep.md", "docs/other.md"}, sorted(walked)
+    assert walked == set(_published(str(root))), "the scan and the export disagree"
 
-    for i, rule in enumerate(("!docs/**", "!meeting/", "!/docs/meeting/")):
-        tree = tmp_path / f"reinclude{i}"
-        (tree / ".git" / "info").mkdir(parents=True)
-        (tree / ".git" / "info" / "exclude").write_text(f"docs/meeting/\n{rule}\n",
-                                                        encoding="utf-8")
-        with pytest.raises(AssertionError, match="re-inclusion"):
-            _unpublished_dirs(str(tree))
+
+def test_the_release_name_is_not_a_root_identifier():
+    """F17: the export's generated metadata must pass the scan it ships beside.
+
+    ``release-manifest.json`` is written into the release and scanned there like any
+    other file. Its ``project`` field used to be the checkout's directory name, which
+    in this repository is the reserved root identifier, so every fresh export failed the
+    root-identifier test while the source tree passed it.
+    """
+    name = _release_export().RELEASE_NAME
+    hits = [label for needle, label in ROOT_IDENTIFIERS.items() if _anchored(needle).search(name)]
+    assert not hits, f"the release name {name!r} reads as {hits}"
+    source = ast.parse((PROJECT_DIR / "scripts" / "release_export.py").read_text(encoding="utf-8"))
+    assert not any(
+        isinstance(node, ast.Attribute) and node.attr == "name"
+        and isinstance(node.value, ast.Name) and node.value.id == "PROJECT_ROOT"
+        for node in ast.walk(source)
+    ), "the export derives a name from the checkout directory again"
 
 
 def test_the_scan_covers_the_files_that_matter():
@@ -1283,9 +1220,22 @@ def test_the_deck_is_scanned_through_its_text_sidecar():
     Content equivalence is checked by ``presentations/check_deck.py``, which opens the
     deck properly; this asserts the cheap properties that can be asserted without
     depending on ``python-pptx`` from inside the test suite.
+
+    The binary itself is rights-managed and kept out of the repository by ``.gitignore``
+    (see ``presentations/README.md``), so a clone or an export has the sidecar and no
+    deck. That state is checked rather than failed (F16): the sidecar must still be a
+    whole deck and be scanned, and the deck's absence must be the publication rule's
+    doing, proved by planting a deck of the same name in a copy of the rules. The
+    freshness check applies whenever the deck is present.
     """
-    decks = sorted((PROJECT_DIR / "presentations").glob("*.pptx"))
-    assert decks, "no deck found: the sidecar rule has nothing to protect"
+    presentations = PROJECT_DIR / "presentations"
+    decks = sorted(presentations.glob("*.pptx"))
+    sidecars = sorted(
+        p for p in presentations.glob("*.txt")
+        if "--- slide " in p.read_text(encoding="utf-8", errors="replace")
+    )
+    assert sidecars or decks, "no deck and no sidecar: nothing covers the slides"
+    scanned = {p.resolve() for p in _text_files(str(PROJECT_DIR))}
 
     for deck in decks:
         sidecar = deck.with_suffix(".txt")
@@ -1294,16 +1244,31 @@ def test_the_deck_is_scanned_through_its_text_sidecar():
             f"{deck.name} is excluded from the scan but {rel} does not exist — "
             f"nothing is checking the slides. Run presentations/build_deck.py."
         )
-        text = sidecar.read_text(encoding="utf-8")
-        assert len(text) > 2000, f"{rel} holds only {len(text)} chars: not a whole deck"
-        assert text.count("--- slide ") >= 20, f"{rel} covers too few slides"
         assert sidecar.stat().st_mtime >= deck.stat().st_mtime - 1, (
             f"{rel} is older than {deck.name}: the deck was rebuilt or edited by hand "
             f"and the text the scan reads is stale"
         )
 
-        scanned = {p.resolve() for p in _text_files(str(PROJECT_DIR))}
+    for sidecar in sorted(set(sidecars) | {d.with_suffix(".txt") for d in decks}):
+        rel = sidecar.relative_to(PROJECT_DIR).as_posix()
+        text = sidecar.read_text(encoding="utf-8")
+        assert len(text) > 2000, f"{rel} holds only {len(text)} chars: not a whole deck"
+        assert text.count("--- slide ") >= 20, f"{rel} covers too few slides"
         assert sidecar.resolve() in scanned, f"{rel} exists but the walk skips it"
+
+        deck = sidecar.with_suffix(".pptx")
+        if not deck.exists():
+            probe = Path(tempfile.mkdtemp(prefix="ac_deck_rule_"))
+            try:
+                (probe / "presentations").mkdir()
+                (probe / ".gitignore").write_bytes((PROJECT_DIR / ".gitignore").read_bytes())
+                (probe / "presentations" / deck.name).write_bytes(b"planted")
+                assert f"presentations/{deck.name}" not in _published(str(probe)), (
+                    f"{deck.name} is missing but .gitignore would publish it: the deck "
+                    f"was lost, not excluded. Run presentations/build_deck.py."
+                )
+            finally:
+                shutil.rmtree(probe, ignore_errors=True)
 
 
 #: Where a film's words actually come from, in readable form. The films themselves are
