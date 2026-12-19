@@ -2,10 +2,10 @@ Full test suites: the evidence behind '4,342 automated tests passed' in the deck
 
 Run:            2026-11-11, 02:06 to 02:12 -05:00, both apps in parallel on one Windows machine
 Command:        python -m pytest -q -p no:cacheprovider -o addopts="" tests   (run in shopping-concierge/ and travel-concierge/)
-Repository:     source identical to commit c72e762: the only uncommitted change in src/ and tests/ during the run was the
-                starter list in each api.py, committed unchanged as c72e762. This is the source both Container Apps APIs were
+Repository:     source identical to commit c2a68cb: the only uncommitted change in src/ and tests/ during the run was the
+                starter list in each api.py, committed unchanged as c2a68cb. This is the source both Container Apps APIs were
                 deployed from on 2026-11-11 (06:50 and 06:51 UTC). Later that morning Travel's starters were reordered
-                (6e839d4, the suggestion list in api.py only) and Travel redeployed; tests/test_api.py and
+                (fd7f48d, the suggestion list in api.py only) and Travel redeployed; tests/test_api.py and
                 tests/test_offline_planner.py passed on that change.
 Scope:          offline: tests/conftest.py sets AC_OFFLINE=1 and the store is in memory. No model, database or payment network is called.
 
