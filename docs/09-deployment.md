@@ -922,7 +922,7 @@ Verified after the change (11 November, UTC):
   demo runbook (not published).
 
 Redeployed with the review fixes (11 November, 17:45 to 18:02 UTC):
-- **What was deployed.** Both APIs, from `dbe83d5`, which holds `d99c983` and `264d004`. Each ran `azd deploy` in
+- **What was deployed.** Both APIs, from `00c74f0`, which holds `321578e` and `448fb16`. Each ran `azd deploy` in
   its existing azd environment, with no provisioning and no setting changed.
 - **What changed.** Each app's configuration was compared field by field before and after. Only the image and the
   revision changed: Shopping is now `ac-shopping-api--azd-<revision>` and Travel `ac-travel-api--azd-<revision>`.
@@ -937,7 +937,7 @@ Redeployed with the review fixes (11 November, 17:45 to 18:02 UTC):
 
 The KPI drawer showed zeros after an order in both apps. Each API scales to zero after about five idle minutes,
 and the drawer read an event log on the answering replica's own disk. The replica that took the order had gone,
-and a fresh one answered. The fix, `bb47fe6` and `25c5b9f`, shares the records through a new `events` container
+and a fresh one answered. The fix, `8aad2db` and `5fca84d`, shares the records through a new `events` container
 and stops counting `anon-` pseudo-sessions ([docs/07](07-kpis-and-roi.md#in-the-deployed-apps-one-store-for-every-replica)).
 
 | Change | Here |
@@ -946,7 +946,7 @@ and stops counting `anon-` pseudo-sessions ([docs/07](07-kpis-and-roi.md#in-the-
 | `AC_KPI_STORE` | Not set. `auto`: on, because the store is Cosmos DB |
 | `AC_KPI_WINDOW_DAYS` | Not set. 7 days at first; 30 since the next build, so a demo after a quiet week is not empty |
 
-Deployed on 14 November, from `bb47fe6` and then `25c5b9f`, with `azd deploy` in each existing azd environment.
+Deployed on 14 November, from `8aad2db` and then `5fca84d`, with `azd deploy` in each existing azd environment.
 Each app's configuration was compared field by field before and after both deploys, and only the image and the
 revision changed. Both APIs report `/api/health` ok and `visa_icc` ready.
 
@@ -956,7 +956,7 @@ Verified live, with a test identity and no checkout, so no payment:
 - **A replaced replica.** After the second deploy, new replicas with empty local logs reported both sessions:
   Shopping 1 session, discovered 1, cart 1; Travel 1 session, discovered 1, itinerary created and complete. The
   replicas that took them had been replaced. Both read mode `live`, with no mixed-modes warning; before
-  `25c5b9f` the same readings counted 3 and 2 sessions.
+  `5fca84d` the same readings counted 3 and 2 sessions.
 - **Scaled to zero, the case that failed.** Both apps then idled and were at zero replicas by 00:48:50 (Shopping)
   and 00:49:29 UTC (Travel). The next `/api/kpi` cold-started a new replica in each, which reported the same
   sessions and stages.
@@ -967,7 +967,7 @@ Activity before the first deploy (14 November, 00:19 UTC for Shopping and 00:23 
 does not appear: it lived only in the logs of replicas that are gone. The orders and bookings themselves are in
 their own containers, unaffected.
 
-A third deploy, from `a4840c5` (configuration again unchanged but for the image and revision), made the window
+A third deploy, from `3c03fad` (configuration again unchanged but for the image and revision), made the window
 30 days. Then, so every part of the drawer had something real to show, five more journeys ran through the
 deployed APIs (01:31 to 01:40 UTC), with the same test identity and the consent gate as in the demo: approval in a
 later message. Each payment was authorized in Visa's sandbox through ICC and never captured, each under $1,000.
@@ -1000,11 +1000,11 @@ with the toolbox was on 19 November.
 | Change | Here |
 |---|---|
 | A new API key on the deployment's Web IQ AppID (Web IQ Developer Portal, **API access**), set on the project's Web IQ connection on 12 December | Only the connection's key changed (ARM `PUT` on the connection, api-version `2025-06-01`). Both toolboxes list six Web IQ tools again |
-| The AppID has passage-only access. A Shopping news call asked for `contentFormat: text`, Web IQ answered 403 `AuthContentFormatForbidden`, and the turn stopped (`OrchestrationRefused`, cause `error`) | `5f54594`: `record_tool_selection` in both apps' `agent.py` sends `contentFormat: passage` on every toolbox call whose tool takes a format, and records any other format the model asked for as `content_format_requested` ([Learn: content formats](https://learn.microsoft.com/web-iq/concepts/content-formats)). `6abf494`, after review: that field is recorded even with content recording off, so it keeps only Web IQ's own format names and records anything else as `other` |
+| The AppID has passage-only access. A Shopping news call asked for `contentFormat: text`, Web IQ answered 403 `AuthContentFormatForbidden`, and the turn stopped (`OrchestrationRefused`, cause `error`) | `949ca5c`: `record_tool_selection` in both apps' `agent.py` sends `contentFormat: passage` on every toolbox call whose tool takes a format, and records any other format the model asked for as `content_format_requested` ([Learn: content formats](https://learn.microsoft.com/web-iq/concepts/content-formats)). `087fe49`, after review: that field is recorded even with content recording off, so it keeps only Web IQ's own format names and records anything else as `other` |
 | REJECTED: asking for passages in the instructions | The tool schema already says passage-only callers can't use the document formats, and the model asked for one anyway |
 | REJECTED: pinning only while the AppID is passage-only | With full document access an omitted format returns whole documents, up to 10,000 characters per result, and Web IQ recommends passages for grounding ([Learn: Web Search parameters](https://learn.microsoft.com/web-iq/reference/web-search#parameters)) |
 
-Deployed on 12 December from `5f54594`, then from `6abf494`, with `azd deploy ac-shopping-api` and
+Deployed on 12 December from `949ca5c`, then from `087fe49`, with `azd deploy ac-shopping-api` and
 `azd deploy ac-travel-api` in their existing azd environments; the Foundry-hosted agents were not redeployed. Each
 app's configuration was compared before and after each deploy, and only the image and the revision changed:
 Shopping is now `ac-shopping-api--azd-<revision>` and Travel `ac-travel-api--azd-<revision>`.

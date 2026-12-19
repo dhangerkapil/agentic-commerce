@@ -1,7 +1,7 @@
 Trying to get an order without a valid approval, on the deployed Shopping app, 11 November 2026: the evidence behind
 "approved in the same breath, still no order".
 
-Where:          the deployed Shopping Container Apps API (source c2a68cb), a fresh demo identity for each run, over the API
+Where:          the deployed Shopping Container Apps API (source 7b7e75d), a fresh demo identity for each run, over the API
                 unless marked. Every run started with the monitor starter and Add to cart on the Best match card.
 Checked:        the tools the agents called, the reply, and the session's server state afterwards
                 (GET /api/session/{id}: the pending approval and any order).

@@ -349,7 +349,7 @@ Verification:
 - **Web:** typecheck and build clean; UI fixture checks 66 (Shopping) and 70 (Travel) passed.
 - **Diagram contracts:** 4 passed.
 
-Deployed from commit `b4f22c10`. Read-only checks only, with no business operations:
+Deployed from commit `3c1ddf1a`. Read-only checks only, with no business operations:
 
 | Component | Identity | Check |
 |---|---|---|
@@ -357,13 +357,13 @@ Deployed from commit `b4f22c10`. Read-only checks only, with no business operati
 | Travel API | revision `ac-travel-api--azd-<revision>`, image digest `sha256:69f59319e158…2adb` | Healthy, 100% traffic; version `…azd-<revision>`; served bundle byte-identical; restore returns `pending_confirmation` and `booking` |
 | Hosted agents | Shopping version 9 (`sha256:440ec5890945…d570`), Travel version 12 (`sha256:88558a0f4a71…9ac2`) | Active; **not invoked** after the deploy |
 
-Superseded the same day: the APIs were redeployed from `1af0a88`, and the hosted agents were
+Superseded the same day: the APIs were redeployed from `861da65`, and the hosted agents were
 invoked ([follow-up corrections](#phase-1-follow-up-corrections-2026-10-22)). Full identities
 are in the runbook's rehearsal record (not published).
 
 ### Phase-1 follow-up corrections (2026-10-22)
 
-A second review, of commit `b4f22c10`, found the defects below. Commit `1af0a88` fixes them in
+A second review, of commit `3c1ddf1a`, found the defects below. Commit `861da65` fixes them in
 the APIs of both domains. The hosted agents don't load the changed modules (`api.py`,
 `planner.py`, `outcome.py`), so they were not rebuilt.
 
@@ -379,7 +379,7 @@ the APIs of both domains. The hosted agents don't load the changed modules (`api
   failure is the known identity case.
 - The six known failures per app are unchanged, so the full suites are **not green**.
 
-**Deployed.** APIs only, from `1af0a88`:
+**Deployed.** APIs only, from `861da65`:
 - Shopping: revision `ac-shopping-api--azd-<revision>`, image digest
   `sha256:ac9b9a8521e9…403a`.
 - Travel: revision `ac-travel-api--azd-<revision>`, image digest `sha256:2c76de4ee10b…056ee`.
@@ -414,12 +414,12 @@ What this does **not** establish:
 
 ### Phase-1 second follow-up (2026-10-22)
 
-A review of `e870ead3` accepted three things and kept them unchanged:
+A review of `695bea6a` accepted three things and kept them unchanged:
 - the ambiguous-confirmation fix;
 - the new-build API journeys;
 - the architect-reviewed diagrams.
 
-It found four remaining defects. Commit `0fbc1285` fixes them, and both APIs and both hosted
+It found four remaining defects. Commit `0573f840` fixes them, and both APIs and both hosted
 agents were redeployed from it.
 
 | Finding | Change | Evidence |
@@ -444,7 +444,7 @@ agents were redeployed from it.
   | Shopping | 1,229 | 1,221 | 3 | 5 |
   | Travel | 1,112 | 1,105 | 2 | 5 |
 
-**Deployed** from `0fbc1285`, one after the other. Full identities are in the
+**Deployed** from `0573f840`, one after the other. Full identities are in the
 runbook (not published).
 
 | Component | Identity | State |
@@ -474,14 +474,14 @@ What this does **not** establish:
 
 ### Phase-1 third follow-up (2026-10-22)
 
-A review of `0fbc1285` and `9b0dfd6f` accepted the following:
+A review of `0573f840` and `10316c27` accepted the following:
 - the lock bound and the owner-scope scan;
 - the Travel API wording;
 - the 266 selected tests per domain;
 - the new API deployments;
 - the two hosted planning responses.
 
-It reproduced one defect in the hosted adapter. Commit `ebd16add` fixes it, and only the two
+It reproduced one defect in the hosted adapter. Commit `b192b199` fixes it, and only the two
 hosted agents were redeployed.
 
 | Finding | Change | Evidence |
@@ -493,11 +493,11 @@ hosted agents were redeployed.
   0 failed.
 - Affected app test files: Shopping 259 passed, Travel 235 passed, 0 failed. These cover
   orchestration, agent, host, entry points, API, lifecycle, feedback and deployment config.
-- The full app suites were not re-run. Their last result, on `0fbc1285`, stands: five known
+- The full app suites were not re-run. Their last result, on `0573f840`, stands: five known
   failures per app, so they are not green.
 
-**Deployed** from `ebd16add`, hosted agents only. The APIs are unchanged, on their
-`0fbc1285` revisions: this batch changes only the hosted adapter, which the API never
+**Deployed** from `b192b199`, hosted agents only. The APIs are unchanged, on their
+`0573f840` revisions: this batch changes only the hosted adapter, which the API never
 attaches.
 
 | Component | Identity | State |
@@ -531,9 +531,9 @@ What this does **not** establish:
 
 ### Phase-1 fourth follow-up (2026-10-22)
 
-A review of `ebd16add` and `9c6a261c` accepted the producer-task cleanup bound, its tests and
+A review of `b192b199` and `987dedef` accepted the producer-task cleanup bound, its tests and
 the version 11 and 14 receipts. It found that the hosted outcome records were never exported,
-and four documentation statements to correct. Commit `70f1c4ed` fixes the export, and only the
+and four documentation statements to correct. Commit `125165c5` fixes the export, and only the
 two hosted agents were redeployed.
 
 | Finding | Change | Evidence |
@@ -544,11 +544,11 @@ two hosted agents were redeployed.
 - Shared evaluations: 273 passed in each venv (the accepted 267 plus 6 new), 0 failed.
 - Affected app test files: Shopping 141 passed (telemetry, orchestration, host, agent, entry
   points) and Travel 121 passed (telemetry, host, agent, entry points), 0 failed.
-- The full app suites were not re-run. Their last result, on `0fbc1285`, stands: five known
+- The full app suites were not re-run. Their last result, on `0573f840`, stands: five known
   failures per app, so they are not green.
 
-**Deployed** from `70f1c4ed`, hosted agents only, in 3 min 25 s and 3 min 31 s. The APIs are
-unchanged, on their `0fbc1285` revisions. The commit adds a telemetry helper that only the
+**Deployed** from `125165c5`, hosted agents only, in 3 min 25 s and 3 min 31 s. The APIs are
+unchanged, on their `0573f840` revisions. The commit adds a telemetry helper that only the
 hosted adapter calls, and the API images were not rebuilt.
 
 | Component | Identity | State |
@@ -688,7 +688,7 @@ Evidence, in the private session folder `ui-rehearsal/`:
 
 The external review of the rehearsal (`full-work-review` and `docs-acceptance-review`,
 2026-10-22 23:22Z) did not agree the runbook and asked for four product corrections. All four
-are fixed in `62d878532448709213cb6a23e19a1148a01309a8` and deployed, and the documents were
+are fixed in `c5d236545dea61b24c5a95ab6a90de6766a74bc2` and deployed, and the documents were
 corrected to the review's wording.
 
 | Correction | What changed | How it was verified |
@@ -713,8 +713,8 @@ does not publish; it ran only in local checks and was replaced. The lockfiles na
 byte-identical to the public packages' published sha512; the API image builds ran `npm ci`
 against the public registry, which verifies every entry.
 
-**Deployed**, one after the other with `azd deploy`; the APIs from `95475730`, which adds only
-lockfile integrity values, and the hosted agents from `047e1e58`:
+**Deployed**, one after the other with `azd deploy`; the APIs from `a17da654`, which adds only
+lockfile integrity values, and the hosted agents from `c5d23654`:
 
 | Component | Identity |
 |---|---|
@@ -759,9 +759,9 @@ not touched and remains **UNKNOWN**.
 
 The acceptance review of the rehearsal corrections (`full-work-review-20261023-015641Z`)
 accepted them within their stated scope and found three residual defects in unchanged
-product source. All three are fixed in `103d6db4615b30875a607d91a51148e66b5ca98b`. Two
-follow-ups from the deployed-UI check, `f8631b4e429ebc606c7cfae56fb948123a43e231` and
-`fbe197899820324fe7290e049e7131b0fcfdefc6`, change only the web apps' locked-state starters
+product source. All three are fixed in `8eeeb3f5ffcfb1da3c9405864731528a96576452`. Two
+follow-ups from the deployed-UI check, `d20a589921b8c0603d2cc94b17476cfd90e25f97` and
+`6720be13eb2d88649eb5a4bdb77420b79821f988`, change only the web apps' locked-state starters
 and wording. The same review put a Visa prerequisite check first; its result is in
 docs/13 (not published).
 
@@ -769,7 +769,7 @@ docs/13 (not published).
 |---|---|---|
 | Overnight arrival (Travel) | The arrival day is the date the outbound flight lands: the trip's first day plus the departure time plus the flight's duration. Days before it are travel days, with nothing scheduled. The landing date carries the arrival rules wherever it falls: nothing starts before the landing plus an hour, it is a lighter day, so no full-day excursion fits, and on a multi-day trip's last day only the morning is used. The plan's arrival marker moves to that date; a flight landing after the trip marks no day. Same-day landings are unchanged. Times are on the departure clock: destination time zones are not modelled, as before. | `tests/test_day_plan.py` (17; the 6 new ones fail on the previous generator). A seeded `fl-SFOLIS-1116-XO1-overnight` (16 Nov 22:00 + 12 h, landing 17 Nov 10:00, earliest start 11:00) runs through the real tools and `GET /api/session` and is saved as `web/src/fixtures/overnight-itinerary.json`: 16 Nov empty; 17 Nov the boat trip in the afternoon; 18 Nov the market in the morning and the food tour in the evening; 19 Nov the walking tour in the morning; 20 Nov departure. Also covered: a late landing, a landing on the last day, a landing after the trip, and the T1 golden, byte-identical. The Travel web check renders the overnight payload (5 checks). |
 | Positive receipt correlation (both apps) | `conclude` settles an unresolved approval only on a confirmed receipt in the same conversation that matches every identity the approval is known by: the cart (itinerary) its hold covered, and the approving turn the server recorded. A field the answer does not carry is not a match. These all stay *still not settled*: an ordered cart or booked itinerary with no receipt, a receipt without its consent record or approving turn, an unconfirmed receipt, another cart's or turn's receipt, and an approval known by neither identity. | Console checks: 13 verdict cases per app, covering every case above, a correlated receipt (settles), and the held cart (itinerary) when the approving turn was never acknowledged (settles). App checks: after Stop and a reload, a legacy receipt without its consent record leaves it locked and the correlated receipt settles it; an answer with no cart (itinerary) plus a legacy receipt, and an ordered cart (booked itinerary) with no receipt, stay unsettled. |
-| Fail-closed recovery record (both apps) | Before a confirming turn is sent, the record is written and read back. If storage refuses it (full, denied, or silently dropped), nothing is sent, and the page says *This browser couldn't save a record of that approval, so it was not sent*; the hold can be approved again once storage works. After the send, the page's own copy keeps the tab locked even if storage fails later. On load the record reads as none, this identity's, another identity's (ignored, and not reported as unreadable), or unreadable (malformed, a read that throws, no owner, or no conversation). An unreadable record opens the tab locked: *This tab's approval record can't be read*, with no send, New conversation, trust test or starters. **Read the record again** re-reads the tab's storage and sends nothing. Only a readable record of this identity moves the tab on, to the normal *outcome unknown* check. | App checks (57 per app; 35 added in this batch): full and dropping stores send nothing and keep Approve available; approve → accepted → Stop → reload; an error frame after acceptance; storage failing after the send; malformed and throwing reads, with no request on reset or re-read and adoption of the record's own conversation once it reads; starters offered on an empty conversation and hidden while locked; the locked wording. Negative controls: with the previous `App`, `recovery` and `Recovery`, 16 of 52 lifecycle checks fail in each app; with `77cc09c`'s `App`, the starter check fails; with `e40d009`'s components, the wording check fails. |
+| Fail-closed recovery record (both apps) | Before a confirming turn is sent, the record is written and read back. If storage refuses it (full, denied, or silently dropped), nothing is sent, and the page says *This browser couldn't save a record of that approval, so it was not sent*; the hold can be approved again once storage works. After the send, the page's own copy keeps the tab locked even if storage fails later. On load the record reads as none, this identity's, another identity's (ignored, and not reported as unreadable), or unreadable (malformed, a read that throws, no owner, or no conversation). An unreadable record opens the tab locked: *This tab's approval record can't be read*, with no send, New conversation, trust test or starters. **Read the record again** re-reads the tab's storage and sends nothing. Only a readable record of this identity moves the tab on, to the normal *outcome unknown* check. | App checks (57 per app; 35 added in this batch): full and dropping stores send nothing and keep Approve available; approve → accepted → Stop → reload; an error frame after acceptance; storage failing after the send; malformed and throwing reads, with no request on reset or re-read and adoption of the record's own conversation once it reads; starters offered on an empty conversation and hidden while locked; the locked wording. Negative controls: with the previous `App`, `recovery` and `Recovery`, 16 of 52 lifecycle checks fail in each app; with `8eeeb3f`'s `App`, the starter check fails; with `d20a589`'s components, the wording check fails. |
 
 **What the record cannot do.** It lives in the tab's session storage. Closing the tab,
 clearing the site's data, or switching to another tab or browser leaves no record there, so
@@ -794,7 +794,7 @@ edit is comment-only and came after the deployed images were built.
   green.
 
 **Deployed**, one after the other with `azd deploy` from the PoC environments. The APIs were
-deployed three times in this batch (from `77cc09c`, `e40d009` and `8beedec`). The first two
+deployed three times in this batch (from `8eeeb3f`, `d20a589` and `6720be1`). The first two
 revisions (Travel `…-<revision>` and `…-<revision>`; Shopping `…-<revision>` and
 `…-<revision>`) were superseded within the hour.
 
@@ -802,10 +802,10 @@ revisions (Travel `…-<revision>` and `…-<revision>`; Shopping `…-<revision
 |---|---|
 | Shopping API | revision `ac-shopping-api--azd-<revision>`, image `azd-deploy-<id>` (`sha256:cd6dd6f1…8b9c`); version `ac-shopping@hosted-poc-20261021.azd-<revision>`; bundle `index-CVk1SqUJ.js` (SHA-256 `5f0225ae…af89`) |
 | Travel API | revision `ac-travel-api--azd-<revision>`, image `azd-deploy-<id>` (`sha256:a58dceda…2813`); version `ac-travel@hosted-poc-20261021.azd-<revision>`; bundle `index-Crr3NZ-p.js` (SHA-256 `003db635…3f65`) |
-| Travel hosted agent | version 17, image `azd-deploy-<id>` (`sha256:25bfda2e…f85e`), from `77cc09c` |
+| Travel hosted agent | version 17, image `azd-deploy-<id>` (`sha256:25bfda2e…f85e`), from `8eeeb3f` |
 | Shopping hosted agent | version 13, unchanged: no Shopping server code changed |
 
-Both served bundles are byte-identical to local builds of `8beedec`. Travel version 17
+Both served bundles are byte-identical to local builds of `6720be1`. Travel version 17
 completed one advice-only question that named its version and called only read-side
 delegations (`delegate_budget`, `delegate_offers`); request
 `bc1a9617166235d7bdf11576cb8e802c`, 33.5 s at the client. That shows the image runs; it does not
@@ -826,9 +826,9 @@ tab was reloaded:
 Two earlier looks found the defects that the follow-ups fixed:
 - 03:07–03:09 UTC, first deployment, Shopping, in the VS Code integrated browser: the
   starters were still offered on the locked empty conversation (a click sent nothing). Fixed
-  in `e40d009`.
-- 03:22 UTC, `e40d009` deployment, both apps, headless: the paused wording described a known
-  confirmation and a cart (trip) read. Fixed in `8beedec`.
+  in `d20a589`.
+- 03:22 UTC, `d20a589` deployment, both apps, headless: the paused wording described a known
+  confirmation and a cart (trip) read. Fixed in `6720be1`.
 
 **Not observed:**
 - an overnight plan live (T1 asks for no red-eyes; fixture only);

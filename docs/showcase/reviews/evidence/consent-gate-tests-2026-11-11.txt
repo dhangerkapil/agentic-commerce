@@ -3,7 +3,7 @@ Consent-gate test run: the evidence behind '12 of 12 passed' in the deck.
 Started:        2026-11-11 02:24:02 -05:00
 Command:        python -m pytest -p no:cacheprovider -q -rA <the nine tests below>  (run in shopping-concierge/)
 Exit code:      0
-Repository:     HEAD c2a68cb; uncommitted changes in shopping-concierge/src and shopping-concierge/tests: none.
+Repository:     HEAD 7b7e75d; uncommitted changes in shopping-concierge/src and shopping-concierge/tests: none.
                 The Shopping API deployed on 2026-11-11 at 06:50 UTC (application version ac-shopping@hosted-poc-20261021.azd-<revision>)
                 was built from this source; src has not changed since that deployment.
 Scope:          offline. tests/conftest.py sets AC_OFFLINE=1 (the rule-based planner, no model calls) and the store is in memory

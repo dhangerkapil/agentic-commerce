@@ -3,8 +3,8 @@ ICC sandbox rollout of the review fixes, and the credential check that makes no 
 What:        both Container Apps APIs redeployed with the reviewed ICC fixes. Then the operator probe ran once in each
              new revision, with no flags. Without flags it stops after the credential: nothing was authorized,
              confirmed, reversed or captured, and no checkout was made.
-Source:      commit dbe83d5, clean working tree. The only application changes since the previous deployment (fd7f48d)
-             are the payments-package fixes d99c983 and 264d004, byte-identical in both apps. Nothing ignored or
+Source:      commit 00c74f0, clean working tree. The only application changes since the previous deployment (f8df464)
+             are the payments-package fixes 321578e and 448fb16, byte-identical in both apps. Nothing ignored or
              untracked was in src/ or web/, the only folders the image copies.
 Workflow:    azd deploy ac-shopping-api --no-prompt (in shopping-concierge/), then azd deploy ac-travel-api --no-prompt
              (in travel-concierge/), each in its existing azd environment, with a remote image build. No provisioning,
