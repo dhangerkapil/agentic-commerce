@@ -3,7 +3,7 @@ Consent-gate test run: the evidence behind '12 of 12 passed' in the deck, the fi
 Started:        2026-11-04 03:03:25 -05:00
 Command:        python -m pytest -p no:cacheprovider -q -rA <the nine tests below>  (run in shopping-concierge/)
 Exit code:      0
-Repository:     HEAD 4b0c4ef; shopping-concierge/src and shopping-concierge/tests differ from the deployed build 439de45 by: nothing; uncommitted changes there: none
+Repository:     HEAD 05d17dc; shopping-concierge/src and shopping-concierge/tests differ from the deployed build faf5622 by: nothing; uncommitted changes there: none
 Scope:          offline. tests/conftest.py sets AC_OFFLINE=1 (the rule-based planner, no model calls) and the store is in memory
                 (COSMOS_ENDPOINT unset). This tests the server's consent rules, not the deployed Cosmos DB or any payment network.
 Redacted:       local temporary-folder paths in the warnings below read <pytest temp dir>; nothing else was changed.

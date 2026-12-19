@@ -6,7 +6,7 @@ the order, quotes the code that ran at each step, and puts the live trace from A
 same journey without code, for readers with no payments background, is [docs/15](15-see-visa-icc-working.md).
 
 Checked on **14 November 2026**. Every code block is copied from the file it names, as the code stood at commit
-`adfc962`, with only the common indentation removed; the link above each block opens its first line. The Shopping app
+`adfa1e5`, with only the common indentation removed; the link above each block opens its first line. The Shopping app
 is shown. Travel hands over to the same payments package, which is identical byte for byte in both apps
 ([Travel uses the same code](#travel-uses-the-same-code)).
 
