@@ -3,7 +3,7 @@
 // A figure goes here only when its source was read; anything unverified stays out of the deck.
 // Speaker notes cite with [@key] or [@key1,key2], naming entries in `refs` below; build.js numbers them per slide and
 // appends that slide's source list, so a slide copied into a shorter route keeps its own citations.
-// The ICC sandbox purchases authorized through the two deployed apps on 11 Nov 2026, counted from docs/14 part 6.
+// The ICC sandbox purchases authorized through the two deployed apps on 11 Nov 2026, counted from docs/14 (not published) part 6.
 const ICC_PURCHASES = "30";
 module.exports = {
   iccPurchases: ICC_PURCHASES,

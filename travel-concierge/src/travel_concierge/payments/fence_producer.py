@@ -1,7 +1,7 @@
 """The fence producer: closes one purchase's order or booking key for good, under the exact
 finalization claim it holds, and derives a release proof from what the store returns.
 
-docs/13, "Releasing an authorization after an ambiguous write", steps 1 to 3, and the readback
+docs/13 (not published), "Releasing an authorization after an ambiguous write", steps 1 to 3, and the readback
 step 4 relies on. In this build it is offline-only and reachable from nowhere in the
 application: no route, planner, tool, provider flow or scheduler imports it, no setting turns it
 on, and it refuses to run against a durable store (:data:`OFFLINE_ONLY`). It never sends

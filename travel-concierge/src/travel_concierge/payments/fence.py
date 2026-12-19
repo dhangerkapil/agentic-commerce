@@ -1,7 +1,7 @@
 """Fences: records that hold an order's or booking's key for good, so that no write of that key
 can land after them.
 
-The design is docs/13's "Releasing an authorization after an ambiguous write". An order or
+The design is the unpublished docs/13's "Releasing an authorization after an ambiguous write". An order or
 booking is written insert-if-absent under the purchase's own id, in its owner's partition, and
 the store refuses a create whose id is taken. A fence created under that same key therefore
 proves, for as long as it stands, that no write of the order can land — not a delayed request,

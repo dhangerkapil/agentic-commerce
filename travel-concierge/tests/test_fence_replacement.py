@@ -2,7 +2,7 @@
 replacement, producer and provider code against the in-memory store and the Visa rail wired to fakes, with
 every connection off this machine refused.
 
-docs/13, "Releasing an authorization after an ambiguous write", (c), and the 12:56Z review. A later attempt
+docs/13 (not published), "Releasing an authorization after an ambiguous write", (c), and the 12:56Z review. A later attempt
 can follow a fenced one only one way, and the setup takes it: attempt 1 authorized, its writer's insert left
 uncertain, the producer's fence made and proved, the claim given back on that proof and the authorization
 reversed on the fake processor — with the release gate opened for the setup only, and production's empty

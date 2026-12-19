@@ -1,8 +1,8 @@
 """Replacing an earlier attempt's fence with a later attempt's purchase: offline only, and reachable from
 nowhere in the application.
 
-docs/13, "Releasing an authorization after an ambiguous write", (c). A fence holds its purchase's order or
-booking key for good. Once the attempt it fenced was given back on its proof and reversed, the purchase may
+docs/13 (not published), "Releasing an authorization after an ambiguous write", (c). A fence holds its purchase's
+order or booking key for good. Once the attempt it fenced was given back on its proof and reversed, the purchase may
 be paid for again, and that later attempt's order or booking can then take the key only by replacing the
 fence: never by deleting it and inserting, which would leave the key empty and let a delayed insert of the
 earlier attempt land.

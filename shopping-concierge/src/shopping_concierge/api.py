@@ -679,7 +679,7 @@ def create_app() -> FastAPI:
             # it is changed, rather than chosen for how it reads.
             #
             # And each one ends in an order the payment rail can pay. On the Visa ICC
-            # sandbox rail the processor sandbox declined totals above $1,000 (docs/13), so
+            # sandbox rail the processor sandbox declined totals above $1,000 (docs/13, not published), so
             # the opener that used to lead, "A laptop for video editing under $2,000", is not
             # offered: every laptop with a discrete GPU costs more than that.
             "suggestions": [

@@ -957,7 +957,7 @@ const qaNote = ([q, a, refs]) => `Q: ${q}\nA: ${refs && refs.length ? a.replace(
     sourceColumns(groups, cw).forEach((runs, col) => {
       text(s, runs, { x: MX + col * (cw + 0.45), y: 1.5, w: cw, h: 3.75, fontSize: 8.5, color: C.text, valign: "top" });
     });
-    const evidence = "This solution\u2019s own evidence is cited in each slide\u2019s notes by path in the repository: screen captures of the deployed apps (docs/showcase/deck/img, 11 Nov 2026), the test logs (docs/showcase/reviews/evidence, 11 Nov 2026; offline, in-memory store), the Visa ICC sandbox results (docs/13 and docs/14, 11 Nov 2026), and the tests, code and records of each build.";
+    const evidence = "This solution\u2019s own evidence is cited in each slide\u2019s notes by path in the repository: screen captures of the deployed apps (docs/showcase/deck/img, 11 Nov 2026), the test logs (docs/showcase/reviews/evidence, 11 Nov 2026; offline, in-memory store), the Visa ICC sandbox results (docs/13 and docs/14, not published, 11 Nov 2026), and the tests, code and records of each build.";
     card(s, MX, 5.58, CW, 0.98, { fill: C.slateTint, line: C.slateTint, flat: true });
     s.addImage({ data: await icon("LuFolderSearch", C.slateDeep), x: MX + 0.25, y: 5.86, w: 0.4, h: 0.4 });
     text(s, evidence, { x: MX + 0.85, y: 5.63, w: CW - 1.1, h: 0.88, fontSize: 10.5, color: C.text, valign: "middle" });

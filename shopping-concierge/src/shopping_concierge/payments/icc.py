@@ -422,7 +422,7 @@ class IssuedCredential:
     #: ``None`` when Visa did not say.
     expires_at: int | None = None
     #: Whether the signed payload's signature was checked against a key we trust. It is not:
-    #: Visa has not named that key (docs/13). The answer itself must arrive encrypted to our
+    #: Visa has not named that key (docs/13, not published). The answer itself must arrive encrypted to our
     #: response key (:func:`credential_answer`), over TLS from Visa Acceptance's test host.
     signature: str = "not_verified"
 
@@ -519,7 +519,7 @@ def credential_answer(answer: processor.ProviderAnswer, *, now: float) -> Issued
     and Visa Acceptance answers that way. A plain answer is not the answer that was asked for,
     so no credential is read from it (``credential_unencrypted``). Encryption to our key does
     not prove who sent an answer — the key behind the signed payload is still unknown
-    (docs/13) — but a plain answer fails even that. Only a credential is refused this way: a
+    (docs/13, not published) — but a plain answer fails even that. Only a credential is refused this way: a
     refusal's own words are still read from a plain answer (:func:`error_text`).
 
     A credential whose cryptogram has expired (``dynamicDataExpiration`` at or before ``now``)

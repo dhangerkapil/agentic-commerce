@@ -1,6 +1,6 @@
 """Fence compatibility in the shop: a fence at a cart's order key is never an order.
 
-docs/13, "Releasing an authorization after an ambiguous write". Nothing in the application creates
+docs/13 (not published), "Releasing an authorization after an ambiguous write". Nothing in the application creates
 a fence: only the offline producer does, when a test calls it, and ``provider.RELEASE_PROOFS`` is
 empty. So most fences here are planted by the test, the way the producer creates them; the rest are
 made by the producer itself, and one test opens the release gate, for that test only, to give the
@@ -712,7 +712,7 @@ def test_a_fence_the_producer_made_stops_the_real_writer_the_recovery_and_the_vo
 def test_a_claim_the_producer_took_from_the_real_checkout_is_given_back_on_its_proof_and_the_money_stays_held(
     client, rail, monkeypatch,
 ):
-    """docs/13 step 4 on the shop's own path, with the gate opened for this test only. The real checkout's
+    """docs/13 (not published) step 4 on the shop's own path, with the gate opened for this test only. The real checkout's
     insert failed and left its claim uncertain, the money held; the offline producer takes over exactly that
     claim, fences the key and proves it; and the claim is given back on that proof through the payments
     module. That is a local record, not money: the payment record still says authorized and held, and keeps
@@ -834,7 +834,7 @@ def test_ordinary_checkout_recovery_and_reversal_never_produce_a_fence(client, r
 def test_the_offline_replacement_puts_the_shops_own_later_order_in_the_fences_place_and_every_path_reads_it(
     client, rail, monkeypatch,
 ):
-    """docs/13 (c) on the shop's own key and rows, offline. Attempt 1: the real checkout's inserts failed, the
+    """docs/13 (not published) (c) on the shop's own key and rows, offline. Attempt 1: the real checkout's inserts failed, the
     producer fenced the key, its claim was given back on its proof and the authorization reversed — the gate
     opened for that only. Attempt 2: authorized for the same cart through the payments module, since the
     checkout itself refuses a fenced key before paying; the checkout's own writer then meets the fence and

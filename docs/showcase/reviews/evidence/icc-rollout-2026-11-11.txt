@@ -92,7 +92,7 @@ What this shows, and what it does not
       under 72 hours.
     - The token's expiry month is current or later.
   - This is not a payment. No authorization was sent. The evidence that ICC credentials authorize at the processor
-    is still the earlier 11 November runs (docs/13, "Live results" and "Through the deployed applications"), made
+    is still the earlier 11 November runs (docs/13, not published, "Live results" and "Through the deployed applications"), made
     before these fixes.
   - The signed payload's signature is still not verified: its kid names a key Visa has not given. The passkey is
     still Visa's fixed sandbox value.

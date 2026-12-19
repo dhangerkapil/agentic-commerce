@@ -681,7 +681,7 @@ def create_app() -> FastAPI:
             # starters still crosses both.
             #
             # And each one is for one traveller and short enough to book: on the Visa ICC
-            # sandbox rail the processor sandbox declined totals above $1,000 (docs/13),
+            # sandbox rail the processor sandbox declined totals above $1,000 (docs/13, not published),
             # which trips for two and week-long stays pass. The order is the order to demo
             # them in. In live runs on 11 Nov 2026 the first two booked every time (7 of 7
             # and 4 of 4); the Lisbon trip booked in 4 of 7, twice stopping at a safety check

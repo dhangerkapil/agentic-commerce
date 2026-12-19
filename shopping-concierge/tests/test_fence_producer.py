@@ -1,7 +1,7 @@
 """The offline fence producer: real producer code against the in-memory store and the Visa rail
 wired to fakes, with every connection off this machine refused.
 
-docs/13, "Releasing an authorization after an ambiguous write". The producer runs only when a
+docs/13 (not published), "Releasing an authorization after an ambiguous write". The producer runs only when a
 test calls it: no application module imports it, and it refuses a durable store. These tests drive
 it through each answer the store can give at the key — its own fence created, or landed after a
 lost reply; nothing there; this payment's own order or booking, bound to its payment record and
@@ -10,7 +10,7 @@ at all; another fence, or a malformed one; a store that does not answer —
 and through claims that change under it, before, during and after every await, a restart in
 between, and late writers before and after the fence. Production's ``RELEASE_PROOFS`` stays empty.
 Where a test opens it, for that test only, it is to give the producer's claim back on its own proof
-— docs/13 step 4, whether or not the claim took another over — and to show everything that gives
+— docs/13 (not published) step 4, whether or not the claim took another over — and to show everything that gives
 nothing back: no proof, another kind, a proof naming anything else, a fence gone, changed, able to
 expire, someone else's or unreadable, a claim or record that changed while the fence was read, and a
 write whose reply was lost. A claim given back is a local record: the authorization stays held, and
@@ -940,7 +940,7 @@ async def test_the_producers_proof_is_one_the_verifier_accepts_and_its_release_l
 
 
 # --------------------------------------------------------------------------------
-# Giving the claim back on the producer's own proof (docs/13 step 4)
+# Giving the claim back on the producer's own proof (docs/13 (not published) step 4)
 # --------------------------------------------------------------------------------
 
 def _open_gate(monkeypatch) -> None:
@@ -1005,7 +1005,7 @@ async def _replace_key(row: dict) -> dict:
 async def test_a_claim_is_given_back_on_its_own_fences_exact_proof_whether_or_not_it_took_another_over(
     rail, monkeypatch, taken_over,
 ):
-    """docs/13 step 4, with the gate opened for this test only. The producer's claim — taken over from a
+    """docs/13 (not published) step 4, with the gate opened for this test only. The producer's claim — taken over from a
     writer left uncertain by an ambiguous insert, the ordinary case, or from one still inserting, or
     fresh — is given back on the proof the producer derived, borne out now by the fence read at the key.
     The fence stops the writer taken over as it stops any other. The release keeps everything the claim

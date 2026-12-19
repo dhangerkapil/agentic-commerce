@@ -123,9 +123,9 @@ BUSINESS_RECORDS = {"order": "orders", "booking": "bookings"}
 #: The kinds of proof — that a finalization claim's order or booking is absent and can no
 #: longer be written — which this build accepts. A claim, taken over or not, is given back only
 #: with one, and a reversal re-checks it before relying on the release. None is accepted: the
-#: fenced-key proof (docs/13, "Releasing an authorization after an ambiguous write") is made only
+#: fenced-key proof (docs/13, not published, "Releasing an authorization after an ambiguous write") is made only
 #: by the offline producer, which nothing in the application reaches, and accepting it needs the
-#: preconditions docs/13 lists. Until then an ``absent`` is recorded as ``uncertain`` whoever
+#: preconditions docs/13 (not published) lists. Until then an ``absent`` is recorded as ``uncertain`` whoever
 #: asserts it, and the authorization stays held. Naming a kind here is never enough on its own: a
 #: proof is relied on only when the fence it names is read back, at its version, for that claim
 #: (:meth:`VisaSandboxProvider._release_proof_holds`).
@@ -1613,7 +1613,7 @@ class VisaSandboxProvider:
         from before that protocol is refused — ``legacy_writer_unfenced`` — before the
         processor's credentials are read and before anything is written or sent, and stays
         held: such a writer may still land the order, and nothing this build can do yet proves
-        that it will not (docs/13, "Releasing an authorization after an ambiguous write"). A
+        that it will not (docs/13, not published, "Releasing an authorization after an ambiguous write"). A
         fence at the purchase's key is relied on only by the release whose verified proof names
         it; any other is refused as ``business_record_fenced``, and the money stays held. A held
         claim whose attempt, or whose record's attempt, does not name an attempt exactly
