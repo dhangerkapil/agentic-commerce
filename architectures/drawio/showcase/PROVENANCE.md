@@ -25,7 +25,7 @@ wrote a layout specification. It was **not** run on this set in round 1.
 - Its default model (Claude Sonnet 4.6) was unavailable, so it ran on **gpt-6-astra**, the
   model the owner chose for this agent when the default was unavailable in the earlier round.
 - It read the three `.drawio` files, the generator and the FAF skill's rules, viewed the three
-  PNGs, and checked them against the implementation as of commit `861da65`.
+  PNGs, and checked them against the implementation as of commit `55c7948`.
 - It edited **only** the data in `_build_showcase.py` (17 lines changed). It did not touch
   any `.drawio`, PNG, SVG or backup, and it ran no export.
 
@@ -70,7 +70,7 @@ private estate identifiers. SHA-256 `30b197482de5baff8529500448b2a12936e3189bb3a
 
 **Originals retained.**
 - `../backups/20261020-184848Z/` is unchanged.
-- The pre-review showcase files remain in git history, for example at commit `861da65`.
+- The pre-review showcase files remain in git history, for example at commit `55c7948`.
 
 ## FAF inputs (SHA-256)
 

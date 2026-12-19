@@ -3,7 +3,7 @@ Consent-gate test run: the evidence behind '12 of 12 passed' in the deck.
 Started:        2026-11-11 02:24:02 -05:00
 Command:        python -m pytest -p no:cacheprovider -q -rA <the nine tests below>  (run in shopping-concierge/)
 Exit code:      0
-Repository:     the original build, kept privately; sanitized reference 7b7e75d here, not byte-identical to it (see
+Repository:     the original build, kept privately; sanitized reference 18e084d here, not byte-identical to it (see
                 History note). Uncommitted changes in shopping-concierge/src and shopping-concierge/tests: none.
                 The Shopping API deployed on 2026-11-11 at 06:50 UTC (application version ac-shopping@hosted-poc-20261021.azd-<revision>)
                 was built from that original source; its src had not changed since that deployment.
