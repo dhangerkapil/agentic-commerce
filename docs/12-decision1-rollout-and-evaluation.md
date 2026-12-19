@@ -1,5 +1,8 @@
 # Decision-1: rollout, evaluation and evidence
 
+> Commit IDs in this document name sanitized equivalents of the builds that ran; see the
+> [history note](../README.md#history-note).
+
 Updated 2026-10-23 UTC. **A second PoC estate runs both applications with Decision-1
 enabled. Measured *simulated* application journeys passed there: single runs, against
 generated inventory, with no payment, card or Visa operation. The web UI journeys

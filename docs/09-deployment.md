@@ -1,5 +1,8 @@
 # Deployment
 
+> Commit IDs in this document name sanitized equivalents of the builds that ran; see the
+> [history note](../README.md#history-note).
+
 Two applications, independently deployable, onto one estate that already exists and
 belongs to other people as much as to this project.
 

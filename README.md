@@ -320,6 +320,20 @@ carries the command that produces it, and
 
 ---
 
+## History note
+
+On 19 December 2026 this repository's history was rewritten to keep private engagement material and
+deployment identifiers out of it. Six working documents stay outside the repository; references to them
+read "not published".
+
+- Every commit ID cited in the docs, the decks and the evidence records names the sanitized equivalent of the
+  build that was tested or deployed. The test and deployment results were obtained on the original builds.
+- In code, the rewrite changed comments and docstrings in the payments package and its tests, the wording of
+  one readiness message (`payments/readiness.py`) and one probe help text (`payments/icc_probe.py`). In docs
+  and evidence it removed or reworded passages about private engagement material, and replaced the tenant name,
+  a Foundry resource name and the host, revision and replica names with placeholders.
+- The original commit IDs and the unedited evidence are kept privately.
+
 ## License and trademarks
 
 Licensed under the MIT License — see [`LICENSE`](LICENSE).

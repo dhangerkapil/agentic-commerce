@@ -8,6 +8,10 @@ Repository:     source identical to commit 7b7e75d: the only uncommitted change 
                 (f8df464, the suggestion list in api.py only) and Travel redeployed; tests/test_api.py and
                 tests/test_offline_planner.py passed on that change.
 Scope:          offline: tests/conftest.py sets AC_OFFLINE=1 and the store is in memory. No model, database or payment network is called.
+History note:   On 19 Dec 2026 the repository history was sanitized. Commit IDs here name the sanitized
+                equivalents of the builds that ran; the results were obtained on the original builds. The sanitization
+                changed comments, docs, one readiness message and one probe help text, and replaced host, revision and
+                replica names with placeholders. The unedited record is kept privately.
 
 Results
   shopping  23 failed, 2216 passed, 3 skipped in 381.00s (0:06:20)

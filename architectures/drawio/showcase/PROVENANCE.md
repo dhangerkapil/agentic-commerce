@@ -1,5 +1,8 @@
 # Showcase diagrams: provenance
 
+> Commit IDs in this document name sanitized equivalents of the builds that ran; see the
+> [history note](../../../README.md#history-note).
+
 This records how the three icon-first diagrams in this folder were produced and changed.
 Hashes are of the files as committed. The working copy and the blob are identical, because
 the repository checks text out with LF.

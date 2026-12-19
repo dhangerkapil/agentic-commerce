@@ -1,5 +1,8 @@
 # Read the code: one Visa ICC purchase, from question to receipt
 
+> Commit IDs in this document name sanitized equivalents of the builds that ran; see the
+> [history note](../README.md#history-note).
+
 For engineers and architects who want to see exactly where the two concierges connect to Visa Intelligent Commerce
 Connect (ICC), and what the code does at each step. It follows one real purchase from the shopper's first question to
 the order, quotes the code that ran at each step, and puts the live trace from Application Insights beside it. The

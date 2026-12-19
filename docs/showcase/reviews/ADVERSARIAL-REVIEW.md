@@ -1,5 +1,8 @@
 # Adversarial reviews of the deck and the film
 
+> Commit IDs in this document name sanitized equivalents of the builds that ran; see the
+> [history note](../../../README.md#history-note).
+
 The deck and the film were reviewed before release by separate reviewers: AI review agents briefed to find faults rather than to approve, and an external Codex review that the owner commissioned. They worked separately from the authors and read only. None of this is a third-party audit.
 
 | Reviewer | Brief |
