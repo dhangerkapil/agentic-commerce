@@ -8,8 +8,8 @@ How:       over the API with the messages the UI's buttons send (or the typed re
 Redacted:  single-use confirmation ids read cnf-…; demo identities and session ids are omitted.
 History note: On 19 Dec 2026 the repository history was sanitized. Commit IDs here name the sanitized
               equivalents of the builds that ran; the results were obtained on the original builds. The sanitization
-              changed comments, docs, one readiness message and one probe help text, and replaced host, revision and
-              replica names with placeholders. The unedited record is kept privately.
+              changed comments, docs, one readiness message, the probe's help text and shape label, and replaced host,
+              revision and replica names with placeholders. The unedited record is kept privately.
 Times:     each block's start time is UTC; 'turns' lists each turn's duration in seconds, as the client measured it.
 
 Started 2026-11-11T05:27:53+00:00

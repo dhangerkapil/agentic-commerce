@@ -12,8 +12,8 @@ Scope:          offline. tests/conftest.py sets AC_OFFLINE=1 (the rule-based pla
 Redacted:       local temporary-folder paths in the warnings below read <pytest temp dir>; nothing else was changed at the time (see History note).
 History note:   On 19 Dec 2026 the repository history was sanitized. Commit IDs here name the sanitized
                 equivalents of the builds that ran; the results were obtained on the original builds. The sanitization
-                changed comments, docs, one readiness message and one probe help text, and replaced host, revision and
-                replica names with placeholders. The unedited record is kept privately.
+                changed comments, docs, one readiness message, the probe's help text and shape label, and replaced host,
+                revision and replica names with placeholders. The unedited record is kept privately.
 
 Result, one line per test case (the one-cent reprice test runs four cases): 12 passed
 

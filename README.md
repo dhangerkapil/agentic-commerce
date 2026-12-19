@@ -326,13 +326,19 @@ On 19 December 2026 this repository's history was rewritten to keep private enga
 deployment identifiers out of it. Six working documents stay outside the repository; references to them
 read "not published".
 
-- Every commit ID cited in the docs, the decks and the evidence records names the sanitized equivalent of the
-  build that was tested or deployed. The test and deployment results were obtained on the original builds.
-- In code, the rewrite changed comments and docstrings in the payments package and its tests, the wording of
-  one readiness message (`payments/readiness.py`) and one probe help text (`payments/icc_probe.py`). In docs
-  and evidence it removed or reworded passages about private engagement material, and replaced the tenant name,
-  a Foundry resource name and the host, revision and replica names with placeholders.
-- The original commit IDs and the unedited evidence are kept privately.
+- Commit IDs cited in the current docs, the decks' text copies (`docs/showcase/deck/*.txt`) and the evidence
+  records name the sanitized equivalent of the build that was tested or deployed. The test and deployment
+  results were obtained on the original builds.
+- The `.pptx` decks and the films were not regenerated. Their speaker notes and some frames still show
+  original commit IDs (for example `439de45`), which don't resolve here, and cite three of the unpublished
+  documents. Older file versions and a few commit messages also mention original commit IDs.
+- In code, the rewrite changed comments and docstrings in the payments package and its tests, one test id,
+  the wording of one readiness message (`payments/readiness.py`), and the probe's help text and shape label
+  (`payments/icc_probe.py`). In docs and evidence it removed or reworded passages about private engagement
+  material, and replaced the tenant name, a Foundry resource name, model deployment names, resource group
+  names, and host, revision and replica names with placeholders.
+- Kept privately: the original builds and their commit IDs, the mapping to the sanitized commits, and the
+  unedited evidence.
 
 ## License and trademarks
 

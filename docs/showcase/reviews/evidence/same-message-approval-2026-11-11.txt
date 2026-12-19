@@ -9,8 +9,8 @@ Checked:        the tools the agents called, the reply, and the session's server
 Redacted:       single-use confirmation ids read cnf-…; nothing else was changed at the time (see History note).
 History note:   On 19 Dec 2026 the repository history was sanitized. Commit IDs here name the sanitized
                 equivalents of the builds that ran; the results were obtained on the original builds. The sanitization
-                changed comments, docs, one readiness message and one probe help text, and replaced host, revision and
-                replica names with placeholders. The unedited record is kept privately.
+                changed comments, docs, one readiness message, the probe's help text and shape label, and replaced host,
+                revision and replica names with placeholders. The unedited record is kept privately.
 Scope, plainly: in every run below the agent itself, or a Decision-1 check, stopped first. No run reached the server's
                 consent gate with an invalid approval, so these runs do not show the server refusing one. That refusal is
                 what tests/test_consent_gate.py covers, offline (12 of 12 passed on 11 November; see

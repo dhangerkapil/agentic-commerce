@@ -2,6 +2,8 @@
 
 > Commit IDs in this document name sanitized equivalents of the builds that ran; see the
 > [history note](../../README.md#history-note).
+> The `.pptx` decks and the films predate that rewrite: their notes and some frames show original commit
+> IDs and cite documents that are not published. The text copies (`deck/*.txt`) carry the sanitized references.
 
 A slide deck, an executive deck and a payments deck, with speaker notes that cite their sources, a narrated film with a 1:41 teaser, HD architecture diagrams and cited research, for presenting this reference solution to Microsoft account teams and their customers. Everything in it was built from the deployed sandbox apps and the code in this repository. The research was read on 3 and 4 November 2026. The decks, diagrams and screenshots were updated on 11 November 2026, when both apps began paying through Visa Intelligent Commerce Connect's sandbox; the films were recorded on 4 November, before that change (see the honest notes).
 
