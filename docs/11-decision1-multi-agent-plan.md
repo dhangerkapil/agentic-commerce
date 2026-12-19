@@ -205,7 +205,7 @@ and zero unexpected audits. The downloaded admission, status, build log and JUni
 are hash-bound to that context. This accepts the joint development environment,
 not each future production image or a live application journey. No application
 image, agent version, app revision or traffic change had been deployed at D117.
-Later D123 image and D131 candidate-version outcomes are tracked in the runbook.
+Later D123 image and D131 candidate-version outcomes are tracked in the [rollout and evaluation runbook](12-decision1-rollout-and-evaluation.md).
 
 | Application | Existing Decision-1 deployment | Deployment type | Model version |
 | --- | --- | --- | --- |
@@ -503,5 +503,5 @@ must distinguish planned, implemented, tested and deployed facts.
   + 18 guardrail + 24 further cloud-turn + 1 reserve requests per app.
   Shopping's one explicitly approved recovery also failed and consumed its
   reserve. Do not replay incomplete groups or infer that an authentication failure
-  refunds a charge; see the current runbook for continuation limits. No real
+  refunds a charge; see the [rollout and evaluation runbook](12-decision1-rollout-and-evaluation.md) for continuation limits. No real
   transaction, new grant, shared provisioning or recurring monitor is authorized.

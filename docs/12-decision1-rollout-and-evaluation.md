@@ -404,7 +404,7 @@ taken.
 **Found, not fixed in this round** (both fixed in the [second follow-up](#phase-1-second-follow-up-2026-10-22)).
 - **Hosted stops.** On the hosted endpoint a Decision-1 stop surfaces as a failed response,
   not as a stop reply. The hosted path also doesn't reconcile a stopped turn against the
-  store. The runbook limits the hosted detour to planning questions.
+  store. The presenter runbook (not published) limits the hosted detour to planning questions.
 - **Field names in Travel replies.** A Travel reply quoted the internal field names
   `booked_total_usd` and `estimated_total_usd`, which the Travel instructions name.
 
@@ -606,7 +606,7 @@ export content was inspected, but ordinary browser saving was not observed.
 The user authorized browser use for this rehearsal. They also authorized one deliberate
 interruption of a simulated approval, to see the unknown-outcome cards; that one interruption
 was used, and no further deliberate interruption is authorized. Both deployed UIs were driven
-through the runbook in the VS Code integrated browser, at 22:28–23:04 UTC. The page was
+through the presenter runbook (not published) in the VS Code integrated browser, at 22:28–23:04 UTC. The page was
 rendered at the runbook's 1440 × 900 presenter layout; the panel itself was 1136 × 512.
 Nothing was changed or deployed for it.
 
@@ -660,7 +660,7 @@ Both had a 600 s hold lifetime.
 4. **New conversation was enabled while an approval was unresolved** (the unknown-outcome row).
    It cleared the paused screen and the only check link, and a reload would have lost the
    state too, because it lived only in page memory.
-5. **The trust-test card needs an empty conversation** (above): a runbook step, not a defect.
+5. **The trust-test card needs an empty conversation** (above): a step in the presenter runbook (not published), not a defect.
 
 **Not observed:**
 - the server-reported *Order status unknown* / *Booking status unknown* card. It was not
@@ -690,7 +690,7 @@ Evidence, in the private session folder `ui-rehearsal/`:
 ### Phase-1 rehearsal corrections (2026-10-23)
 
 The external review of the rehearsal (`full-work-review` and `docs-acceptance-review`,
-2026-10-22 23:22Z) did not agree the runbook and asked for four product corrections. All four
+2026-10-22 23:22Z) did not agree the presenter runbook (not published) and asked for four product corrections. All four
 are fixed in `58b1545672b6054085603eec14ac1fb6b4bbde2e` and deployed, and the documents were
 corrected to the review's wording.
 
@@ -734,7 +734,7 @@ completed one planning question that named its version and called only read-side
   walking tour (morning) and museum (afternoon) were on day 2; the 14th and 15th were free. The
   panel and cards matched the API's stored plan (`current`) and the reply, although all three
   activities came from a search dated 13 November.
-- **T2:** with the runbook text the selected hotel was already the cheapest rated 8.5 or more,
+- **T2:** with the presenter runbook's text (not published) the selected hotel was already the cheapest rated 8.5 or more,
   and the reply said so (the catalogue confirms it). A forced "next cheapest" swap searched with
   the 8.5 minimum and added a hotel rated 8.8 at $277.08; the reply, the card and the stored
   itinerary agreed, the booking total moved from $617.47 to $642.15, and the plan stayed
@@ -776,8 +776,8 @@ docs/13 (not published).
 
 **What the record cannot do.** It lives in the tab's session storage. Closing the tab,
 clearing the site's data, or switching to another tab or browser leaves no record there, so
-those routes are not guarded. The runbook's rule against repeating a purchase or booking
-elsewhere covers them. The interrupted state was exercised only with local fixtures and an
+those routes are not guarded. An operating rule covers them instead: after an interruption,
+never repeat a purchase or booking in another tab or browser. The interrupted state was exercised only with local fixtures and an
 injected malformed record: no live interruption was made.
 
 **Offer ids, narrowed.** The section above said each Travel offer id "never names two sets
