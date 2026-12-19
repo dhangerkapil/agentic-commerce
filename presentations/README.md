@@ -9,7 +9,7 @@
 > The user approved this omission. The generator, layout helpers and readable
 > slide text are included; no protection was removed. The generation/checking
 > instructions below describe locally generated output, not an included or
-> freshly validated deck. See the [handoff](../docs/AGENT-HANDOFF.md).
+> freshly validated deck. See the handoff (not published).
 
 A walkthrough of both solutions: what was built, the architecture, the agentic
 lifecycle, the measured optimization result and its cost, the evaluation finding that

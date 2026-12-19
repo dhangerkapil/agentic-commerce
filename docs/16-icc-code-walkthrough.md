@@ -3,7 +3,7 @@
 For engineers and architects who want to see exactly where the two concierges connect to Visa Intelligent Commerce
 Connect (ICC), and what the code does at each step. It follows one real purchase from the shopper's first question to
 the order, quotes the code that ran at each step, and puts the live trace from Application Insights beside it. The
-same journey without code, for readers with no payments background, is [docs/15](15-see-visa-icc-working.md).
+same journey without code, for readers with no payments background, is docs/15 (not published).
 
 Checked on **14 November 2026**. Every code block is copied from the file it names, as the code stood at commit
 `cd2c81a`, with only the common indentation removed; the link above each block opens its first line. The Shopping app
@@ -674,7 +674,7 @@ async def authorization(self, method: str, path: str, body: bytes | None, *, res
 
 Calls 1 to 4 and 6 send an encrypted body and ask for an encrypted answer, and call 4's credential is refused unless
 its answer came encrypted. Call 5 is signed and sent over HTTPS, without message-level encryption
-([docs/13](13-visa-prerequisites.md)).
+(docs/13, not published).
 
 #### Call 1 — tokenize the test card
 
@@ -1082,7 +1082,7 @@ same in both apps, byte for byte (checked by file hash on 14 November 2026).
 - **Capture.** Every authorization is sent with `capture: false`. The funds are held and never captured or settled.
 - **Checking Visa's signature on the credential.** The credential arrives inside a signed payload. The app checks that
   the answer was encrypted to its own key, then reads the payload ([`_jws_payload`](../shopping-concierge/src/shopping_concierge/payments/icc.py#L442)), but it cannot
-  verify the signature yet: Visa has not provided the key to check it ([docs/13](13-visa-prerequisites.md)).
+  verify the signature yet: Visa has not provided the key to check it (docs/13, not published).
   Encryption to the app's key does not prove who sent the answer.
 - **Decision-1 does not approve payments.** It can refuse a tool call; it cannot grant consent. Consent is the code
   in [step 5](#5-the-server-checks-consent-in-code-not-with-the-model).
@@ -1094,7 +1094,7 @@ same in both apps, byte for byte (checked by file hash on 14 November 2026).
 ## See it yourself
 
 Paste this into the **Logs** blade of the Application Insights resource both apps write to
-([docs/15, Check 3](15-see-visa-icc-working.md#check-3--watch-the-six-calls-in-azure)). It lists this purchase's
+(docs/15, Check 3, not published). It lists this purchase's
 request, its Decision-1 calls, its Key Vault reads and its six Visa calls. Application Insights keeps data for a
 limited time, so once this one has aged out, use the trace ID of your own purchase.
 
@@ -1109,7 +1109,7 @@ union requests, dependencies
 ```
 
 To see the Visa side of the same purchase, follow
-[docs/15, Check 4](15-see-visa-icc-working.md#check-4--see-it-on-visas-side).
+docs/15, Check 4 (not published).
 
 ---
 
@@ -1135,6 +1135,6 @@ Microsoft Learn:
 - [The dependencies table](https://learn.microsoft.com/azure/azure-monitor/reference/tables/appdependencies) and
   [investigating transactions](https://learn.microsoft.com/azure/azure-monitor/app/failures-performance-transactions)
 
-This build: the [ICC build record and live results](13-visa-prerequisites.md#icc-sandbox-build-11-november-2026),
+This build: the ICC build record and live results (not published),
 Decision-1's integration ([docs/11](11-decision1-multi-agent-plan.md)), the
 [deployment record](09-deployment.md), and the code linked above.

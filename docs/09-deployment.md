@@ -873,7 +873,7 @@ Both demos pay through Visa Intelligent Commerce Connect (ICC) in Visa's sandbox
 select `AC_PAYMENT_PROVIDER=visa_icc`, on the Container Apps and in each azd environment. After the shopper or
 traveller approves the exact total, the API pays it in Visa's sandbox with Visa Acceptance's published test card
 and Visa's sandbox passkey value, authorized and never captured. What the rail does and what the sandbox
-answered: [docs/13](13-visa-prerequisites.md#icc-sandbox-build-11-november-2026).
+answered: docs/13 (not published).
 
 | Setting or secret | Here | Note |
 |---|---|---|
@@ -896,7 +896,7 @@ answered: [docs/13](13-visa-prerequisites.md#icc-sandbox-build-11-november-2026)
 Known limits:
 - On 11 November the Cybersource sandbox declined the totals above USD 1,000 that were tried (processor response 303)
   and authorized the smaller ones tried, with the same card and flow. The exact boundary isn't established
-  ([docs/13](13-visa-prerequisites.md#icc-sandbox-build-11-november-2026)). A demo that should end in an
+  (docs/13, not published). A demo that should end in an
   authorization uses the starters, whose totals were authorized when tested. A declined total shows the decline path:
   nothing is ordered or booked, the decline is reported to Visa and the approval is spent.
 - The test card expires at the end of December 2026. After that, every ICC payment is refused until another
@@ -919,7 +919,7 @@ Verified after the change (11 November, UTC):
 - In the VS Code integrated browser, with the UI's own buttons, one purchase in each app: Shopping order
   `ORD-9Q5ENC` (USD 428.52, the monitor starter's best match) and Travel booking `AC-VC3YM4` (USD 721.25). The
   approval card and the receipt showed the ICC wording quoted in the
-  [demo runbook](DEMO-RUNBOOK.md#on-the-icc-rail-since-11-november-2026).
+  demo runbook (not published).
 
 Redeployed with the review fixes (11 November, 17:45 to 18:02 UTC):
 - **What was deployed.** Both APIs, from `dbe83d5`, which holds `d99c983` and `264d004`. Each ran `azd deploy` in
@@ -930,7 +930,7 @@ Redeployed with the review fixes (11 November, 17:45 to 18:02 UTC):
 - **The credential check.** The operator probe ran once in each new revision, without `--authorize`. Both reported
   `use_credential` `ok`, so the deployed checks accept Visa's sandbox credential. The probe made no payment.
 - **Details.** Results and correlation IDs:
-  [docs/13](13-visa-prerequisites.md#icc-sandbox-build-11-november-2026), "Deployed, with the credential check", and
+  docs/13 (not published), "Deployed, with the credential check", and
   [the rollout record](showcase/reviews/evidence/icc-rollout-2026-11-11.txt).
 
 ### Business KPIs shared across replicas (2026-11-14)
@@ -1027,7 +1027,7 @@ Known limits:
   results and say nothing about news; Travel's coordinator also says "Explain only facts returned by tools and
   models", and Shopping's doesn't.
 - A Web IQ key that stops working still degrades silently. The demo checklist in
-  [docs/14](14-customer-demo-runbook.md#checklist-start-30-minutes-before) now checks `composition.toolbox`.
+  docs/14 (not published) now checks `composition.toolbox`.
 - The AppID allows Web, Videos, Browse, News, Images and Places: no Commerce and no Auto. Both, and full document
   access, were requested from Web IQ support on 12 December.
 

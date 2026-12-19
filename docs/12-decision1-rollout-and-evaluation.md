@@ -359,7 +359,7 @@ Deployed from commit `b4f22c10`. Read-only checks only, with no business operati
 
 Superseded the same day: the APIs were redeployed from `1af0a88`, and the hosted agents were
 invoked ([follow-up corrections](#phase-1-follow-up-corrections-2026-10-22)). Full identities
-are in the [runbook's rehearsal record](DEMO-RUNBOOK.md#rehearsal-record).
+are in the runbook's rehearsal record (not published).
 
 ### Phase-1 follow-up corrections (2026-10-22)
 
@@ -371,7 +371,7 @@ the APIs of both domains. The hosted agents don't load the changed modules (`api
 |---|---|---|
 | **P1: an ambiguous confirmation was reported as not committed.** A confirm step that ended in an error or timeout, with no order or booking visible yet, was classified `not_committed`. The reviewer's exact-source reproduction showed it in both domains. | A confirm step is *settled* only by a success, or by a refusal that the confirm tool raises before it redeems the hold. These codes are listed in `outcome.py`; such a call wrote nothing. Every other ending stays *unsettled*: an approval with no result, `internal_error`, an exception without a code, `unknown_confirmation`, `already_used`. An unsettled step keeps the outcome `unknown`, even when no row is visible. A visible row is still `committed`. Reconciliation only reads, and nothing is retried. | The reviewer's reproduction, run unchanged from a copy: 8 of 8 cases pass, including the error and timeout cases in both domains and the row-already-committed case. Shared tests: an 11-case settling matrix and an `ambiguous_commit` failed-turn case |
 | **P2: reconciliation after a timeout had no time limit.** A slow or hanging store could hold the stream past the ingress limit. | `reconcile_within(budget)` answers `unknown` if the store doesn't reply in time, or if no time is left. The planner allows 8 s. The stream counts from the request's arrival: everything, including the outcome read and the last frame, ends 5 s before the 240 s ingress limit. The turn deadline leaves 5 s for cancellation and 10 s for the read, so with the 180 s budget the backstop stays at 210 s. The generic error frame now carries the outcome too. | Hang tests: a hanging store gives `unknown` within the budget. A stopped stream with a hanging store answers `unknown` before the (scaled) ingress limit, for both a hanging turn and a failing turn |
-| **Runbook: recovery advice could invite a second purchase.** | Starters only plan. A failed edit may already have saved part of its change. An absent receipt or card is not proof that nothing was placed: settle an in-flight approval before any new hold, and don't repeat the purchase in a new conversation. A read-only status check that finds no row stays undetermined. | [DEMO-RUNBOOK.md](DEMO-RUNBOOK.md#safe-recovery) |
+| **Runbook: recovery advice could invite a second purchase.** | Starters only plan. A failed edit may already have saved part of its change. An absent receipt or card is not proof that nothing was placed: settle an in-flight approval before any new hold, and don't repeat the purchase in a new conversation. A read-only status check that finds no row stays undetermined. | DEMO-RUNBOOK.md (not published) |
 | **Diagrams: the FAF-Architect-Agent had not reviewed the current set.** | The agent reviewed the three showcase drawings and changed only labels and line styles. The titles changed, implemented parts are drawn solid, and the labels read "Consent hold" and "Order + consent" / "Booking + consent". Each drawing was exported once. | [PROVENANCE.md](../architectures/drawio/showcase/PROVENANCE.md) |
 
 **Verification.**
@@ -445,7 +445,7 @@ agents were redeployed from it.
   | Travel | 1,112 | 1,105 | 2 | 5 |
 
 **Deployed** from `0fbc1285`, one after the other. Full identities are in the
-[runbook](DEMO-RUNBOOK.md#rehearsal-record).
+runbook (not published).
 
 | Component | Identity | State |
 |---|---|---|
@@ -763,7 +763,7 @@ product source. All three are fixed in `103d6db4615b30875a607d91a51148e66b5ca98b
 follow-ups from the deployed-UI check, `f8631b4e429ebc606c7cfae56fb948123a43e231` and
 `fbe197899820324fe7290e049e7131b0fcfdefc6`, change only the web apps' locked-state starters
 and wording. The same review put a Visa prerequisite check first; its result is in
-[docs/13](13-visa-prerequisites.md).
+docs/13 (not published).
 
 | Correction | What changed | How it was verified |
 |---|---|---|

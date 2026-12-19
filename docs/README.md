@@ -1,7 +1,7 @@
 # Documentation
 
-**Agent continuation:** [engineering handoff](AGENT-HANDOFF.md) and
-[conversation record](CHAT-HISTORY.md) preserve the architecture-refresh decisions,
+**Agent continuation:** engineering handoff (not published) and
+conversation record (not published) preserve the architecture-refresh decisions,
 private-repository transfer status, verification limits and next steps.
 
 Cross-cutting documentation for both solutions. Anything that belongs to one of them
@@ -31,12 +31,12 @@ source from the already-deployed D136 candidates.
 | 10 | [Decisions](10-decisions.md) | The architecture decisions, each with the alternative that was rejected and why |
 | 11 | [Decision-1 multi-agent integration](11-decision1-multi-agent-plan.md) | Both specialist compositions, typed numerical decisions, configuration, evidence and cloud rollout gates |
 | 12 | [Decision-1 rollout and evaluation](12-decision1-rollout-and-evaluation.md) | Current local results, exact cloud blockers, manual datasets, saved-event scoring, request budgets and new editable flows |
-| 13 | [Visa prerequisites](13-visa-prerequisites.md) | What is built and verified for Visa — the Intelligent Commerce Connect sandbox rail (live since 11 November 2026) and the Visa Intelligent Commerce MCP rail (offline) — and what is still needed from Visa |
-| 14 | [Customer demo runbook](14-customer-demo-runbook.md) | How to show both concierges to a customer who has never seen them: the story, the architecture of each app with Visa Intelligent Commerce Connect, the click-by-click demo and what to say, straight answers, recovery, and the evidence from 11 November 2026, with sources |
-| 15 | [See Visa ICC working](15-see-visa-icc-working.md) | A step-by-step guide for anyone, no background needed: check that both apps pay through Visa Intelligent Commerce Connect, make a purchase, watch each call to Visa and its answer in Application Insights, find the authorization in Visa's sandbox Business Center, run a test by hand, and try to break the safety rules |
+| 13 | Visa prerequisites (not published) | What is built and verified for Visa — the Intelligent Commerce Connect sandbox rail (live since 11 November 2026) and the Visa Intelligent Commerce MCP rail (offline) — and what is still needed from Visa |
+| 14 | Customer demo runbook (not published) | How to show both concierges to a customer who has never seen them: the story, the architecture of each app with Visa Intelligent Commerce Connect, the click-by-click demo and what to say, straight answers, recovery, and the evidence from 11 November 2026, with sources |
+| 15 | See Visa ICC working (not published) | A step-by-step guide for anyone, no background needed: check that both apps pay through Visa Intelligent Commerce Connect, make a purchase, watch each call to Visa and its answer in Application Insights, find the authorization in Visa's sandbox Business Center, run a test by hand, and try to break the safety rules |
 | 16 | [Read the code: one Visa ICC purchase](16-icc-code-walkthrough.md) | For engineers: one real purchase from the shopper's first question to the order, with the actual code at each step (Decision-1 routing and action check, the consent gate, the payment record, signing and encryption, the six Visa calls) and the live trace beside it |
 
-The presenter's engineering runbook, with every rehearsal and check behind it, is [DEMO-RUNBOOK.md](DEMO-RUNBOOK.md);
+The presenter's engineering runbook, with every rehearsal and check behind it, is DEMO-RUNBOOK.md (not published);
 the customer-facing deck and films are in [`showcase/`](showcase/README.md).
 
 Architecture diagrams live in [`../architectures/`](../architectures/) and are

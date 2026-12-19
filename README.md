@@ -1,15 +1,15 @@
 # Agentic Commerce on Microsoft Foundry
 
 > **Continuing on another machine:** start with the
-> [agent handoff](docs/AGENT-HANDOFF.md) and
-> [conversation record](docs/CHAT-HISTORY.md). They identify the latest architecture
+> agent handoff (not published) and
+> conversation record (not published). They identify the latest architecture
 > changes, validation limits, transfer status and remaining work.
 >
 > **Transfer limitation (2026-10-21):** this user-approved source snapshot is
 > **not deployment-complete**. Both original infrastructure entry templates could
 > not be recovered from OneDrive, and the rights-managed PowerPoint is excluded.
 > Application source, slide source/text, diagrams, backups and the curated test
-> datasets are included. See the [exact omissions and recovery notes](docs/AGENT-HANDOFF.md#8-export-recovery-and-portability)
+> datasets are included. See the exact omissions and recovery notes (not published)
 > before attempting deployment.
 
 Two sandbox agentic commerce applications — a **Travel Concierge** and a **Shopping
@@ -217,11 +217,11 @@ written, and that the console counted missing verdicts as passed checks. Fixed:
 
 The [corrections record](docs/12-decision1-rollout-and-evaluation.md#phase-1-acceptance-corrections-2026-10-22)
 lists each finding, change and test. The presenter path is the
-[demo runbook](docs/DEMO-RUNBOOK.md). Inventory, prices, orders and bookings are simulated, and in this
+demo runbook (not published). Inventory, prices, orders and bookings are simulated, and in this
 phase no payment, card, payment-network or processor operation existed. Since 11 November 2026 the deployed
 demos pay through Visa Intelligent Commerce Connect's sandbox with Visa Acceptance's published test card,
 authorized and never captured; no customer card is collected and no money moves
-([docs/13](docs/13-visa-prerequisites.md#icc-sandbox-build-11-november-2026)).
+(docs/13, not published).
 The rest of this section describes the first estate.
 
 Both solutions implement the supplied Decision-model reference pattern: a real
@@ -289,13 +289,13 @@ carries the command that produces it, and
 ## Reading order
 
 - **Presenter showing the solution to a customer:**
-  [`docs/14-customer-demo-runbook.md`](docs/14-customer-demo-runbook.md), the story, each app's Azure architecture
+  `docs/14-customer-demo-runbook.md` (not published), the story, each app's Azure architecture
   with Visa Intelligent Commerce Connect, the click-by-click demo with what to say, straight answers, recovery and
   the evidence, with sources.
-- **Presenter demonstrating the deployed UIs:** [`docs/DEMO-RUNBOOK.md`](docs/DEMO-RUNBOOK.md),
+- **Presenter demonstrating the deployed UIs:** `docs/DEMO-RUNBOOK.md` (not published),
   the click-by-click path for both apps with expected results and safe recovery.
 - **Anyone who wants to see the Visa payments work for themselves:**
-  [`docs/15-see-visa-icc-working.md`](docs/15-see-visa-icc-working.md), a step-by-step guide that needs no payments
+  `docs/15-see-visa-icc-working.md` (not published), a step-by-step guide that needs no payments
   or coding background, from the readiness page to each call to Visa in Application Insights and Visa's Business
   Center.
 - **Engineer or architect who wants to read the payment code:**
