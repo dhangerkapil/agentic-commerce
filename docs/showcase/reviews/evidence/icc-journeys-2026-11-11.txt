@@ -1,5 +1,5 @@
 Every purchase journey through the deployed apps on the Visa ICC sandbox rail, 11 November 2026: the record behind
-docs/14-customer-demo-runbook.md part 6 and the decks' "30 purchases authorized".
+docs/14-customer-demo-runbook.md (not published) part 6 and the decks' "30 purchases authorized".
 
 Where:     the two deployed Container Apps web APIs, demo identities (one new identity per journey), no sign-in.
 How:       over the API with the messages the UI's buttons send (or the typed request shown), and in the browser where marked.
@@ -168,9 +168,9 @@ Started 2026-11-11T08:19 (UTC): the demo's Shopping path, with checkout and appr
 
 In the browser (recorded where shown):
   shopping Monitor starter, Best match, in the VS Code integrated browser
-           total $428.52 | ORD-9Q5ENC authorized (docs/13-visa-prerequisites.md, ICC sandbox build)
+           total $428.52 | ORD-9Q5ENC authorized (docs/13-visa-prerequisites.md (not published), ICC sandbox build)
   travel   "Three days in Barcelona from Lisbon in November for one traveller, under $800, no red-eyes", typed, same browser
-           total $721.25 | AC-VC3YM4 authorized (docs/13-visa-prerequisites.md, ICC sandbox build)
+           total $721.25 | AC-VC3YM4 authorized (docs/13-visa-prerequisites.md (not published), ICC sandbox build)
   shopping Monitor starter, Best match, headless Edge, for the deck's screenshots
            total $450.22 | ORD-FXGSYS authorized; a repeated "Yes, place the order." was answered from the record (docs/showcase/deck/img/shop-07-replay.jpg)
   travel   Lisbon-for-one starter, headless Edge, first attempt

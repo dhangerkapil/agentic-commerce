@@ -42,7 +42,7 @@
 #
 # ## Status
 #
-# See docs/13-visa-prerequisites.md for where and when this was run, and what it reported.
+# See docs/13-visa-prerequisites.md (not published) for where and when this was run, and what it reported.
 
 set -euo pipefail
 export MSYS_NO_PATHCONV=1   # or --scope-like arguments arrive rewritten under Git Bash
