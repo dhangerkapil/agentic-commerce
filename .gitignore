@@ -108,6 +108,17 @@ azd-ai-*.log
 /docs/meeting/
 /docs/showcase/reviews/codex-review/
 
+# Partner and customer engagement documents (prerequisites, demo runbooks, the live ICC
+# walkthrough) and the agent handoff and conversation records. Kept on the author's machine
+# only since 19 December 2026 and removed from this repository's history; links to them
+# work only in the local copy.
+/docs/13-visa-prerequisites.md
+/docs/14-customer-demo-runbook.md
+/docs/15-see-visa-icc-working.md
+/docs/DEMO-RUNBOOK.md
+/docs/AGENT-HANDOFF.md
+/docs/CHAT-HISTORY.md
+
 # Local multi-agent coordination tooling (agent state, per-user agent and MCP settings,
 # agent instruction files and their backups). Machine-specific, not part of the workshop.
 # Unanchored on purpose: the tools write these in whichever folder they are started,
